@@ -252,22 +252,59 @@
     return 'Cada ' + (+r.n || 1) + ' ' + ({ d: 'días', w: 'semanas', m: 'meses' }[r.unit] || 'días');
   }
 
-  function taskRow(t, d, showDate, inbox, noSub, noScope) {
+  // v36: casillas de la checklist (dentro de las notas) que se ven en «Hoy»
+  var CL_ON = false;
+  function clItems(t) {
+    if (!t.notes || String(t.notes).indexOf('cl') < 0) return [];
+    var box = document.createElement('div'); box.innerHTML = notesHtml(t.notes);
+    return [].map.call(box.querySelectorAll('ul.cl > li'), function (li) { return { txt: li.textContent.trim(), done: li.classList.contains('done') }; });
+  }
+  // En las repetidas cada día tiene sus casillas (t.cl[día] = posiciones marcadas); en las demás se guardan en las notas.
+  function clDone(t, d, i, items) { return t.rec ? !!(t.cl && t.cl[d] && t.cl[d].indexOf(i) >= 0) : items[i].done; }
+  function clHtml(t, d) {
+    var items = clItems(t); if (!items.length) return '';
+    var n = 0, rows = items.map(function (x, i) {
+      var on = clDone(t, d, i, items); if (on) n++;
+      return '<button class="tcli' + (on ? ' on' : '') + '" data-a="cltog" data-id="' + esc(t.id) + '" data-date="' + esc(d || '') + '" data-v="' + i + '"><i></i><span>' + esc(x.txt || '·') + '</span></button>';
+    }).join('');
+    return '<div class="tcl">' + rows + '</div>';
+  }
+  function clToggle(t, d, i) {
+    var items = clItems(t); if (!items[i]) return;
+    if (t.rec) {
+      t.cl = t.cl || {}; var a = t.cl[d] = t.cl[d] || [], k = a.indexOf(i);
+      if (k >= 0) a.splice(k, 1); else a.push(i);
+      if (!a.length) delete t.cl[d];
+      // limpiar días viejos (más de 60 días)
+      var lim = C.addDays(C.today(), -60); Object.keys(t.cl).forEach(function (x) { if (x < lim) delete t.cl[x]; });
+      if (!Object.keys(t.cl).length) delete t.cl;
+    } else {
+      var box = document.createElement('div'); box.innerHTML = notesHtml(t.notes);
+      var li = box.querySelectorAll('ul.cl > li')[i]; if (!li) return;
+      li.classList.toggle('done'); t.notes = notesHtml(box.innerHTML);
+    }
+    var all = clItems(t).every(function (x, j, arr) { return clDone(t, d, j, arr); }), st = C.getState(t, d);
+    if (all && !st) markDone(t, d);
+    else if (!all && st === 'done') C.setState(t, d, null);
+    save(); render();
+  }
+  function taskRow(t, d, showDate, inbox, noSub, noScope, extra) {
     var sc = C.scopeById(t.scope), st = C.getState(t, d || t.date);
     var dots = '';
     for (var i = 0; i < (t.priority || 0); i++) dots += '<i></i>';
     var meta = [];
-    if (showDate && d) meta.push(shortDate(d));
+    if (showDate && d) meta.push(extra ? 'desde ' + shortDate(d) + ' · ' + extra : shortDate(d));
     if (t.time) meta.push(t.end ? t.time + '–' + t.end : t.time);
     if (!inbox) { var sb = noSub ? null : subById(t.sub); if (!noScope) meta.push(sc.name + (sb ? ' › ' + sb.name : '')); else if (sb) meta.push(sb.name); }
     if (t.rec) meta.push('↻ ' + recLabel(t.rec));
     if (t.rec && t.mv && d) { var og = C.origOf(t, d); if (og && og !== d) meta.push('movida del ' + shortDate(og)); }
     var mark = st === 'done' ? '✓' : st === 'wontdo' ? '✕' : '';
-    return '<div class="task ' + esc(st || '') + (!st && d && d < C.today() ? ' late' : '') + '" style="--c:' + sc.color + '" data-group="' + esc(d || '') + '">' +
+    var cl = CL_ON && !inbox ? clHtml(t, d || t.date) : '';
+    return '<div class="task ' + esc(st || '') + (!st && d && d < C.today() ? ' late' : '') + (cl ? ' hascl' : '') + '" style="--c:' + sc.color + '" data-group="' + esc(d || '') + '">' +
       '<span class="bar"></span><span class="dots">' + dots + '</span>' +
       '<button class="chk" data-a="toggle" data-id="' + esc(t.id) + '" data-date="' + esc(d || '') + '" aria-label="Completar">' + mark + '</button>' +
       '<div class="body" data-a="edit" data-id="' + esc(t.id) + '" data-date="' + esc(d || '') + '"><div class="t">' + esc(t.title) + '</div>' +
-      (meta.length ? '<div class="m">' + esc(meta.join(' · ')) + '</div>' : '') + '</div>' + (inbox ? '<button class="qs" data-a="qsched" data-id="' + esc(t.id) + '" aria-label="Ponerle día">' + IC_QS + '</button>' : '') + '</div>';
+      (meta.length ? '<div class="m">' + esc(meta.join(' · ')) + '</div>' : '') + '</div>' + (inbox ? '<button class="qs" data-a="qsched" data-id="' + esc(t.id) + '" aria-label="Ponerle día">' + IC_QS + '</button>' : '') + cl + '</div>';
   }
   // Hechas y descartadas siempre al final (así la primera tarea es la que toca hacer)
   function doneLast(items) {
@@ -278,7 +315,7 @@
   var IC_QS = '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></svg>';
   function list(items, showDate, empty) {
     if (!items.length) return empty ? '<div class="empty">' + empty + '</div>' : '';
-    return doneLast(items).map(function (x) { return taskRow(x.t, x.d, showDate); }).join('');
+    return doneLast(items).map(function (x) { return taskRow(x.t, x.d, showDate, false, false, false, x.n > 1 ? x.n + ' días' : ''); }).join('');
   }
 
   /* ---------- Agrupar y ordenar (cada lista recuerda el suyo; lo que arrastras manda) ---------- */
@@ -356,12 +393,12 @@
   }
 
   /* ---------- Consultas ---------- */
-  // Atrasadas: tareas sin repetir con fecha pasada y, de las repetidas, cada vez que pasó sin hacerse ni descartarse.
+  // Atrasadas: tareas sin repetir con fecha pasada y, de las repetidas, solo la primera vez que pasó sin hacerse (con cuántos días lleva).
   function overdue() {
     var td = C.today(), items = [];
     D.tasks.forEach(function (t) {
       if (t.deleted) return;
-      if (t.rec) C.missed(t, td).forEach(function (d) { items.push({ t: t, d: d }); });
+      if (t.rec) { var ms = C.missed(t, td); if (ms.length) items.push({ t: t, d: ms[0], n: ms.length }); }
       else if (t.date && t.date < td && !C.getState(t)) items.push({ t: t, d: t.date });
     });
     return C.sortItems(items).sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
@@ -408,10 +445,12 @@
     var pend = items.filter(function (x) { return !C.getState(x.t, x.d); }).length;
     setTop('Hoy', longDate(td) + (items.length ? ' · ' + pend + ' pendientes' : ''));
     var h = '';
+    CL_ON = true;
     if (od.length) h += '<div class="sec">Atrasadas</div><div class="sg">' + list(od, true) + '</div>';
     var hv = vs('hoy');
     if (hv.g === 'none') h += '<div class="sec"><span>Tareas de hoy</span></div>';
     h += renderList('hoy', items, false, hv.hd && items.length ? 'No te quedan tareas pendientes hoy.' : 'No hay tareas para hoy.');
+    CL_ON = false;
     h += '<div class="sec">Registro de cumplimiento</div>' + weekGrid();
     h += '<div class="note">Toca una casilla para marcar si cumpliste el objetivo del día en ese ámbito. Es independiente de las tareas.</div>' +
       '<div class="note">Mantén pulsada una tarea y arrástrala para ordenarla dentro de su día. Lo que muevas manda; lo que no muevas se ordena solo (prioridad y ámbito).</div>';
@@ -807,7 +846,7 @@
       mrow({ a: 'import', act: 1, i: 'up', c: '#4a9bff', t: 'Importar copia', sub: 'Sustituye los datos actuales' }) + '</div>' +
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 35</div>';
+    return h + '<div class="ver">Versión 36</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -1041,7 +1080,7 @@
     setTop('Enfoque', hoyM ? 'Hoy llevas ' + fmtDur(hoyM) : 'Cronómetro y pomodoro');
     var mode = r ? (r.mode === 'break' ? 'pomo' : r.mode) : (ui.fmode || 'pomo');
     var sel = focusSel(), sl = selLabel(sel);
-    var h = '<div class="card fcard">';
+    var h = '<div class="fzone">';
     // aviso de fin
     if (!r && ui.fdone) {
       var fd = ui.fdone;
@@ -1050,24 +1089,35 @@
       else if (fd.kind === 'break') h += '<div class="fdone"><b>Fin del descanso</b><span>¿Seguimos?</span><div class="row"><button class="btn primary" data-a="fstart" data-v="pomo">Empezar pomodoro</button><button class="btn" data-a="fdoneok">Ahora no</button></div></div>';
       else h += '<div class="fdone small"><span>' + esc(fd.msg) + '</span><button class="ibtn x" data-a="fdoneok" aria-label="Cerrar">✕</button></div>';
     }
-    h += '<div class="seg fseg"><button class="' + (mode === 'pomo' ? 'on' : '') + '" data-a="fmode" data-v="pomo"' + (r ? ' disabled' : '') + '>Pomodoro</button>' +
-      '<button class="' + (mode === 'crono' ? 'on' : '') + '" data-a="fmode" data-v="crono"' + (r ? ' disabled' : '') + '>Cronómetro</button></div>';
-    // tarea elegida
-    h += '<button class="fsel" data-a="fpick"><i class="sw" style="background:' + (sl.c || 'var(--muted)') + '"></i><span>' + esc(sl.t) + '</span><span class="ch">Cambiar ▾</span></button>';
+    // v36: estilo TickTick: modo arriba, tarea, anillo fino, tiempo grande y botones redondos
+    var ICO = {
+      play: '<svg viewBox="0 0 24 24" width="26" height="26"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>',
+      pause: '<svg viewBox="0 0 24 24" width="26" height="26"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/></svg>',
+      stop: '<svg viewBox="0 0 24 24" width="18" height="18"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></svg>',
+      skip: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 6l8 6-8 6zM16 6h2.5v12H16z" fill="currentColor"/></svg>',
+      bin: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/></svg>'
+    };
+    h += '<div class="fmodes">' + (r ? '<span class="on">' + (r.mode === 'break' ? 'Descanso' : mode === 'pomo' ? 'Pomodoro' : 'Cronómetro') + '</span>' :
+      '<button class="' + (mode === 'pomo' ? 'on' : '') + '" data-a="fmode" data-v="pomo">Pomodoro</button><button class="' + (mode === 'crono' ? 'on' : '') + '" data-a="fmode" data-v="crono">Cronómetro</button>') + '</div>';
+    // tarea elegida (tocar para cambiar)
+    h += '<button class="fsel" data-a="fpick">' + (sl.c ? '<i class="sw" style="background:' + sl.c + '"></i>' : '') + '<span>' + esc(sel.task || sel.scope ? sl.t : 'Enfoque') + '</span><span class="ch">›</span></button>';
     // anillo y tiempo
     var big = r ? (r.mode === 'crono' ? runElapsed(r) : r.dur * 60000 - runElapsed(r)) : (mode === 'pomo' ? f.pomo * 60000 : 0);
     var col = r && r.mode === 'break' ? '#34c759' : 'var(--accent)';
     h += '<div class="fring"><svg viewBox="0 0 240 240"><circle cx="120" cy="120" r="108" class="rbg"/>' +
       '<circle id="fring" cx="120" cy="120" r="108" class="rfg" style="stroke:' + col + ';stroke-dasharray:' + RING.toFixed(1) + ';stroke-dashoffset:' + (r ? ringOff(r) : RING.toFixed(1)) + '"/></svg>' +
-      '<div class="fin"><b data-ft>' + clock(big) + '</b><span>' + (r ? (r.pz ? 'En pausa' : r.mode === 'break' ? 'Descanso' : r.mode === 'pomo' ? 'Enfocado' : 'Cronómetro') : mode === 'pomo' ? 'Pomodoro' : 'Listo para empezar') + '</span></div></div>';
+      '<div class="fin"><b data-ft>' + clock(big) + '</b>' + (r && r.pz ? '<span>En pausa</span>' : r && r.mode === 'break' ? '<span>Descanso</span>' : '') + '</div></div>';
     if (!r && mode === 'pomo') {
-      h += '<div class="chips fdur">' + [15, 25, 30, 45, 50, 60, 90].map(function (m) { return '<button class="chip ' + (f.pomo === m ? 'on' : '') + '" data-a="fpomo" data-v="' + m + '">' + m + ' min</button>'; }).join('') + '</div>' +
-        '<div class="fbrk">Descanso: ' + [5, 10, 15].map(function (m) { return '<button class="' + (f.brk === m ? 'on' : '') + '" data-a="fbrk" data-v="' + m + '">' + m + ' min</button>'; }).join('') + '</div>';
+      h += '<div class="fdur">' + [15, 25, 30, 45, 50, 60, 90].map(function (m) { return '<button class="' + (f.pomo === m ? 'on' : '') + '" data-a="fpomo" data-v="' + m + '">' + m + '</button>'; }).join('') + '<small>min</small></div>' +
+        '<div class="fbrk">Descanso ' + [5, 10, 15].map(function (m) { return '<button class="' + (f.brk === m ? 'on' : '') + '" data-a="fbrk" data-v="' + m + '">' + m + '</button>'; }).join('') + '<small>min</small></div>';
     }
-    if (!r) h += '<button class="btn primary block fgo" data-a="fstart" data-v="' + mode + '">▶ Empezar</button>';
-    else h += '<div class="row fctl">' + (r.pz ? '<button class="btn primary" data-a="fresume">▶ Seguir</button>' : '<button class="btn" data-a="fpause">❚❚ Pausa</button>') +
-      '<button class="btn ' + (r.mode === 'break' ? '' : 'primary') + '" data-a="fstop">' + (r.mode === 'break' ? 'Saltar descanso' : '■ Terminar y guardar') + '</button></div>' +
-      (r.mode !== 'break' ? '<button class="fdisc" data-a="fdiscard">Descartar este tiempo</button>' : '');
+    // botones redondos
+    h += '<div class="fctl">';
+    if (!r) h += '<span class="fcb ghost"></span><button class="fcb main" data-a="fstart" data-v="' + mode + '" aria-label="Empezar">' + ICO.play + '</button><span class="fcb ghost"></span>';
+    else h += (r.mode !== 'break' ? '<button class="fcb" data-a="fdiscard" aria-label="Descartar este tiempo">' + ICO.bin + '</button>' : '<span class="fcb ghost"></span>') +
+      (r.pz ? '<button class="fcb main" data-a="fresume" aria-label="Seguir">' + ICO.play + '</button>' : '<button class="fcb main" data-a="fpause" aria-label="Pausa">' + ICO.pause + '</button>') +
+      '<button class="fcb" data-a="fstop" aria-label="' + (r.mode === 'break' ? 'Saltar descanso' : 'Terminar y guardar') + '">' + (r.mode === 'break' ? ICO.skip : ICO.stop) + '</button>';
+    h += '</div>';
     h += '</div>';
     return h + focusStats();
   }
@@ -2014,9 +2064,18 @@
   }
 
   /* ---------- Eventos ---------- */
+  // v36: al marcar (hecha o «No lo haré») la primera vez atrasada de una repetida, se marcan igual todas las veces sin hacer hasta ayer.
+  function setOcc(t, d, s) {
+    if (s && t.rec && d < C.today()) {
+      var ms = C.missed(t, C.today());
+      if (ms[0] === d) { ms.forEach(function (x) { C.setState(t, x, s); }); return; }
+    }
+    C.setState(t, d, s);
+  }
+  function markDone(t, d) { setOcc(t, d, 'done'); }
   function toggleState(t, d) {
     var cur = C.getState(t, d);
-    C.setState(t, d, cur ? null : 'done');
+    setOcc(t, d, cur ? null : 'done');
     save(); render();
   }
 
@@ -2221,6 +2280,7 @@
       case 'moreset':
         if (confirm('¿Borrar TODO el Gestor (movimientos y ajustes)? No se puede deshacer. Haz antes una copia de seguridad si tienes dudas.') && confirm('¿Seguro? Se borrarán ' + MD().mov.length + ' movimientos.')) { D.money = MY.blank(); save(); closeSheet(); render(); } break;
       case 'toggle': t = findTask(id); toggleState(t, d || t.date); break;
+      case 'cltog': t = findTask(id); if (t) clToggle(t, d || t.date, +v); break;
       case 'edit': openTask(id, d); break;
       case 'scope': if (ui.scope !== el.dataset.scope) ui.af = null; ui.scope = el.dataset.scope; render(); break;
       case 'grp': setOpen(el.dataset.s, !isOpen(el.dataset.s, el.dataset.def === '1')); render(); break;
@@ -2332,7 +2392,7 @@
       case 'savetask': saveTask(); break;
       case 'wontdo':
         t = findTask(form.id); var dd = form.ctx || t.date;
-        C.setState(t, dd, C.getState(t, dd) === 'wontdo' ? null : 'wontdo'); save(); closeSheet(); render(); break;
+        setOcc(t, dd, C.getState(t, dd) === 'wontdo' ? null : 'wontdo'); save(); closeSheet(); render(); break;
       case 'delone':
         t = findTask(form.id); C.removeOcc(t, form.ctx); save(); closeSheet(); render(); break;
       case 'deltask':
