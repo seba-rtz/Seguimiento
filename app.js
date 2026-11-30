@@ -1176,8 +1176,11 @@
       '<circle id="fring" cx="120" cy="120" r="108" class="rfg" style="stroke:' + col + ';stroke-dasharray:' + RING.toFixed(1) + ';stroke-dashoffset:' + (r ? ringOff(r) : RING.toFixed(1)) + '"/></svg>' +
       '<div class="fin"><b data-ft>' + clock(big) + '</b>' + (r && r.pz ? '<span>En pausa</span>' : r && r.mode === 'break' ? '<span>Descanso</span>' : '') + '</div></div>';
     if (!r && mode === 'pomo') {
-      h += '<div class="fdur">' + [15, 25, 30, 45, 50, 60, 90].map(function (m) { return '<button class="' + (f.pomo === m ? 'on' : '') + '" data-a="fpomo" data-v="' + m + '">' + m + '</button>'; }).join('') + '<small>min</small></div>' +
-        '<div class="fbrk">Descanso ' + [5, 10, 15].map(function (m) { return '<button class="' + (f.brk === m ? 'on' : '') + '" data-a="fbrk" data-v="' + m + '">' + m + '</button>'; }).join('') + '<small>min</small></div>';
+      // v43: una sola línea: 25 · 60 · 90 · Otro (personalizable) y el descanso, que se cambia tocándolo
+      var PRE = [25, 60, 90], cust = PRE.indexOf(f.pomo) < 0;
+      h += '<div class="fdur">' + PRE.map(function (m) { return '<button class="' + (f.pomo === m ? 'on' : '') + '" data-a="fpomo" data-v="' + m + '">' + m + '</button>'; }).join('') +
+        '<button class="' + (cust ? 'on' : '') + '" data-a="fpomoask">' + (cust ? f.pomo : 'Otro') + '</button><small>min</small>' +
+        '<span class="fsep2">·</span><button class="fbrkb" data-a="fbrkask" aria-label="Cambiar el descanso">☕ ' + f.brk + ' min</button></div>';
     }
     // botones redondos
     h += '<div class="fctl">';
@@ -2354,6 +2357,8 @@
       case 'fdoneok': ui.fdone = null; render(); break;
       case 'fpomo': FD().pomo = +v; save(); render(); break;
       case 'fbrk': FD().brk = +v; save(); render(); break;
+      case 'fpomoask': var pm = parseInt(prompt('¿Cuántos minutos de enfoque?', FD().pomo), 10); if (pm >= 1 && pm <= 300) { FD().pomo = pm; save(); render(); } break;
+      case 'fbrkask': var bm = parseInt(prompt('¿Cuántos minutos de descanso?', FD().brk), 10); if (bm >= 1 && bm <= 120) { FD().brk = bm; save(); render(); } break;
       case 'fweek':
         var nw = Math.min(0, (ui.fWeek || 0) + (+el.dataset.n));
         if (nw !== (ui.fWeek || 0)) { ui.fWeek = nw; var fd0 = C.addDays(ui.fDay || C.today(), 7 * (+el.dataset.n)); ui.fDay = fd0 > C.today() ? C.today() : fd0; }
