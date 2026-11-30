@@ -637,3 +637,9 @@ button:active,.gh:active,.sbh:active{opacity:.62}
 .sec.fold .fch{margin-left:auto;font-size:16px;transition:transform .2s;color:var(--muted)}
 .sec.fold.open .fch{transform:rotate(90deg)}
 .fdone-list .task{opacity:.7}
+/* v42: Hoy con selector de fecha, sin rebote al desplazar */
+html,body{overscroll-behavior-y:none}
+#title.pick{cursor:pointer}
+#title.pick::after{content:' ▾';font-size:18px;color:var(--muted);font-weight:500}
+.hoycal{margin:0 0 10px}
+.backtoday{margin:0 0 10px;color:var(--accent)}
