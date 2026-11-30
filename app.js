@@ -816,11 +816,10 @@
         return '<button class="tcli' + (x.done ? ' on' : '') + '" data-a="gcltog" data-id="' + esc(g.id) + '" data-v="' + i + '"><i></i><span>' + esc(x.txt || '·') + '</span></button>';
       }).join('') + '</div>';
     }
-    // v43: lo principal es el nombre y los días que quedan; a la izquierda, una casilla de cumplido / no cumplido
+    // v43/v45: lo principal es el nombre y los días que quedan; se marca como cumplido desde dentro del objetivo
     var done = g.status === 'cumplido', n = end ? C.diffDays(td, end) : null, dd = '';
     if (!done && n != null) dd = '<div class="gdays' + (n < 0 ? ' late' : n <= 7 ? ' soon' : '') + '"><b>' + (n < 0 ? -n : n === 0 ? 'Hoy' : n) + '</b><small>' + (n < 0 ? (n === -1 ? 'día tarde' : 'días tarde') : n === 0 ? 'último día' : n === 1 ? 'día' : 'días') + '</small></div>';
     return '<div class="goal ' + esc(g.status) + (gl ? ' hascl' : '') + '" style="--c:' + s.color + '"><span class="bar"></span>' +
-      '<button class="gchk" data-a="goaldone" data-id="' + esc(g.id) + '" aria-label="' + (done ? 'Marcar como no cumplido' : 'Marcar como cumplido') + '">' + (done ? '✓' : '') + '</button>' +
       '<div class="t" data-a="goaledit" data-id="' + esc(g.id) + '"><span class="tt">' + esc(g.title) + '</span><div class="m">' + esc(meta) + '</div></div>' + dd + gl + '</div>';
   }
   function quarterCard(td) {
@@ -2153,9 +2152,7 @@
       '<div class="lbl">Fecha límite (opcional)</div><input id="g-end" type="date" value="' + esc(end) + '">' +
       '<div class="chips" style="margin-top:8px"><button class="chip" data-a="gend" data-v="q">Fin de este trimestre</button><button class="chip" data-a="gend" data-v="">Sin fecha límite</button></div>' +
       '<div class="note" id="g-msg" style="color:#ff6b6b"></div>' +
-      '<div class="lbl">¿Cumplido?</div><div class="chips" id="g-st">' + [['pendiente', 'Todavía no'], ['cumplido', 'Cumplido']].map(function (o) {
-        return '<button class="chip ' + ((form.status === 'cumplido') === (o[0] === 'cumplido') ? 'on' : '') + '" data-a="gstate" data-v="' + o[0] + '">' + o[1] + '</button>';
-      }).join('') + '</div><div class="actions"><button class="btn primary" data-a="savegoal">' + (g ? 'Guardar' : 'Añadir') + '</button>' +
+      (g ? '<button class="btn block gdonebtn' + (form.status === 'cumplido' ? ' undo' : '') + '" data-a="goaldoneform">' + (form.status === 'cumplido' ? '↺ Quitar «cumplido»' : '✓ Marcar como cumplido') + '</button>' : '') + '<div class="actions"><button class="btn primary" data-a="savegoal">' + (g ? 'Guardar' : 'Añadir') + '</button>' +
       (g ? '<button class="btn danger" data-a="delgoal">Eliminar objetivo</button>' : '') + '<button class="btn" data-a="close">Cancelar</button></div>';
     openSheet(h); drawNotesBtn();
     if (!g && !preset) setTimeout(function () { var el = $('g-title'); if (el) el.focus(); }, 250);
@@ -2454,6 +2451,8 @@
         var order = C.GOAL_STATES.map(function (s) { return s.id; });
         g.status = order[(order.indexOf(g.status) + 1) % order.length]; save(); render(); break;
       case 'goaledit': openGoal(id); break;
+      case 'goaldoneform': // v45: marcar / desmarcar como cumplido desde dentro del objetivo (guarda lo escrito y cierra)
+        form.status = form.status === 'cumplido' ? 'pendiente' : 'cumplido'; saveGoal(); break;
       case 'goaldone': var gd = D.goals.filter(function (x) { return x.id === id; })[0]; if (gd) { gd.status = gd.status === 'cumplido' ? 'pendiente' : 'cumplido'; save(); render(); } break;
       case 'zones': openZones(); break;
       case 'zrestore': var zbk = zoneBackup(); if (zbk) { D.meta.zones = JSON.parse(JSON.stringify(zbk)); save(); render(); openZones(); } break;
