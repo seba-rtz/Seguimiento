@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v16 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v17 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -154,7 +154,7 @@ async function main() {
   /* Registro de cumplimiento de la semana, con la racha a la derecha */
   function semana() {
     const monday = Core.mondayOf(today);
-    const LW = big ? 74 : 78, RW = big ? 22 : 28, RH = big ? 18 : 21, SP = big ? 4 : 3;
+    const LW = big ? 74 : 78, RW = big ? 36 : 28, RH = big ? 18 : 21, SP = big ? 4 : 3;
     const cw = Math.floor((W - 24 - LW - RW - 24) / 7);
     // v16: la fila ocupa todo el ancho que dé el iPhone: nombre a la izquierda, casillas en el centro y racha a la derecha,
     // con huecos flexibles entre medias (así no se sale por la derecha aunque el widget mida distinto).
