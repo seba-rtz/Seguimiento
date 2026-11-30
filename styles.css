@@ -607,3 +607,33 @@ button:active,.gh:active,.sbh:active{opacity:.62}
 .tcli.on i{background:var(--c) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/82% no-repeat;border-color:var(--c)}
 .tcli.on span{color:var(--muted);text-decoration:line-through}
 .tcli span{min-width:0;overflow-wrap:anywhere}
+.goal.hascl{flex-wrap:wrap;row-gap:4px}
+.gcl{margin-left:0}
+.tk-notesbtn.gnb{background:var(--card2);border-radius:12px;padding:12px 14px;min-height:46px}
+.tk-notesbtn.gnb .nt{color:var(--muted)}
+/* v38: zonas del día en «Día por horas» */
+.zone{position:absolute;left:50px;right:0;background:color-mix(in srgb,var(--c) 13%,transparent);pointer-events:none}
+.zone span{position:absolute;left:6px;top:3px;font-size:11px;font-weight:600;color:var(--c);opacity:.95}
+.zone.sleep{background:none}
+.zone.sleep span{font-weight:500}
+.zrow{display:flex;align-items:center;gap:10px;width:100%;padding:11px 4px;border-top:1px solid var(--line);text-align:left}
+.zrow:first-of-type{border-top:0}
+.zrow i{width:12px;height:12px;border-radius:50%;background:var(--c);flex:none}
+.zrow .zt{flex:1;min-width:0;display:flex;flex-direction:column}
+.zrow .zt small{color:var(--muted);font-size:12.5px}
+.zrow .zh{color:var(--muted);font-variant-numeric:tabular-nums;font-size:14px}
+.zrow .chev{color:var(--muted)}
+/* v39: Lista | Calendario en cada lista */
+.lvseg{margin:0 0 10px}
+.p7{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:0 0 6px}
+.p7d{display:flex;flex-direction:column;align-items:center;gap:1px;padding:7px 0 5px;border-radius:12px;background:var(--card)}
+.p7d small{font-size:11px;color:var(--muted)}
+.p7d b{font-size:17px;font-variant-numeric:tabular-nums}
+.p7d i{font-style:normal;font-size:11px;color:var(--accent);height:13px}
+.p7d.sel{background:var(--accent);color:#fff}
+.p7d.sel small,.p7d.sel i{color:#fff}
+/* v40: desplegable «Completadas» */
+.sec.fold{display:flex;align-items:center;gap:8px;width:calc(100% - 8px);text-align:left;margin-top:18px}
+.sec.fold .fch{margin-left:auto;font-size:16px;transition:transform .2s;color:var(--muted)}
+.sec.fold.open .fch{transform:rotate(90deg)}
+.fdone-list .task{opacity:.7}
