@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v12 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v14 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -80,13 +80,10 @@ async function main() {
   const res = await getData(Core);
   if (res.error) { txt(w, res.error, 13, TXT); return w; }
   const D = res.D;
-  // Fondo del color de la zona del día en la que estás ahora (el sueño, sin color)
-  const zn = Core.zoneNow ? Core.zoneNow(D) : null;
-  if (zn && zn.z.k !== 'sueno') {
-    const hx = Core.scopeById(zn.z.k).color, k = 0.3;
-    const ch = function (i) { const a = parseInt('121214'.substr(i, 2), 16), b = parseInt(hx.substr(1 + i, 2), 16); return ('0' + Math.round(a + (b - a) * k).toString(16)).slice(-2); };
-    w.backgroundColor = new Color('#' + ch(0) + ch(2) + ch(4));
-  }
+  // Zona del día en la que estás ahora (el sueño no cuenta). Solo se usa en el widget de Tareas.
+  const zn0 = Core.zoneNow ? Core.zoneNow(D) : null;
+  const zn = zn0 && zn0.z.k !== 'sueno' ? zn0 : null;
+  const mix = function (hx, k, base) { base = base || '121214'; let o = '#'; for (let i = 0; i < 6; i += 2) { const a = parseInt(base.substr(i, 2), 16), b = parseInt(hx.substr(1 + i, 2), 16); o += ('0' + Math.round(a + (b - a) * k).toString(16)).slice(-2); } return o; };
 
   const sw = Device.screenSize().width;
   const W = sw >= 428 ? 364 : sw >= 414 ? 360 : sw >= 390 ? 338 : 321;
@@ -95,6 +92,13 @@ async function main() {
   let kind = String(args.widgetParameter || '').trim().toLowerCase();
   if (['tareas', 'semana', 'objetivos'].indexOf(kind) < 0) kind = fam === 'small' ? 'objetivos' : fam === 'medium' ? 'tareas' : 'todo';
   w.setPadding(fam === 'large' ? 14 : 12, 12, 12, 12);
+  if (zn && kind === 'tareas') { // tono suave del color de la zona arriba que se funde con el negro
+    const zc = Core.scopeById(zn.z.k).color, gr = new LinearGradient();
+    gr.colors = [new Color(mix(zc, 0.3)), new Color('#121214')];
+    gr.locations = [0, 0.55];
+    gr.startPoint = new Point(0, 0); gr.endPoint = new Point(0, 1);
+    w.backgroundGradient = gr;
+  }
   const DIAS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
   const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const today = Core.today(), pd = Core.parse(today);
@@ -103,9 +107,12 @@ async function main() {
   /* Tareas de hoy */
   function tareas() {
     const items = Core.tasksOn(D, today);
-    const pending = items.filter(function (x) { return !Core.getState(x.t, x.d); });
+    // Con hora primero (por hora) y después las que no tienen hora (prioridad y ámbito, como en la app)
+    const pending = Core.sortItems(items.filter(function (x) { return !Core.getState(x.t, x.d); }))
+      .sort(function (p, q) { const a = p.t.time || '99:99', b = q.t.time || '99:99'; return a < b ? -1 : a > b ? 1 : 0; });
     const done = items.filter(function (x) { return Core.getState(x.t, x.d) === 'done'; });
-    const list = pending.concat(done);
+    // En el widget de Tareas (solo tareas) las hechas no salen: abajo se dice cuántas van (como el desplegable «Completadas» de la app)
+    const list = big ? pending : pending.concat(done);
     const head = w.addStack();
     head.centerAlignContent();
     txt(head, 'Hoy', big ? 17 : 16, TXT, true);
@@ -113,8 +120,13 @@ async function main() {
     txt(head, big ? DIAS[Core.weekday(pd)].slice(0, 3) + ' ' + pd.getDate() + ' ' + MES[pd.getMonth()] : DIAS[Core.weekday(pd)] + ' ' + pd.getDate() + ' ' + MES[pd.getMonth()], 12, GREY);
     head.addSpacer();
     txt(head, res.stale ? 'sin conexión' : (pending.length === 1 ? '1 pendiente' : pending.length + ' pendientes'), 12, res.stale ? GREY : ORANGE);
+    if (zn && kind === 'tareas') {
+      const zc = Core.scopeById(zn.z.k).color, e = zn.e >= 1440 ? 'medianoche' : 'las ' + Core.pad(Math.floor(zn.e / 60)) + ':' + Core.pad(zn.e % 60);
+      w.addSpacer(2);
+      txt(w, Core.scopeById(zn.z.k).name + ' · hasta ' + e, 11, new Color(mix(zc, 0.55, 'ffffff')));
+    }
     w.addSpacer(big ? 8 : 6);
-    const MAX = big ? 4 : 5, FS = big ? 15 : 13;
+    const MAX = big ? (fam === 'large' ? 12 : 4) : 5, FS = big ? 15 : 13; // grande solo con tareas: hasta 12
     const more = list.length > MAX ? list.length - MAX + 1 : 0;
     const shown = more ? list.slice(0, MAX - 1) : list;
     shown.forEach(function (x) {
@@ -129,22 +141,26 @@ async function main() {
       const tt = txt(r, (isDone ? '✓ ' : '') + t.title, FS, TXT);
       if (isDone) tt.textOpacity = 0.45;
       r.addSpacer();
-      if (t.time) txt(r, t.end && !big ? t.time + '–' + t.end : t.time, big ? 12 : 11, GREY);
+      if (t.time) { const hb = r.addStack(); hb.size = new Size(big ? 42 : 66, 16); hb.addSpacer(); txt(hb, t.end && !big ? t.time + '–' + t.end : t.time, big ? 12 : 11, GREY); }
       if (!big) { const d = r.addStack(); d.size = new Size(24, 14); d.addSpacer(); txt(d, '•'.repeat(t.priority || 0), 11, GREY); }
       w.addSpacer(big ? 7 : 4);
     });
     if (more) txt(w, '+' + more + ' más', 12, GREY);
-    if (!list.length) txt(w, 'No hay tareas para hoy.', FS, GREY);
+    if (!list.length) txt(w, items.length ? 'No te quedan tareas pendientes hoy.' : 'No hay tareas para hoy.', FS, GREY);
     w.addSpacer();
+    if (big && done.length) txt(w, '✓ ' + (done.length === 1 ? '1 completada' : done.length + ' completadas'), 12, GREY);
   }
 
   /* Registro de cumplimiento de la semana, con la racha a la derecha */
   function semana() {
     const monday = Core.mondayOf(today);
-    const LW = big ? 76 : 78, RW = 28, RH = big ? 18 : 21, SP = big ? 4 : 3;
+    const LW = big ? 76 : 78, RW = big ? 20 : 28, RH = big ? 18 : 21, SP = big ? 4 : 3;
     const cw = Math.floor((W - 24 - LW - RW - 24) / 7);
     const gridRow = function (label, lcol, cells, total, tcol) {
-      const r = w.addStack();
+      const r0 = w.addStack(); // fila centrada en el ancho del widget
+      r0.addSpacer();
+      const r = r0.addStack();
+      r0.addSpacer();
       r.centerAlignContent();
       r.spacing = 3;
       const l = r.addStack();
@@ -165,6 +181,7 @@ async function main() {
       q.centerAlignContent();
       q.addSpacer();
       txt(q, total, 15, tcol || GREY, true);
+      q.addSpacer(); // número de racha centrado en su columna
     };
     if (big) w.addSpacer();
     const letters = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
