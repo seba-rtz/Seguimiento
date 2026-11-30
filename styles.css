@@ -12,7 +12,7 @@ input,select{font:inherit;color:var(--text);background:var(--card2);border:1px s
 input[type=date],input[type=time]{min-height:46px}
 .hidden{display:none!important}
 
-#top{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(var(--sat) + 14px) 18px 8px 8px;
+#top{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(var(--sat) + 30px) 18px 8px 8px; /* v44: título más abajo, fuera de la franja empañada de iOS 26 */
   display:flex;align-items:center;gap:6px}
 #top .tt{flex:1;min-width:0}
 #menuBtn{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:12px;color:var(--text)}
