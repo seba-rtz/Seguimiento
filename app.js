@@ -9,7 +9,7 @@
 
   var ui = {
     view: 'hoy', scope: 'salud', calOpen: false, calSel: C.today(), calMonth: C.today().slice(0, 7),
-    weekOff: 0, quarter: C.quarterOf(C.today()), lastScope: 'tareas'
+    weekOff: 0, quarter: C.quarterOf(C.today()), lastScope: 'tareas', tlScroll: true // v45: al abrir la app en «Horario», ir a la hora actual
   };
   var form = null; // estado del formulario abierto
 
@@ -899,7 +899,7 @@
     var email = !!(window.Sync && Sync.info().email);
     var h = (window.Sync ? profileCard() : '');
     var nz = (D.meta.zones || []).length;
-    h += '<div class="sec">Tu día</div><div class="card set">' + mrow({ a: 'zones', i: 'sliders', c: '#34c759', t: 'Zonas del día', sub: 'Franjas de color en el «Horario»', val: nz || '' }) + '</div>';
+    h += '<div class="sec">Tu día</div><div class="card set">' + mrow({ a: 'zones', i: 'sliders', c: '#34c759', t: 'Zonas del día', sub: !nz && zoneBackup() ? 'Hay una copia con tus zonas: toca para recuperarlas' : 'Franjas de color en el «Horario»', val: nz || '' }) + '</div>';
     if (email) {
       var gev = G.err ? esc(G.err) : G.at ? G.events.length + ' eventos · ' + hm(new Date(G.at).getHours() * 60 + new Date(G.at).getMinutes()) : 'Pendiente de cargar';
       h += '<div class="sec">Calendarios y avisos</div><div class="card set">' +
@@ -915,7 +915,7 @@
       mrow({ a: 'import', act: 1, i: 'up', c: '#4a9bff', t: 'Importar copia', sub: 'Sustituye los datos actuales' }) + '</div>' +
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 44</div>';
+    return h + '<div class="ver">Versión 45</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -1022,7 +1022,7 @@
     if (!D.focus || typeof D.focus !== 'object') D.focus = {};
     var f = D.focus;
     if (!Array.isArray(f.s)) f.s = [];
-    if (!f.pomo) f.pomo = 25;
+    if (!f.pomo) f.pomo = 30;
     if (!f.brk) f.brk = 5;
     return f;
   }
@@ -1172,14 +1172,15 @@
     // anillo y tiempo
     var big = r ? (r.mode === 'crono' ? runElapsed(r) : r.dur * 60000 - runElapsed(r)) : (mode === 'pomo' ? f.pomo * 60000 : 0);
     var col = r && r.mode === 'break' ? '#34c759' : 'var(--accent)';
-    h += '<div class="fring"><svg viewBox="0 0 240 240"><circle cx="120" cy="120" r="108" class="rbg"/>' +
+    h += '<div class="fring"' + (!r && mode === 'pomo' ? ' data-a="fpomoask" role="button" aria-label="Cambiar los minutos"' : '') + '><svg viewBox="0 0 240 240"><circle cx="120" cy="120" r="108" class="rbg"/>' +
       '<circle id="fring" cx="120" cy="120" r="108" class="rfg" style="stroke:' + col + ';stroke-dasharray:' + RING.toFixed(1) + ';stroke-dashoffset:' + (r ? ringOff(r) : RING.toFixed(1)) + '"/></svg>' +
       '<div class="fin"><b data-ft>' + clock(big) + '</b>' + (r && r.pz ? '<span>En pausa</span>' : r && r.mode === 'break' ? '<span>Descanso</span>' : '') + '</div></div>';
     if (!r && mode === 'pomo') {
       // v43: una sola línea: 25 · 60 · 90 · Otro (personalizable) y el descanso, que se cambia tocándolo
-      var PRE = [25, 60, 90], cust = PRE.indexOf(f.pomo) < 0;
+      // v45: 30 · 60 · 90; para otra duración se toca el círculo del contador
+      var PRE = [30, 60, 90], cust = PRE.indexOf(f.pomo) < 0;
       h += '<div class="fdur">' + PRE.map(function (m) { return '<button class="' + (f.pomo === m ? 'on' : '') + '" data-a="fpomo" data-v="' + m + '">' + m + '</button>'; }).join('') +
-        '<button class="' + (cust ? 'on' : '') + '" data-a="fpomoask">' + (cust ? f.pomo : 'Otro') + '</button><small>min</small>' +
+        (cust ? '<button class="on" data-a="fpomoask">' + f.pomo + '</button>' : '') + '<small>min</small>' +
         '<span class="fsep2">·</span><button class="fbrkb" data-a="fbrkask" aria-label="Cambiar el descanso">☕ ' + f.brk + ' min</button></div>';
     }
     // botones redondos
@@ -2091,10 +2092,20 @@
     if (ds.join() === '5,6') return 'Fin de semana';
     return ds.map(function (i) { return DL[i]; }).join(' ');
   }
+  // v45: si las zonas se perdieron (otro dispositivo subió datos sin ellas), buscarlas en las copias que guarda este dispositivo
+  function zoneBackup() {
+    var best = null;
+    ['seguimiento.copia-local', 'seguimiento.copia-nube', 'seguimiento.copia-antes-de-importar'].forEach(function (k) {
+      try { var d = JSON.parse(localStorage.getItem(k) || 'null'), z = d && d.meta && d.meta.zones; if (z && z.length && (!best || z.length > best.length)) best = z; } catch (e) {}
+    });
+    return best;
+  }
   function openZones() {
     var zs = (D.meta.zones || []).slice().sort(function (a, b) { return a.s < b.s ? -1 : a.s > b.s ? 1 : 0; });
     var h = '<h2>Zonas del día</h2><div class="note" style="margin:0 0 10px">Franjas de color en el «Horario» de cada lista. Cada una tiene sus días. El sueño no se marca.</div>';
-    if (!zs.length) h += '<div class="empty" style="margin:6px 0 12px">Aún no tienes zonas.</div>';
+    var zb = !zs.length && zoneBackup();
+    if (zb) h += '<button class="btn primary block" data-a="zrestore" style="margin:0 0 12px">↺ Recuperar mis zonas (' + zb.length + ')</button><div class="note" style="margin:-6px 0 12px">Están en una copia que guardó este iPhone antes de que se sustituyeran sus datos.</div>';
+    else if (!zs.length) h += '<div class="empty" style="margin:6px 0 12px">Aún no tienes zonas.</div>';
     zs.forEach(function (z) {
       h += '<button class="zrow" data-a="zedit" data-id="' + esc(z.id) + '" style="--c:' + zoneColor(z.k) + '"><i></i><span class="zt"><b>' + esc(zoneName(z.k)) + '</b><small>' + esc(daysLabel(z.days)) + '</small></span><span class="zh">' + esc(z.s + '–' + z.e) + '</span><span class="chev">›</span></button>';
     });
@@ -2433,7 +2444,7 @@
       case 'calsel':
         if (ui.view === 'hoy') { ui.hoyDate = d; ui.hoyCal = 0; ui.tlScroll = true; render(); $('main').scrollTop = 0; break; }
         ui.calSel = d; ui.calMonth = d.slice(0, 7); render(); break;
-      case 'titletap': if (ui.view === 'hoy') { ui.hoyCal = ui.hoyCal ? 0 : 1; render(); } break;
+      case 'titletap': if (ui.view === 'hoy') { ui.hoyCal = ui.hoyCal ? 0 : 1; render(); if (ui.hoyCal) $('main').scrollTop = 0; } break; // v45: también en «Horario», que está desplazado a la hora actual
       case 'hoyback': ui.hoyDate = null; ui.hoyCal = 0; ui.tlScroll = true; render(); $('main').scrollTop = 0; break;
       case 'calmove':
         calMove(+el.dataset.n); break;
@@ -2445,6 +2456,7 @@
       case 'goaledit': openGoal(id); break;
       case 'goaldone': var gd = D.goals.filter(function (x) { return x.id === id; })[0]; if (gd) { gd.status = gd.status === 'cumplido' ? 'pendiente' : 'cumplido'; save(); render(); } break;
       case 'zones': openZones(); break;
+      case 'zrestore': var zbk = zoneBackup(); if (zbk) { D.meta.zones = JSON.parse(JSON.stringify(zbk)); save(); render(); openZones(); } break;
       case 'zedit': openZone(id); break;
       case 'zk': form.k = v; $('z-k').innerHTML = zkChips(); break;
       case 'zday': var zi = form.days.indexOf(+v); if (zi >= 0) form.days.splice(zi, 1); else form.days.push(+v); $('z-d').innerHTML = zdChips(); break;
