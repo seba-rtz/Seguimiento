@@ -453,16 +453,23 @@
   }
 
   function viewHoy() {
-    var td = C.today(), items = C.tasksOn(D, td), od = overdue();
+    // v42: al tocar el título se despliega un calendario para ver otro día; «Volver a hoy» regresa
+    var now = C.today(), td = ui.hoyDate && ui.hoyDate !== now ? ui.hoyDate : now, isT = td === now;
+    var items = C.tasksOn(D, td), od = isT ? overdue() : [];
     var pend = items.filter(function (x) { return !C.getState(x.t, x.d); }).length;
-    setTop('Hoy', longDate(td) + (items.length ? ' · ' + pend + ' pendientes' : ''));
-    var h = lvSeg('hoy');
+    var lt = longDate(td);
+    setTop(isT ? 'Hoy' : (lt.charAt(0).toUpperCase() + lt.slice(1)).split(' de ')[0], (isT ? lt : lt.split(' ').slice(1).join(' ')) + (items.length ? ' · ' + pend + ' pendientes' : ''));
+    $('title').classList.add('pick');
+    var h = '';
+    if (ui.hoyCal) { ui.calSel = td; ui.calMonth = ui.calMonth && ui.hoyCal === 2 ? ui.calMonth : td.slice(0, 7); ui.hoyCal = 2; h += '<div class="hoycal">' + monthCal() + '</div>'; }
+    if (!isT) h += '<button class="btn block backtoday" data-a="hoyback">‹ Volver a hoy</button>';
+    h += lvSeg('hoy');
     if (lvMode('hoy') === 'cal') return h + (od.length ? '<div class="note" style="margin:0 4px 8px">' + (od.length === 1 ? '1 tarea atrasada' : od.length + ' tareas atrasadas') + ': las ves en «Lista».</div>' : '') + timeline(td);
     CL_ON = true;
     if (od.length) h += '<div class="sec">Atrasadas</div><div class="sg">' + list(od, true) + '</div>';
     var hv = vs('hoy');
-    if (hv.g === 'none') h += '<div class="sec"><span>Tareas de hoy</span></div>';
-    h += renderList('hoy', items, false, hv.hd && items.length ? 'No te quedan tareas pendientes hoy.' : 'No hay tareas para hoy.');
+    if (hv.g === 'none') h += '<div class="sec"><span>' + (isT ? 'Tareas de hoy' : 'Tareas de este día') + '</span></div>';
+    h += renderList('hoy', items, false, hv.hd && items.length ? 'No te quedan tareas pendientes hoy.' : isT ? 'No hay tareas para hoy.' : 'No hay tareas este día.');
     CL_ON = false;
     h += '<div class="note">Mantén pulsada una tarea y arrástrala para ordenarla dentro de su día. Lo que muevas manda; lo que no muevas se ordena solo (prioridad y ámbito).</div>';
     return h;
@@ -634,7 +641,7 @@
   function lvSeg(k) {
     var m = lvMode(k);
     return '<div class="seg lvseg"><button class="' + (m === 'lista' ? 'on' : '') + '" data-a="lvmode" data-k="' + k + '" data-v="lista">Lista</button>' +
-      '<button class="' + (m === 'cal' ? 'on' : '') + '" data-a="lvmode" data-k="' + k + '" data-v="cal">Calendario</button></div>';
+      '<button class="' + (m === 'cal' ? 'on' : '') + '" data-a="lvmode" data-k="' + k + '" data-v="cal">Horario</button></div>';
   }
   function monthCal() {
     ui.calOpen = true; ui.calMonth = ui.calMonth || ui.calSel.slice(0, 7);
@@ -780,7 +787,7 @@
       var now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
       h += '<div class="now" style="top:' + (nm / 60 * HH) + 'px"></div>';
     }
-    ui.tlFocus = evs.length ? evs[0].s : (sel === C.today() ? new Date().getHours() * 60 : 7 * 60);
+    ui.tlFocus = sel === C.today() ? new Date().getHours() * 60 + new Date().getMinutes() : evs.length ? evs[0].s : 7 * 60; // v42: hoy, en la línea de la hora actual
     return h + '</div>';
   }
 
@@ -888,11 +895,11 @@
     var email = !!(window.Sync && Sync.info().email);
     var h = (window.Sync ? profileCard() : '');
     var nz = (D.meta.zones || []).length;
-    h += '<div class="sec">Tu día</div><div class="card set">' + mrow({ a: 'zones', i: 'sliders', c: '#34c759', t: 'Zonas del día', sub: 'Franjas de color en «Día por horas»', val: nz || '' }) + '</div>';
+    h += '<div class="sec">Tu día</div><div class="card set">' + mrow({ a: 'zones', i: 'sliders', c: '#34c759', t: 'Zonas del día', sub: 'Franjas de color en el «Horario»', val: nz || '' }) + '</div>';
     if (email) {
       var gev = G.err ? esc(G.err) : G.at ? G.events.length + ' eventos · ' + hm(new Date(G.at).getHours() * 60 + new Date(G.at).getMinutes()) : 'Pendiente de cargar';
       h += '<div class="sec">Calendarios y avisos</div><div class="card set">' +
-        mrow({ a: 'cals', i: 'cal', c: '#a56bff', t: 'Calendarios', sub: 'Solo lectura, en «Día por horas»', val: calUrls().length + (D.meta.uniUrl ? 1 : 0) }) +
+        mrow({ a: 'cals', i: 'cal', c: '#a56bff', t: 'Calendarios', sub: 'Solo lectura, en el «Horario»', val: calUrls().length + (D.meta.uniUrl ? 1 : 0) }) +
         mrow({ a: 'gcalnow', act: 1, i: 'sync', c: '#4a9bff', t: 'Actualizar eventos', sub: gev + (G.warn && G.warn.length ? ' · ' + esc(G.warn.join(' · ')) : '') }) +
         mrow({ a: D.meta.avisosOn ? 'avisosoff' : 'avisoson', i: 'bell', c: '#ff7a21', t: 'Avisos', sub: 'Los que elijas en cada tarea', tog: !!D.meta.avisosOn }) +
         (D.meta.avisosOn ? '<label class="mr"><span class="mic" style="--c:#ff7a21"><svg class="i" viewBox="0 0 24 24"><path d="' + MI.bell + '"/></svg></span><span class="mt"><b>Hora para tareas sin hora</b><small>A qué hora llegan sus avisos</small></span>' +
@@ -904,7 +911,7 @@
       mrow({ a: 'import', act: 1, i: 'up', c: '#4a9bff', t: 'Importar copia', sub: 'Sustituye los datos actuales' }) + '</div>' +
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 41</div>';
+    return h + '<div class="ver">Versión 42</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -918,7 +925,7 @@
     var us = calUrls();
     var h = '<h2>Calendarios</h2>' +
       '<button class="btn primary block" data-a="calnew" style="margin-bottom:12px">＋ Nuevo calendario</button>' +
-      '<div class="note" style="margin:0 0 10px">Los calendarios son solo de lectura: se ven en Calendario > «Día por horas». Cada enlace es el «enlace secreto en formato iCal» de Google Calendar (o el del horario de la universidad).</div>';
+      '<div class="note" style="margin:0 0 10px">Los calendarios son solo de lectura: se ven en el «Horario» (Hoy > Horario). Cada enlace es el «enlace secreto en formato iCal» de Google Calendar (o el del horario de la universidad).</div>';
     us.forEach(function (u, i) {
       h += '<div class="card"><div>Calendario de Google ' + (i + 1) + '</div><div class="note" style="margin:2px 0 10px">' + esc(calLabel(u)) + '</div>' +
         '<div class="row"><button class="btn" data-a="calchg" data-id="' + i + '">Cambiar enlace</button><button class="btn danger" data-a="caldel" data-id="' + i + '">Quitar</button></div></div>';
@@ -982,11 +989,10 @@
     var bin = D.tasks.filter(function (t) { return t.deleted; }).length;
     var h = '<div class="dov" data-a="dclose"></div><div class="dpanel"><div class="dtitle">Seguimiento</div>' +
       drow({ v: 'hoy', i: 'M5 12l5 5 9-10', t: 'Hoy', n: pendHoy, on: v === 'hoy' }) +
-      drow({ v: 'calendario', i: MI.cal, t: 'Calendario', on: v === 'calendario' }) +
+      drow({ v: 'buzon', i: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5', t: 'Buzón', n: inb + ideas, on: v === 'buzon' }) +
       drow({ v: 'enfoque', i: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 1.5M10 2h4', t: 'Enfoque', on: v === 'enfoque' }) +
       drow({ v: 'objetivos', i: 'M12 4a8 8 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0', t: 'Objetivos', on: v === 'objetivos' }) +
       drow({ v: 'gestor', i: MI.wallet, t: 'Gestor', on: v === 'gestor' }) +
-      drow({ v: 'buzon', i: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5', t: 'Buzón', n: inb + ideas, on: v === 'buzon' }) +
       '<div class="dsec">Ámbitos</div>';
     C.SCOPES.forEach(function (s) {
       var n = D.tasks.filter(function (t) { return !t.deleted && t.scope === s.id && (t.rec || !C.getState(t)); }).length;
@@ -1600,7 +1606,7 @@
     calendario: viewCal, objetivos: viewObj, papelera: viewPapelera, mas: viewMas, gestor: viewGestor };
   var NAVMAP = {};
 
-  function setTop(t, s) { $('title').textContent = t; $('subtitle').textContent = s || ''; }
+  function setTop(t, s) { $('title').textContent = t; $('title').classList.remove('pick'); $('subtitle').textContent = s || ''; }
   // Botones de arriba a la derecha: Agrupar y ordenar (en las listas) y acceso directo al Buzón
   var VS_VIEW = { hoy: 'hoy', proximos: 'proximos', todo: 'todo', buzon: 'buzon', ambito: 'ambito' };
   var IC_INBOX = '<svg viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"/></svg>';
@@ -1632,7 +1638,7 @@
     var tl = $('tl');
     if (tl && ui.tlScroll) { ui.tlScroll = false; window.scrollTo(0, Math.max(0, tl.getBoundingClientRect().top + window.scrollY + ui.tlFocus / 60 * HH - 430)); }
   }
-  function go(v) { ui.view = v; ui.tlScroll = true; render(); window.scrollTo(0, 0); }
+  function go(v) { if (v === 'hoy') { ui.hoyDate = null; ui.hoyCal = 0; } ui.view = v; ui.tlScroll = true; render(); window.scrollTo(0, 0); }
 
   /* ---------- Hoja inferior ---------- */
   // La hoja se ajusta a la parte visible de la pantalla (si sale el teclado del iPhone, queda encima de él).
@@ -1815,7 +1821,7 @@
       '<div id="dt-q"></div><div id="dt-cal" class="mini"></div>' +
       '<div class="fcard dtcard">' +
       '<button class="frw" data-a="dtrow" data-v="time"><span class="fic">' + FI.time + '</span><span class="fl">Hora</span><span class="fv" id="dtv-time"></span><span class="fch">›</span></button>' +
-      '<div class="fpan hidden" id="dtp-time"><div class="tk-timebox dtbox" id="tk-timebox"></div><div class="note" style="margin:8px 2px 2px">Inicio y, si quieres, fin. Sin fin, en «Día por horas» ocupa 30 min.</div></div>' +
+      '<div class="fpan hidden" id="dtp-time"><div class="tk-timebox dtbox" id="tk-timebox"></div><div class="note" style="margin:8px 2px 2px">Inicio y, si quieres, fin. Sin fin, en el «Horario» ocupa 30 min.</div></div>' +
       '<button class="frw" data-a="dtrow" data-v="rem"><span class="fic">' + FI.rem + '</span><span class="fl">Recordar</span><span class="fv" id="dtv-rem"></span><span class="fch">›</span></button>' +
       '<div class="fpan hidden" id="dtp-rem"></div>' +
       '<button class="frw" data-a="dtrow" data-v="rec"><span class="fic">' + FI.rec + '</span><span class="fl">Repetir</span><span class="fv" id="dtv-rec"></span><span class="fch">›</span></button>' +
@@ -2080,7 +2086,7 @@
   }
   function openZones() {
     var zs = (D.meta.zones || []).slice().sort(function (a, b) { return a.s < b.s ? -1 : a.s > b.s ? 1 : 0; });
-    var h = '<h2>Zonas del día</h2><div class="note" style="margin:0 0 10px">Franjas de color en Calendario > «Día por horas». Cada una tiene sus días. El sueño sale sin fondo.</div>';
+    var h = '<h2>Zonas del día</h2><div class="note" style="margin:0 0 10px">Franjas de color en el «Horario» de cada lista. Cada una tiene sus días. El sueño no se marca.</div>';
     if (!zs.length) h += '<div class="empty" style="margin:6px 0 12px">Aún no tienes zonas.</div>';
     zs.forEach(function (z) {
       h += '<button class="zrow" data-a="zedit" data-id="' + esc(z.id) + '" style="--c:' + zoneColor(z.k) + '"><i></i><span class="zt"><b>' + esc(zoneName(z.k)) + '</b><small>' + esc(daysLabel(z.days)) + '</small></span><span class="zh">' + esc(z.s + '–' + z.e) + '</span><span class="chev">›</span></button>';
@@ -2416,7 +2422,10 @@
       case 'p7sel': ui.p7sel = d; ui.tlScroll = true; render(); break;
       case 'caltoggle': ui.calOpen = !ui.calOpen; ui.calMonth = ui.calSel.slice(0, 7); render(); break;
       case 'calsel':
+        if (ui.view === 'hoy') { ui.hoyDate = d; ui.hoyCal = 0; ui.tlScroll = true; render(); window.scrollTo(0, 0); break; }
         ui.calSel = d; ui.calMonth = d.slice(0, 7); render(); break;
+      case 'titletap': if (ui.view === 'hoy') { ui.hoyCal = ui.hoyCal ? 0 : 1; render(); } break;
+      case 'hoyback': ui.hoyDate = null; ui.hoyCal = 0; ui.tlScroll = true; render(); window.scrollTo(0, 0); break;
       case 'calmove':
         calMove(+el.dataset.n); break;
       case 'qmove': ui.quarter = C.shiftQuarter(ui.quarter, +el.dataset.n); render(); break;
