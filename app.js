@@ -482,9 +482,10 @@
   }
   // Carpetas y subcategorías plegables; lo que abres o cierras se recuerda en este dispositivo
   var INBK = 'seguimiento.buzon';
-  var inbOpen = (function () { try { return JSON.parse(localStorage.getItem(INBK)) || {}; } catch (e) { return {}; } })();
-  function isOpen(key, def) { return inbOpen[key] == null ? def : !!inbOpen[key]; }
-  function setOpen(key, on) { inbOpen[key] = on; try { localStorage.setItem(INBK, JSON.stringify(inbOpen)); } catch (e) {} }
+  // v43: al entrar en el Buzón todo sale plegado; lo que abras se mantiene solo mientras estás dentro
+  var inbOpen = {};
+  function isOpen(key) { return !!inbOpen[key]; }
+  function setOpen(key, on) { inbOpen[key] = on; }
   var IC_FOLDER = '<svg class="gico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
   function folder(s, n, key, body, addAttrs) {
     var open = isOpen(key, n > 0);
@@ -815,9 +816,12 @@
         return '<button class="tcli' + (x.done ? ' on' : '') + '" data-a="gcltog" data-id="' + esc(g.id) + '" data-v="' + i + '"><i></i><span>' + esc(x.txt || '·') + '</span></button>';
       }).join('') + '</div>';
     }
-    return '<div class="goal ' + esc(g.status) + (gl ? ' hascl' : '') + '" style="--c:' + s.color + '"><span class="bar"></span><div class="t" data-a="goaledit" data-id="' + esc(g.id) + '"><span class="tt">' +
-      esc(g.title) + '</span><div class="m">' + esc(meta) + '</div></div>' + (g.status === 'cumplido' ? '' : goalCount(end, td)) +
-      '<button class="pill ' + esc(g.status) + '" data-a="goalcycle" data-id="' + esc(g.id) + '">' + st.name + '</button>' + gl + '</div>';
+    // v43: lo principal es el nombre y los días que quedan; a la izquierda, una casilla de cumplido / no cumplido
+    var done = g.status === 'cumplido', n = end ? C.diffDays(td, end) : null, dd = '';
+    if (!done && n != null) dd = '<div class="gdays' + (n < 0 ? ' late' : n <= 7 ? ' soon' : '') + '"><b>' + (n < 0 ? -n : n === 0 ? 'Hoy' : n) + '</b><small>' + (n < 0 ? (n === -1 ? 'día tarde' : 'días tarde') : n === 0 ? 'último día' : n === 1 ? 'día' : 'días') + '</small></div>';
+    return '<div class="goal ' + esc(g.status) + (gl ? ' hascl' : '') + '" style="--c:' + s.color + '"><span class="bar"></span>' +
+      '<button class="gchk" data-a="goaldone" data-id="' + esc(g.id) + '" aria-label="' + (done ? 'Marcar como no cumplido' : 'Marcar como cumplido') + '">' + (done ? '✓' : '') + '</button>' +
+      '<div class="t" data-a="goaledit" data-id="' + esc(g.id) + '"><span class="tt">' + esc(g.title) + '</span><div class="m">' + esc(meta) + '</div></div>' + dd + gl + '</div>';
   }
   function quarterCard(td) {
     var q = ui.quarter, st = C.quarterStats(D, q, td);
@@ -911,7 +915,7 @@
       mrow({ a: 'import', act: 1, i: 'up', c: '#4a9bff', t: 'Importar copia', sub: 'Sustituye los datos actuales' }) + '</div>' +
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 42</div>';
+    return h + '<div class="ver">Versión 43</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -1636,9 +1640,9 @@
     ensureG();
     planAvisos();
     var tl = $('tl');
-    if (tl && ui.tlScroll) { ui.tlScroll = false; window.scrollTo(0, Math.max(0, tl.getBoundingClientRect().top + window.scrollY + ui.tlFocus / 60 * HH - 430)); }
+    if (tl && ui.tlScroll) { ui.tlScroll = false; var sm = $('main'); sm.scrollTop = Math.max(0, tl.getBoundingClientRect().top - sm.getBoundingClientRect().top + sm.scrollTop + ui.tlFocus / 60 * HH - 330); }
   }
-  function go(v) { if (v === 'hoy') { ui.hoyDate = null; ui.hoyCal = 0; } ui.view = v; ui.tlScroll = true; render(); window.scrollTo(0, 0); }
+  function go(v) { if (v === 'buzon') inbOpen = {}; if (v === 'hoy') { ui.hoyDate = null; ui.hoyCal = 0; } ui.view = v; ui.tlScroll = true; render(); $('main').scrollTop = 0; }
 
   /* ---------- Hoja inferior ---------- */
   // La hoja se ajusta a la parte visible de la pantalla (si sale el teclado del iPhone, queda encima de él).
@@ -2135,8 +2139,8 @@
       '<div class="lbl">Fecha límite (opcional)</div><input id="g-end" type="date" value="' + esc(end) + '">' +
       '<div class="chips" style="margin-top:8px"><button class="chip" data-a="gend" data-v="q">Fin de este trimestre</button><button class="chip" data-a="gend" data-v="">Sin fecha límite</button></div>' +
       '<div class="note" id="g-msg" style="color:#ff6b6b"></div>' +
-      '<div class="lbl">Estado</div><div class="chips" id="g-st">' + C.GOAL_STATES.map(function (s) {
-        return '<button class="chip ' + (s.id === form.status ? 'on' : '') + '" data-a="gstate" data-v="' + s.id + '">' + s.name + '</button>';
+      '<div class="lbl">¿Cumplido?</div><div class="chips" id="g-st">' + [['pendiente', 'Todavía no'], ['cumplido', 'Cumplido']].map(function (o) {
+        return '<button class="chip ' + ((form.status === 'cumplido') === (o[0] === 'cumplido') ? 'on' : '') + '" data-a="gstate" data-v="' + o[0] + '">' + o[1] + '</button>';
       }).join('') + '</div><div class="actions"><button class="btn primary" data-a="savegoal">' + (g ? 'Guardar' : 'Añadir') + '</button>' +
       (g ? '<button class="btn danger" data-a="delgoal">Eliminar objetivo</button>' : '') + '<button class="btn" data-a="close">Cancelar</button></div>';
     openSheet(h); drawNotesBtn();
@@ -2240,7 +2244,7 @@
     drag.blk.style.top = (m / 60 * HH) + 'px';
     var lab = drag.blk.querySelector('.evm');
     if (lab) lab.textContent = hm(m) + (drag.hasEnd ? '–' + hm(m + drag.dur) : '');
-    if (p.y > window.innerHeight - 130) window.scrollBy(0, 10); else if (p.y < 110) window.scrollBy(0, -10);
+    if (p.y > window.innerHeight - 130) $('main').scrollBy(0, 10); else if (p.y < 110) $('main').scrollBy(0, -10);
   }
   function endTlDrag() {
     var d = drag;
@@ -2264,7 +2268,7 @@
     }
     if (target) { if (row.nextElementSibling !== target) drag.box.insertBefore(row, target); }
     else if (sibs.length) { var last = sibs[sibs.length - 1]; if (last.nextElementSibling !== row) last.after(row); }
-    if (p.y > window.innerHeight - 130) window.scrollBy(0, 10); else if (p.y < 110) window.scrollBy(0, -10);
+    if (p.y > window.innerHeight - 130) $('main').scrollBy(0, 10); else if (p.y < 110) $('main').scrollBy(0, -10);
   }
   function endDrag() {
     if (drag.tl) { endTlDrag(); return; }
@@ -2422,10 +2426,10 @@
       case 'p7sel': ui.p7sel = d; ui.tlScroll = true; render(); break;
       case 'caltoggle': ui.calOpen = !ui.calOpen; ui.calMonth = ui.calSel.slice(0, 7); render(); break;
       case 'calsel':
-        if (ui.view === 'hoy') { ui.hoyDate = d; ui.hoyCal = 0; ui.tlScroll = true; render(); window.scrollTo(0, 0); break; }
+        if (ui.view === 'hoy') { ui.hoyDate = d; ui.hoyCal = 0; ui.tlScroll = true; render(); $('main').scrollTop = 0; break; }
         ui.calSel = d; ui.calMonth = d.slice(0, 7); render(); break;
       case 'titletap': if (ui.view === 'hoy') { ui.hoyCal = ui.hoyCal ? 0 : 1; render(); } break;
-      case 'hoyback': ui.hoyDate = null; ui.hoyCal = 0; ui.tlScroll = true; render(); window.scrollTo(0, 0); break;
+      case 'hoyback': ui.hoyDate = null; ui.hoyCal = 0; ui.tlScroll = true; render(); $('main').scrollTop = 0; break;
       case 'calmove':
         calMove(+el.dataset.n); break;
       case 'qmove': ui.quarter = C.shiftQuarter(ui.quarter, +el.dataset.n); render(); break;
@@ -2434,6 +2438,7 @@
         var order = C.GOAL_STATES.map(function (s) { return s.id; });
         g.status = order[(order.indexOf(g.status) + 1) % order.length]; save(); render(); break;
       case 'goaledit': openGoal(id); break;
+      case 'goaldone': var gd = D.goals.filter(function (x) { return x.id === id; })[0]; if (gd) { gd.status = gd.status === 'cumplido' ? 'pendiente' : 'cumplido'; save(); render(); } break;
       case 'zones': openZones(); break;
       case 'zedit': openZone(id); break;
       case 'zk': form.k = v; $('z-k').innerHTML = zkChips(); break;
