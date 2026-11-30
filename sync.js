@@ -57,9 +57,13 @@
   function adopt(remote) {
     var d = remote.contenido;
     if (!root.Core.validate(d)) throw new Error('datos de la nube no válidos');
-    if (hasData(hooks.get())) localStorage.setItem('seguimiento.copia-local', JSON.stringify(hooks.get()));
+    var cur = hooks.get(), lz = cur && cur.meta && cur.meta.zones, back = false;
+    if (hasData(cur)) localStorage.setItem('seguimiento.copia-local', JSON.stringify(cur));
+    // v45: si la nube llega sin zonas del día y aquí había, se conservan y se vuelven a subir
+    if (lz && lz.length && !(d.meta && d.meta.zones && d.meta.zones.length)) { d.meta = d.meta || {}; d.meta.zones = lz; back = true; }
     hooks.replace(d);
-    jset(MK, { base: remote.actualizado, dirty: false, last: Date.now() });
+    jset(MK, { base: remote.actualizado, dirty: back, last: Date.now() });
+    if (back) again = true;
   }
 
   function push(s, base, local) {
@@ -78,10 +82,19 @@
     });
   }
 
+  // v45: si se sube la versión de este dispositivo, no perder lo que solo está en la nube:
+  // ajustes (meta) que aquí no existen y las zonas del día si aquí no hay ninguna.
+  function keepMissing(local, cloud) {
+    if (!cloud || !cloud.meta || !local) return;
+    local.meta = local.meta || {};
+    Object.keys(cloud.meta).forEach(function (k) { if (local.meta[k] === undefined) local.meta[k] = cloud.meta[k]; });
+    if ((!local.meta.zones || !local.meta.zones.length) && cloud.meta.zones && cloud.meta.zones.length) local.meta.zones = cloud.meta.zones;
+  }
   function askConflict(s, remote, local) {
     var cloud = confirm('Hay datos distintos en la nube y en este dispositivo.\n\nAceptar = quedarte con los de la NUBE (los de este dispositivo se guardan aparte como copia).\nCancelar = quedarte con los de ESTE dispositivo (se sustituyen los de la nube).');
     localStorage.setItem('seguimiento.copia-nube', JSON.stringify(remote.contenido));
     if (cloud) return adopt(remote);
+    keepMissing(local, remote.contenido);
     return push(s, remote.actualizado, local);
   }
 
