@@ -659,3 +659,6 @@ body{display:flex;flex-direction:column}
 /* v43: Enfoque en una línea */
 .fdur .fsep2{color:var(--muted);margin:0 4px}
 .fdur .fbrkb{color:#34c759;background:rgba(52,199,89,.13);border-radius:999px;padding:6px 10px;white-space:nowrap}
+/* v45: tocar el círculo para cambiar los minutos */
+.fring[data-a]{cursor:pointer}
+.fring[data-a] .fin span:empty{display:none}
