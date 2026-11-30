@@ -151,6 +151,26 @@
     return out;
   }
 
+  // Zonas del día (D.meta.zones): franjas por ámbito o «sueño», con sus días (lunes = 0).
+  // { id, k: ámbito o 'sueno', s: 'HH:MM', e: 'HH:MM', days: [0..6] }. Si e <= s, pasa de medianoche.
+  function hmToMin(x) { var p = String(x || '0:0').split(':'); return +p[0] * 60 + (+p[1] || 0); }
+  function zonesOn(D, d) {
+    var out = [], wd = weekday(parse(d)), pw = (wd + 6) % 7;
+    ((D.meta && D.meta.zones) || []).forEach(function (z) {
+      var s = hmToMin(z.s), e = hmToMin(z.e), days = z.days || [];
+      if (s === e) return;
+      if (days.indexOf(wd) >= 0) out.push({ z: z, s: s, e: e > s ? e : 1440 });
+      if (e < s && e > 0 && days.indexOf(pw) >= 0) out.push({ z: z, s: 0, e: e });
+    });
+    return out.sort(function (a, b) { return a.s - b.s; });
+  }
+  function zoneNow(D, now) {
+    now = now || new Date();
+    var m = now.getHours() * 60 + now.getMinutes(), hit = null;
+    zonesOn(D, fmt(now)).forEach(function (x) { if (x.s <= m && m < x.e) hit = x; });
+    return hit;
+  }
+
   function getState(t, d) {
     if (t.rec) return (t.states && t.states[d]) || null;
     return t.state || null;
@@ -244,7 +264,7 @@
     shiftQuarter: shiftQuarter, quarterStart: quarterStart, quarterEnd: quarterEnd, goalStart: goalStart, goalEnd: goalEnd,
     quarterStats: quarterStats, occursOn: occursOn, getState: getState, setState: setState,
     origOf: origOf, planMove: planMove, applyMoves: applyMoves, removeOcc: removeOcc, missed: missed, nextOccurrence: nextOccurrence, sortItems: sortItems, cmp: cmp, tasksOn: tasksOn, emptyData: emptyData,
-    uid: uid, validate: validate, load: load, save: save, streak: streak
+    uid: uid, validate: validate, load: load, save: save, streak: streak, zonesOn: zonesOn, zoneNow: zoneNow
   };
   if (typeof module !== 'undefined') module.exports = root.Core;
 })(typeof window !== 'undefined' ? window : globalThis);
