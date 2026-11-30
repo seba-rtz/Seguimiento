@@ -757,7 +757,7 @@
     C.zonesOn(D, sel).forEach(function (x) {
       if (scope && x.z.k !== scope) return; // v38: zonas del día (fondo suave del color del ámbito; el sueño sin fondo)
       var zc = zoneColor(x.z.k), top = x.s / 60 * HH, zh = (x.e - x.s) / 60 * HH;
-      h += '<div class="zone' + (x.z.k === 'sueno' ? ' sleep' : '') + '" style="--c:' + zc + ';top:' + top + 'px;height:' + zh + 'px"><span>' + esc(zoneName(x.z.k)) + '</span></div>';
+      h += '<div class="zone' + (x.z.k === 'sueno' ? ' sleep' : '') + '" style="--c:' + zc + ';top:' + top + 'px;height:' + zh + 'px"></div>'; // v41: solo el color, sin el nombre
     });
     for (var i = 0; i < 24; i++) {
       h += '<div class="hl" style="top:' + (i * HH) + 'px;height:' + HH + 'px" data-a="slot" data-h="' + i + '"><span>' + C.pad(i) + ':00</span></div>';
@@ -904,7 +904,7 @@
       mrow({ a: 'import', act: 1, i: 'up', c: '#4a9bff', t: 'Importar copia', sub: 'Sustituye los datos actuales' }) + '</div>' +
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 40</div>';
+    return h + '<div class="ver">Versión 41</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
