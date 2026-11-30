@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v17 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v18 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -154,11 +154,11 @@ async function main() {
   /* Registro de cumplimiento de la semana, con la racha a la derecha */
   function semana() {
     const monday = Core.mondayOf(today);
-    const LW = big ? 74 : 78, RW = big ? 36 : 28, RH = big ? 18 : 21, SP = big ? 4 : 3;
+    const LW = big ? 76 : 78, RW = big ? 32 : 28, RH = big ? 20 : 21, SP = big ? 3 : 3;
     const cw = Math.floor((W - 24 - LW - RW - 24) / 7);
     // v16: la fila ocupa todo el ancho que dé el iPhone: nombre a la izquierda, casillas en el centro y racha a la derecha,
     // con huecos flexibles entre medias (así no se sale por la derecha aunque el widget mida distinto).
-    const CW = big ? 25 : cw;
+    const CW = big ? 28 : cw;
     const gridRow = function (label, lcol, cells, total, tcol) {
       const r = w.addStack();
       r.centerAlignContent();
@@ -184,7 +184,7 @@ async function main() {
       q.size = new Size(RW, RH);
       q.centerAlignContent();
       q.addSpacer();
-      txt(q, total, 15, tcol || GREY, true);
+      txt(q, total, big ? 14 : 15, tcol || GREY, true);
       q.addSpacer(); // número de racha centrado en su columna
     };
     if (big) w.addSpacer();
