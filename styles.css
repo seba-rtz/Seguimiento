@@ -656,3 +656,6 @@ body{display:flex;flex-direction:column}
 .gdays small{font-size:11.5px;color:var(--muted);margin-top:3px}
 .gdays.soon b{color:var(--accent)}
 .gdays.late b,.gdays.late small{color:#ff6b6b}
+/* v43: Enfoque en una línea */
+.fdur .fsep2{color:var(--muted);margin:0 4px}
+.fdur .fbrkb{color:#34c759;background:rgba(52,199,89,.13);border-radius:999px;padding:6px 10px;white-space:nowrap}
