@@ -914,7 +914,7 @@
       mrow({ a: 'import', act: 1, i: 'up', c: '#4a9bff', t: 'Importar copia', sub: 'Sustituye los datos actuales' }) + '</div>' +
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 45</div>';
+    return h + '<div class="ver">Versión 46</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -2144,17 +2144,24 @@
     var g = id ? D.goals.filter(function (x) { return x.id === id; })[0] : null;
     form = { goalId: id, scope: g ? g.scope : preset ? preset.scope : (ui.view === 'ambito' ? ui.scope : ui.lastScope), status: g ? g.status : 'pendiente', ideaId: preset ? preset.ideaId : null, notes: g && g.notes || '' };
     var start = g ? (C.goalStart(g) || C.today()) : C.today(), end = g ? (C.goalEnd(g) || '') : '';
-    var h = '<h2>' + (g ? 'Editar objetivo' : 'Nuevo objetivo') + '</h2>' +
-      '<input id="g-title" placeholder="¿Qué quieres lograr?" value="' + (g ? esc(g.title) : preset ? esc(preset.title) : '') + '" autocomplete="off">' +
-      '<div class="lbl">Notas y pasos</div><div class="tk-notesbtn gnb" id="tk-notesbtn" data-a="tknotes" role="button" tabindex="0"></div>' +
-      '<div class="lbl">Ámbito</div><div class="chips" id="f-scope">' + chipsScope(form.scope) + '</div>' +
-      '<div class="lbl">Empieza</div><input id="g-start" type="date" value="' + esc(start) + '">' +
-      '<div class="lbl">Fecha límite (opcional)</div><input id="g-end" type="date" value="' + esc(end) + '">' +
-      '<div class="chips" style="margin-top:8px"><button class="chip" data-a="gend" data-v="q">Fin de este trimestre</button><button class="chip" data-a="gend" data-v="">Sin fecha límite</button></div>' +
-      '<div class="note" id="g-msg" style="color:#ff6b6b"></div>' +
-      (g ? '<button class="btn block gdonebtn' + (form.status === 'cumplido' ? ' undo' : '') + '" data-a="goaldoneform">' + (form.status === 'cumplido' ? '↺ Quitar «cumplido»' : '✓ Marcar como cumplido') + '</button>' : '') + '<div class="actions"><button class="btn primary" data-a="savegoal">' + (g ? 'Guardar' : 'Añadir') + '</button>' +
-      (g ? '<button class="btn danger" data-a="delgoal">Eliminar objetivo</button>' : '') + '<button class="btn" data-a="close">Cancelar</button></div>';
-    openSheet(h); drawNotesBtn();
+    // v46: mismo formato que el formulario de tareas (cabecera Cancelar / Añadir, título, notas y filas con icono)
+    var sc0 = C.scopeById(form.scope);
+    var h = '<div id="tk-main"><div class="tkh"><button class="tkx" data-a="close">Cancelar</button><b>' + (g ? 'Objetivo' : 'Nuevo objetivo') + '</b>' +
+      '<button class="tks" data-a="savegoal">' + (g ? 'Guardar' : 'Añadir') + '</button></div>' +
+      '<input id="g-title" placeholder="¿Qué quieres lograr?" value="' + (g ? esc(g.title) : preset ? esc(preset.title) : '') + '" autocomplete="off" enterkeyhint="done">' +
+      '<div class="tk-notesbtn" id="tk-notesbtn" data-a="tknotes" role="button" tabindex="0"></div>' +
+      '<div class="fcard">' +
+      '<button class="frw" data-a="gwhere"><span class="fic">' + FI.where + '</span><span class="fl">Ámbito</span><span class="fv" id="gv-where"><i class="sw" style="background:' + sc0.color + '"></i>' + esc(sc0.name) + '</span><span class="fch">›</span></button>' +
+      '<div class="fpan hidden" id="gp-where"><div class="chips" id="f-scope">' + chipsScope(form.scope) + '</div></div>' +
+      '<label class="frw static"><span class="fic">' + FI.date + '</span><span class="fl">Empieza</span><input id="g-start" class="gdate" type="date" value="' + esc(start) + '"></label>' +
+      '<label class="frw static"><span class="fic">' + FI.rem + '</span><span class="fl">Fecha límite</span><input id="g-end" class="gdate" type="date" value="' + esc(end) + '"></label>' +
+      '<div class="frw static gendq"><button class="chip" data-a="gend" data-v="q">Fin de este trimestre</button><button class="chip" data-a="gend" data-v="">Sin fecha límite</button></div>' +
+      '</div><div class="note" id="g-msg" style="color:#ff6b6b"></div>';
+    if (g) h += '<div class="fcard facts">' +
+      '<button class="frw act gdone' + (form.status === 'cumplido' ? ' undo' : '') + '" data-a="goaldoneform"><span class="fic">' + (form.status === 'cumplido' ? FI.rec : '✓') + '</span><span class="fl">' + (form.status === 'cumplido' ? 'Quitar «cumplido»' : 'Marcar como cumplido') + '</span></button>' +
+      '<button class="frw act danger" data-a="delgoal"><span class="fic">' + FI.trash + '</span><span class="fl">Eliminar objetivo</span></button></div>';
+    h += '</div>';
+    openSheet(h, 'tall form2'); drawNotesBtn();
     if (!g && !preset) setTimeout(function () { var el = $('g-title'); if (el) el.focus(); }, 250);
   }
   function saveGoal() {
@@ -2557,7 +2564,9 @@
       /* formulario de objetivo */
       case 'gscope':
         form.scope = v;
-        [].forEach.call($('f-scope').children, function (c) { c.classList.toggle('on', c.dataset.v === v); }); break;
+        [].forEach.call($('f-scope').children, function (c) { c.classList.toggle('on', c.dataset.v === v); });
+        if ($('gv-where')) { var gsc = C.scopeById(v); $('gv-where').innerHTML = '<i class="sw" style="background:' + gsc.color + '"></i>' + esc(gsc.name); $('gp-where').classList.add('hidden'); el.closest('.fcard').querySelector('[data-a=gwhere]').classList.remove('open'); } break;
+      case 'gwhere': $('gp-where').classList.toggle('hidden'); el.classList.toggle('open'); break;
       case 'gstate':
         form.status = v;
         [].forEach.call($('g-st').children, function (c) { c.classList.toggle('on', c.dataset.v === v); }); break;
