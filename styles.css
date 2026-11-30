@@ -648,8 +648,6 @@ body{display:flex;flex-direction:column}
 .hoycal{margin:0 0 10px}
 .backtoday{margin:0 0 10px;color:var(--accent)}
 /* v43: objetivos con casilla de cumplido y los días en grande */
-.gchk{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--c);display:flex;align-items:center;justify-content:center;font-size:15px;color:#111;margin-left:2px}
-.goal.cumplido .gchk{background:var(--c)}
 .goal .tt{font-size:16.5px;font-weight:600}
 .gdays{flex:none;display:flex;flex-direction:column;align-items:center;min-width:54px;line-height:1}
 .gdays b{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
@@ -662,3 +660,6 @@ body{display:flex;flex-direction:column}
 /* v45: tocar el círculo para cambiar los minutos */
 .fring[data-a]{cursor:pointer}
 .fring[data-a] .fin span:empty{display:none}
+.gdonebtn{margin-top:14px;color:#34c759;background:rgba(52,199,89,.13);font-weight:600}
+.gdonebtn.undo{color:var(--muted);background:var(--card2)}
+.goal.cumplido{opacity:.75}
