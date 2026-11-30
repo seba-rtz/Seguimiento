@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v14 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v15 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -90,7 +90,7 @@ async function main() {
   // Qué widget es: el «Parámetro» del widget (tareas, semana u objetivos) o, si está vacío, según el tamaño.
   const fam = config.widgetFamily || 'large';
   let kind = String(args.widgetParameter || '').trim().toLowerCase();
-  if (['tareas', 'semana', 'objetivos'].indexOf(kind) < 0) kind = fam === 'small' ? 'objetivos' : fam === 'medium' ? 'tareas' : 'todo';
+  if (['tareas', 'semana', 'objetivos'].indexOf(kind) < 0) kind = fam === 'small' ? 'objetivos' : fam === 'medium' ? 'semana' : config.runsInApp ? 'todo' : 'tareas'; // sin parámetro: grande = tareas, mediano = semana
   w.setPadding(fam === 'large' ? 14 : 12, 12, 12, 12);
   if (zn && kind === 'tareas') { // tono suave del color de la zona arriba que se funde con el negro
     const zc = Core.scopeById(zn.z.k).color, gr = new LinearGradient();
