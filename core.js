@@ -57,9 +57,9 @@
   }
   // Cumplimiento por ámbito en un trimestre: días marcados entre días transcurridos.
   // Cuenta desde el primer día con registro (si cae dentro del trimestre) hasta hoy o el fin del trimestre.
-  var REG_START = '2026-11-27';
+  var REG_START = '2026-12-01'; // v45: el usuario empieza el registro el 1 dic 2026 (lo anterior no cuenta)
   function quarterStats(data, q, td) {
-    // El registro cuenta desde el 27 nov 2026 (lo anterior no se tiene en cuenta)
+    // El registro cuenta desde el 1 dic 2026 (lo anterior no se tiene en cuenta)
     var qs = quarterStart(q), qe = quarterEnd(q), fm = REG_START;
     var from = fm > qs ? fm : qs, to = td < qe ? td : qe;
     var res = { q: q, qs: qs, qe: qe, from: from, to: to, days: 0, scopes: {} };
