@@ -663,3 +663,11 @@ body{display:flex;flex-direction:column}
 .gdonebtn{margin-top:14px;color:#34c759;background:rgba(52,199,89,.13);font-weight:600}
 .gdonebtn.undo{color:var(--muted);background:var(--card2)}
 .goal.cumplido{opacity:.75}
+/* v46: formulario de objetivo con el formato del de tareas */
+.form2 #g-title{background:none;border:0;padding:6px 2px 4px;font-size:22px;font-weight:600;flex:none}
+.frw .gdate{flex:1;min-width:0;min-height:36px;margin-left:auto;max-width:170px;padding:4px 8px;text-align:right;background:var(--card);border:0}
+.frw.gendq{gap:6px;justify-content:flex-end;min-height:44px}
+.frw.gendq .chip{padding:6px 10px;font-size:13px}
+.frw.act.gdone .fic{color:#34c759;background:rgba(52,199,89,.14);font-weight:700}
+.frw.act.gdone .fl{color:#34c759}
+.frw.act.gdone.undo .fic,.frw.act.gdone.undo .fl{color:var(--muted);background:none}
