@@ -85,7 +85,8 @@
       start: c.start, day: c.day || 5,
       split: c.split || SPLIT,
       init: c.init || { t: 0, e: 0, ah: 0, iv: 0, f: 0, l: 0, i: 0 },
-      subs: c.subs || SUBS
+      subs: c.subs || SUBS,
+      ok: c.ok || null // v53: diferencias que el usuario dio por cuadradas («Ya está cuadrado»)
     };
   }
   function splitOk(sp) {
@@ -110,10 +111,14 @@
     var site = { t: I.t || 0, e: I.e || 0, ah: I.ah || 0, iv: I.iv || 0 };
     var bag = { fijos: I.f || 0, libres: I.l || 0, inversion: (I.iv || 0) + (I.i || 0), ahorro: 0 }, invTot = 0;
     bag.ahorro = site.t + site.e + site.ah + site.iv - bag.fijos - bag.libres - bag.inversion; // lo no reservado es ahorro
+    // v53: al empezar, lo que la bolsa Ahorro tiene fuera de su apartado (dinero de tarjeta o efectivo sin reservar) se da por cuadrado:
+    // no se avisa de «pasar al apartado» por eso, solo por lo que cambie después
+    var base = { ah: bag.ahorro - site.ah + ((cf.ok && +cf.ok.ah) || 0), iv: bag.inversion - site.iv - (I.i || 0) + ((cf.ok && +cf.ok.iv) || 0) };
     var p = periodOf(cf.start, day), hist = [], cur = newStats(p, bag.fijos, bag.libres);
+    cur.ahIni = bag.ahorro; cur.ivIni = bag.inversion;
     function newStats(per, f0, l0) {
       return { start: per.start, end: per.end, fIni: f0, lIni: l0, nom: 0, extra: 0, asigF: 0, asigL: 0, asigI: 0, asigA: 0,
-        gF: 0, gL: 0, gI: 0, gA: 0, adj: 0, subs: {}, n: 0 };
+        gF: 0, gL: 0, gI: 0, gA: 0, outA: 0, adj: 0, subs: {}, n: 0 };
     }
     var G = { fijos: 'gF', libres: 'gL', inversion: 'gI', ahorro: 'gA' };
     function close() {
@@ -122,6 +127,7 @@
       hist.push(cur);
       p = nextPeriod(p, day);
       cur = newStats(p, 0, 0);
+      cur.ahIni = bag.ahorro; cur.ivIni = bag.inversion; // v53: acumulado de meses anteriores (sin contar el mes nuevo)
     }
     var limit = td && td > cf.start ? td : cf.start;
     sorted(M.mov).forEach(function (m) {
@@ -143,10 +149,13 @@
         case 'mover': case 'retirada': case 'deposito':
           var en = moveEnds(m); site[en[0]] -= c; site[en[1]] += c; break;
         case 'reasignar':
-          if (bagOk(m.de) && bagOk(m.a)) { bag[m.de] -= c; bag[m.a] += c; } break;
+          if (bagOk(m.de) && bagOk(m.a)) { bag[m.de] -= c; bag[m.a] += c; if (m.de === 'ahorro') cur.outA += c; if (m.a === 'ahorro') cur.outA -= c; } break;
         case 'ajuste':
           site[acc] += c; cur.adj += c;
-          bag[bagOk(m.to) ? m.to : 'ahorro'] += c; break;
+          var to = bagOk(m.to) ? m.to : 'ahorro'; bag[to] += c;
+          // v53: al cuadrar la tarjeta o el efectivo, ese dinero ya está donde está: no se pide pasarlo a un apartado
+          if (acc === 't' || acc === 'e') { if (to === 'ahorro') base.ah += c; else if (to === 'inversion') base.iv += c; }
+          break;
       }
       if ((m.cat === 'fijos' || m.cat === 'libres') && m.sub) {
         var k = m.cat + '|' + m.sub; cur.subs[k] = (cur.subs[k] || 0) + c;
@@ -159,7 +168,7 @@
       site: site, bag: bag, t: site.t, e: site.e, total: total,
       fijos: bag.fijos, libres: bag.libres, inversion: bag.inversion, ahorro: bag.ahorro, invTot: invTot,
       // Lo que la bolsa tiene de más (o de menos) respecto a su apartado: se avisa para mover el dinero de verdad
-      pendAh: bag.ahorro - site.ah, pendIv: bag.inversion - site.iv
+      pendAh: bag.ahorro - site.ah - base.ah, pendIv: bag.inversion - site.iv - base.iv
     };
   }
   // Estadísticas de un periodo concreto (el actual o uno del historial)
