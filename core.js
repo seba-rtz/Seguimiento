@@ -225,8 +225,10 @@
     return null;
   }
 
-  // Orden normal: (la fecha la fija cada vista) -> ámbito (en el orden de los ámbitos) -> prioridad -> creación.
+  // Orden normal: (la fecha la fija cada vista) -> fijadas arriba (v53) -> ámbito (en el orden de los ámbitos) -> prioridad -> creación.
   function cmp(a, b) {
+    var ta = a.t.top ? 0 : 1, tb = b.t.top ? 0 : 1; // v53: «Fijar arriba» va antes que todo
+    if (ta !== tb) return ta - tb;
     var sa = scopeIndex(a.t.scope), sb = scopeIndex(b.t.scope);
     if (sa !== sb) return (sa < 0 ? 99 : sa) - (sb < 0 ? 99 : sb);
     var pa = a.t.priority || 0, pb = b.t.priority || 0;
@@ -335,6 +337,7 @@
       if (t.time != null && !RX_HM.test(t.time)) t.time = null;
       if (t.end != null && !RX_HM.test(t.end)) t.end = null;
       if (t.priority != null) t.priority = Math.max(0, Math.min(3, +t.priority || 0));
+      if (t.top != null && t.top !== true) delete t.top; // v53: fijada arriba
       if (t.rec != null && !(t.rec && typeof t.rec === 'object' && typeof t.rec.type === 'string')) t.rec = null;
       if (t.rec && t.rec.days != null && !Array.isArray(t.rec.days)) delete t.rec.days;
       if (t.ex != null && !Array.isArray(t.ex)) t.ex = [];
