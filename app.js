@@ -1725,7 +1725,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 55</div>';
+    return h + '<div class="ver">Versión 56</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -3283,6 +3283,75 @@
     if (pressT && press && Math.abs(p.y - press.y) + Math.abs(p.x - press.x) > 10) { clearTimeout(pressT); pressT = null; }
   }
   function pressEnd() { if (pressT) { clearTimeout(pressT); pressT = null; } if (drag) endDrag(); }
+  /* v56: deslizar una tarea hacia la izquierda la borra (aparece una papelera roja). Las repetidas: solo ese día.
+     Va a la Papelera y durante unos segundos se puede «Deshacer». */
+  var sd = null;
+  document.addEventListener('touchstart', function (e) {
+    sd = null;
+    if (drag || e.touches.length !== 1 || !$('sheet').classList.contains('hidden')) return;
+    var row = e.target.closest && e.target.closest('.task');
+    if (!row || e.target.closest('.calswipe') || !row.querySelector('.body[data-id]')) return;
+    sd = { row: row, x: e.touches[0].clientX, y: e.touches[0].clientY, on: false, dx: 0 };
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!sd || drag) { sd = null; return; }
+    var dx = e.touches[0].clientX - sd.x, dy = e.touches[0].clientY - sd.y;
+    if (!sd.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sd = null; return; } // es desplazamiento vertical
+      if (dx < -12 && Math.abs(dx) > Math.abs(dy) * 1.3) swStart(); else return;
+    }
+    e.preventDefault();
+    sd.dx = Math.min(0, dx);
+    sd.row.style.transform = 'translateX(' + sd.dx + 'px)';
+    var far = -sd.dx > swLimit();
+    sd.bg.classList.toggle('go', far);
+    if (far !== sd.far) { sd.far = far; if (far && navigator.vibrate) navigator.vibrate(10); }
+  }, { passive: false });
+  function swLimit() { return Math.min(150, sd.row.offsetWidth * 0.4); }
+  function swStart() {
+    sd.on = true;
+    if (pressT) { clearTimeout(pressT); pressT = null; }
+    var row = sd.row, bg = document.createElement('div'), par = row.parentNode;
+    if (getComputedStyle(par).position === 'static') { par.style.position = 'relative'; sd.par = par; }
+    bg.className = 'swbg'; bg.innerHTML = FI.trash;
+    bg.style.top = row.offsetTop + 'px'; bg.style.height = row.offsetHeight + 'px'; bg.style.left = row.offsetLeft + 'px'; bg.style.width = row.offsetWidth + 'px';
+    par.insertBefore(bg, row); sd.bg = bg;
+    row.classList.add('swiping');
+  }
+  function swEnd() {
+    if (!sd) return;
+    var s0 = sd; sd = null;
+    if (!s0.on) return;
+    noClickUntil = Date.now() + 400;
+    var row = s0.row, go = -s0.dx > Math.min(150, row.offsetWidth * 0.4);
+    row.style.transition = 'transform .2s ease';
+    row.style.transform = go ? 'translateX(-110%)' : '';
+    setTimeout(function () {
+      if (s0.bg) s0.bg.remove(); if (s0.par) s0.par.style.position = '';
+      row.classList.remove('swiping'); row.style.transition = ''; row.style.transform = '';
+      if (go) { var b = row.querySelector('.body[data-id]'); swDelete(b.dataset.id, b.dataset.date || null); }
+    }, 200);
+  }
+  document.addEventListener('touchend', swEnd);
+  document.addEventListener('touchcancel', swEnd);
+  var undoT = null;
+  function swDelete(id, d) {
+    var t = findTask(id); if (!t) return;
+    var before = JSON.stringify(t), one = !!(t.rec && d);
+    if (one) C.removeOcc(t, d); else { t.deleted = true; t.deletedAt = Date.now(); }
+    save(); render();
+    toast(one ? 'Eliminada solo el ' + shortDate(d) : 'Tarea eliminada', function () {
+      var i = D.tasks.indexOf(findTask(id)); if (i < 0) return;
+      D.tasks[i] = JSON.parse(before); save(); render();
+    });
+  }
+  function toast(msg, undo) {
+    var el = $('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); }
+    el.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button>Deshacer</button>' : '');
+    el.classList.add('on');
+    var b = el.querySelector('button'); if (b) b.onclick = function () { clearTimeout(undoT); el.classList.remove('on'); undo(); };
+    clearTimeout(undoT); undoT = setTimeout(function () { el.classList.remove('on'); }, 4500);
+  }
   // Deslizar el calendario con el dedo: a la izquierda, semana/mes siguiente; a la derecha, anterior
   var sw = null;
   document.addEventListener('touchstart', function (e) {
