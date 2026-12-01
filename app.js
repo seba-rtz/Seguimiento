@@ -381,7 +381,7 @@
     }
     h += '<span></span>';
     C.SCOPES.forEach(function (s) {
-      h += '<span class="name" style="--c:' + s.color + '"><i></i>' + s.name + '</span>';
+      h += '<button class="name" style="--c:' + s.color + '" data-a="hbedit" data-scope="' + s.id + '" aria-label="Editar lo que repasas en ' + esc(s.name) + '"><i></i>' + s.name + '</button>';
       for (var j = 0; j < 7; j++) {
         var dd = C.addDays(monday, j), on = D.log[dd] && D.log[dd][s.id];
         h += '<button class="cell ' + (on ? 'on' : '') + (dd === td ? ' today' : '') + '" style="--c:' + s.color +
@@ -1135,7 +1135,7 @@
     if (!$('dt-q')) return;
     var td = C.today(), mon = nextMonday(td), o = form.dtOpen;
     $('dt-q').innerHTML = '<div class="qd ic">' + [['today', 'Hoy', td, QI.today()], ['tomorrow', 'Mañana', C.addDays(td, 1), QI.tomorrow], ['monday', 'Siguiente lunes', mon, QI.monday], ['none', 'Sin fecha', null, QI.none]].map(function (x) {
-      return '<button class="' + ((x[2] ? form.date === x[2] : !form.date) ? 'on' : '') + '" data-a="fdate" data-v="' + x[0] + '"><span class="qic">' + x[3] + '</span><span>' + x[1] + '</span></button>'; }).join('') + '</div>';
+      return '<button class="' + ((x[2] ? form.date === x[2] : !form.date) ? 'on' : '') + '" data-a="fdate" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
     var month = form.calMonth || (form.date || td).slice(0, 7), p = month.split('-'), start = C.mondayOf(month + '-01'), cells = '';
     for (var i = 0; i < 42; i++) {
       var d = C.addDays(start, i); if (i >= 35 && d.slice(0, 7) !== month) break;
@@ -1576,28 +1576,37 @@
      de izquierda a derecha marca el día cumplido y de derecha a izquierda lo desmarca. */
   var hb = null;
   function habList(sc) { var a = D.meta.hab && D.meta.hab[sc]; return Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string' && x.trim(); }) : []; }
-  function openHabit(d, sc) {
+  function openHabit(d, sc, edit) {
     closeHabit();
     var s = C.scopeById(sc), on = !!(D.log[d] && D.log[d][sc]), its = habList(sc), el = document.createElement('div');
-    hb = { d: d, sc: sc, on: on };
+    hb = { d: d, sc: sc, on: on, edit: !!edit };
     el.id = 'habit'; el.style.setProperty('--c', s.color);
     var dw = d === C.today() ? 'Hoy' : dayWord(d);
+    // v55: al marcar, la lista solo se lee; se cambia tocando el nombre del ámbito en el registro
+    if (!edit) {
+      el.innerHTML = '<div class="hbtop"><button class="hbb" data-a="hbclose" aria-label="Volver">' + TI.back + '</button><span class="hbday">' + esc(dw + (dw.indexOf(',') < 0 ? ', ' + shortDate(d) : '')) + '</span><span class="hbsp"></span></div>' +
+        '<div class="hbmid"><h1>' + esc(s.name) + '</h1>' + (its.length ? '<ul class="hbread">' + its.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') + '</div>' +
+        '<div class="hbbot"><div class="hbtrack' + (on ? ' on' : '') + '" id="hb-track"><span class="hbtxt">' + (on ? '‹ Desliza para desmarcar' : 'Desliza para marcar ›') + '</span>' +
+        '<div class="hbknob" id="hb-knob">' + TI.check + '</div></div></div>';
+      document.body.appendChild(el); document.body.classList.add('noscroll');
+      requestAnimationFrame(function () { habPos(on ? 1 : 0); });
+      return;
+    }
     el.innerHTML = '<div class="hbtop"><button class="hbb" data-a="hbclose" aria-label="Volver">' + TI.back + '</button><span class="hbday">' + esc(dw + (dw.indexOf(',') < 0 ? ', ' + shortDate(d) : '')) + '</span><span class="hbsp"></span></div>' +
       '<div class="hbmid"><h1>' + esc(s.name) + '</h1>' +
-      '<div class="hblbl">Antes de marcarlo, repasa:</div>' +
+      '<div class="hblbl">Lo que repasas antes de marcarlo</div>' +
       '<div class="hblist" id="hb-list" contenteditable="true" data-ph="Escribe lo que vas a valorar…"><ul>' +
-      (its.length ? its.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') : '<li><br></li>') + '</ul></div><div class="hbhint">Toca la lista para cambiarla. Enter = otra línea. Vale para todos los días de ' + esc(s.name) + '.</div></div>' +
-      '<div class="hbbot"><div class="hbtrack' + (on ? ' on' : '') + '" id="hb-track"><span class="hbtxt">' + (on ? '‹ Desliza para desmarcar' : 'Desliza para marcar ›') + '</span>' +
-      '<div class="hbknob" id="hb-knob">' + (on ? TI.check : '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>') + '</div></div></div>';
+      (its.length ? its.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') : '<li><br></li>') + '</ul></div><div class="hbhint">Enter = otro punto. Vale para todos los días de ' + esc(s.name) + '.</div></div>' +
+      '<div class="hbbot"><button class="btn primary hbok" data-a="hbclose">Hecho</button></div>';
     document.body.appendChild(el);
     document.body.classList.add('noscroll');
     habEmpty();
     var ed = $('hb-list');
+    setTimeout(function () { ed.focus(); var r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); var sl = window.getSelection(); sl.removeAllRanges(); sl.addRange(r); }, 250);
     ed.addEventListener('input', function () {
       if (!ed.querySelector('ul')) { var tx = ed.textContent; ed.innerHTML = '<ul><li>' + (esc(tx) || '<br>') + '</li></ul>'; var r = document.createRange(), li = ed.querySelector('li'); r.selectNodeContents(li); r.collapse(false); var sl = window.getSelection(); sl.removeAllRanges(); sl.addRange(r); }
       habEmpty(); clearTimeout(hb.t); hb.t = setTimeout(habSave, 500);
     });
-    requestAnimationFrame(function () { habPos(on ? 1 : 0); });
   }
   function habEmpty() { var ed = $('hb-list'); if (ed) ed.classList.toggle('empty', !ed.textContent.trim()); }
   function habSave() {
@@ -1716,7 +1725,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 54</div>';
+    return h + '<div class="ver">Versión 55</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -2837,7 +2846,7 @@
       '<button class="madd" data-a="moadd" aria-label="Apuntar movimiento">+</button></div>' +
       budRow('Fijos', MY.cat('fijos').color, S.fijos, tf, cur.gF) + budRow('Libres de culpa', MY.cat('libres').color, S.libres, tl, cur.gL, perDay) +
       // v53: inversión y ahorro van aparte: NO suman en «Puedes gastar» (la inversión es para invertirla y el ahorro no se toca)
-      '<div class="msep">Aparte · no cuentan en lo que puedes gastar</div>' +
+      '<div class="msep"></div>' +
       budRow('Por invertir', MY.cat('inversion').color, S.inversion, (cur.ivIni || 0) + cur.asigI, cur.gI).replace('Gastado ', 'Invertido ') + saveRow(S, cur) + '</div>';
     // 2) Avisos: bolsas en negativo y dinero pendiente de llevar a un apartado
     var av = '';
@@ -2845,9 +2854,8 @@
       if (x[1] < 0) av += '<div class="mwarn"><span>' + BAGN[x[0]] + ' en negativo: ' + eur(x[1]) + '</span><button data-a="mocover" data-v="' + x[0] + '">Tapar con Ahorro</button></div>';
     });
     [['ah', S.pendAh, 'Apartado Ahorro'], ['iv', S.pendIv, 'Apartado Inversión']].forEach(function (x) {
-      var okb = '<button class="mok" data-a="mopendok" data-v="' + x[0] + '">Ya está cuadrado</button>'; // v53: quitar el aviso sin apuntar nada
-      if (x[1] > 0) av += '<div class="mwarn"><span>Pasa ' + eur(x[1]) + ' de la tarjeta a ' + x[2] + '</span><div class="mwb"><button data-a="mopend" data-v="' + x[0] + '">Hecho</button>' + okb + '</div></div>';
-      else if (x[1] < 0) av += '<div class="mwarn soft"><span>' + x[2] + ' tiene ' + eur(-x[1]) + ' que ya no es de su bolsa: puedes pasarlo a la tarjeta</span><div class="mwb"><button data-a="mopend" data-v="' + x[0] + '">Hecho</button>' + okb + '</div></div>';
+      // v55: solo se avisa de pasar dinero AL apartado (el aviso de «ya no es de su bolsa» se quitó)
+      if (x[1] > 0) av += '<div class="mwarn"><span>Pasa ' + eur(x[1]) + ' de la tarjeta a ' + x[2] + '</span><button data-a="mopend" data-v="' + x[0] + '">Hecho</button></div>';
     });
     h += av;
     // 3) Atajos
@@ -3074,7 +3082,7 @@
       '<div class="note">Pon lo que tenías ANTES de apuntar la nómina; después apunta la nómina con ＋ para que se reparta. Lo del Apartado Inversión es tu bolsa Inversión.</div>' +
       '<details class="mdet"' + (I.f || I.l || I.i ? ' open' : '') + '><summary>¿Parte de la tarjeta o el efectivo ya es para este mes?</summary>' +
       '<div class="row"><div style="flex:1"><div class="lbl">Para fijos</div>' + inp('ms-f', I.f) + '</div><div style="flex:1"><div class="lbl">Para libres</div>' + inp('ms-l', I.l) + '</div><div style="flex:1"><div class="lbl">Más inversión</div>' + inp('ms-i', I.i) + '</div></div>' +
-      '<div class="note">Lo que no sea para fijos, libres o inversión cuenta como ahorro (y la app te avisará de llevarlo al apartado).</div></details>' +
+      '<div class="note">Lo que no pongas en fijos o inversión va a libres. Tu ahorro acumulado empieza siendo lo del Apartado Ahorro.</div></details>' +
       '<div class="note" id="ms-sum" style="color:var(--text)"></div>' +
       '<div class="lbl">Reparto de la nómina (%)</div><div class="row msplit">' + [['fijos', 'Fijos'], ['libres', 'Libres'], ['inversion', 'Inversión'], ['ahorro', 'Ahorro']].map(function (o) {
         return '<div style="flex:1"><div class="lbl" style="margin-top:0">' + o[1] + '</div><input id="ms-' + o[0] + '" inputmode="decimal" value="' + sp[o[0]] + '"></div>'; }).join('') + '</div>' +
@@ -3095,7 +3103,7 @@
     var el = $('ms-sum'); if (!el) return;
     var t = msVal('ms-t'), e = msVal('ms-e'), ah = msVal('ms-ah'), iv = msVal('ms-iv'), f = msVal('ms-f'), l = msVal('ms-l'), i = msVal('ms-i');
     if ([t, e, ah, iv, f, l, i].some(isNaN)) el.textContent = 'Revisa los importes (por ejemplo 1.073,05).';
-    else el.textContent = 'Total ' + eur(t + e + ah + iv) + ' · bolsa Ahorro ' + eur(t + e + ah - f - l - i) + ' · bolsa Inversión ' + eur(iv + i);
+    else { var lf = t + e - f - l - i; el.textContent = 'Total ' + eur(t + e + ah + iv) + ' · Fijos ' + eur(f) + ' · Libres ' + eur(l + Math.max(0, lf)) + ' · Ahorro ' + eur(ah + Math.min(0, lf)) + ' · Inversión ' + eur(iv + i); }
     var s = 0; ['fijos', 'libres', 'inversion', 'ahorro'].forEach(function (k) { s += parseFloat(String($('ms-' + k).value).replace(',', '.')) || 0; });
     var ss = $('ms-ssum'); ss.textContent = 'Suma ' + (Math.round(s * 100) / 100) + ' %' + (Math.abs(s - 100) < 0.001 ? ' ✓' : ' (tiene que sumar 100)') + '. Vale para las nóminas nuevas; las ya apuntadas conservan su reparto.';
     ss.style.color = Math.abs(s - 100) < 0.001 ? '' : '#ff6b6b';
@@ -3404,13 +3412,6 @@
       case 'moa': moRead(); mf.a = v; if (mf.de === v) mf.de = null; drawMov(); break;
       case 'moquick': var qk = quicks(MD())[+v]; if (qk) openMov(null, { kind: 'gasto', cat: qk.cat, acc: qk.acc, sub: qk.sub, txt: qk.txt }); break;
       case 'mopend': movePending(v); break;
-      case 'mopendok':
-        var Mo = MD(), So = MY.calc(Mo, C.today()); if (!So) break;
-        var dv = v === 'iv' ? So.pendIv : So.pendAh;
-        if (dv && confirm('¿Quitar este aviso? No se apunta ningún movimiento: se da por bueno cómo está ahora tu dinero.')) {
-          Mo.cfg.ok = Mo.cfg.ok || {}; Mo.cfg.ok[v] = (+Mo.cfg.ok[v] || 0) + dv; save(); render();
-        }
-        break;
       case 'mocover': coverBag(v); break;
       case 'mocat': moRead(); if (mf.cat !== v) { mf.sub = ''; if (mf.kind === 'mover') { mf.de = null; mf.a = null; } } mf.cat = v; drawMov(); break;
       case 'mosub': moRead(); mf.sub = mf.sub === v ? '' : v; drawMov(); break;
@@ -3445,6 +3446,7 @@
       case 'wk': ui.weekOff += +el.dataset.n; render(); break;
       case 'cell': openHabit(d, el.dataset.scope); break; // v53: se marca deslizando en su propia pantalla
       case 'hbclose': closeHabit(); break;
+      case 'hbedit': openHabit(C.today(), el.dataset.scope, true); break;
       case 'slot': openTask(null, null, { time: C.pad(+el.dataset.h) + ':00' }); break;
       case 'lvmode': D.meta.lv = D.meta.lv || {}; D.meta.lv[el.dataset.k] = v; ui.tlScroll = v === 'cal'; if (v === 'cal' && el.dataset.k !== 'hoy') { ui.calSel = ui.calSel || C.today(); ui.calMonth = ui.calSel.slice(0, 7); } save(); render(); break;
       case 'donefold': ui.doneOpen = ui.doneOpen || {}; ui.doneOpen[v] = !ui.doneOpen[v]; render(); break;
