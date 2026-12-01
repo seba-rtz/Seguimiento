@@ -1,31 +1,43 @@
 /* Gestor: cálculos del dinero (sin pantalla). Lo usa app.js y se puede probar aparte.
+   v51 (Gestor 2.0): separa DÓNDE está el dinero (4 sitios) de PARA QUÉ es (4 bolsas). Siempre: total de sitios = total de bolsas.
+   - Sitios: t Tarjeta · e Efectivo · ah Apartado Ahorro · iv Apartado Inversión.
+   - Bolsas: fijos y libres (del mes; al cerrar, lo que sobra o falta pasa a la bolsa ahorro) · ahorro e inversion (se acumulan).
    Datos: D.money = {
-     cfg: { start: 'AAAA-MM-DD' (primer día del primer periodo), day: 5 (día en que empieza cada periodo),
-            split: { fijos, libres, inversion, ahorro } (porcentajes de la nómina, suman 100),
-            init: { t, e, f, l, i } (céntimos al empezar: tarjeta, efectivo, fijos disponibles, libres disponibles, inversión pendiente),
-            subs: { fijos: [...], libres: [...] } },
-     mov: [{ id, date, cat, c (céntimos, positivo; en «ajuste» lleva signo), acc: 't'|'e', sub, txt, to (solo ajuste), sp (reparto de una nómina), at }]
+     cfg: { start, day, split: { fijos, libres, inversion, ahorro } (%), subs: { fijos: [...], libres: [...] },
+            init: { t, e, ah, iv (céntimos en cada sitio al empezar), f, l (de eso, ya para fijos / libres), i (antiguo: inversión pendiente) } },
+     mov: [{ id, date, at, cat, c (céntimos > 0; en «ajuste» con signo), acc (sitio), sub, txt, sp (reparto de una nómina),
+             b (bolsa de una devolución), de / a (sitios en «mover», bolsas en «reasignar»), to (bolsa de un ajuste) }]
    }
-   Reglas (las mismas que la página Gestor de Notion):
-   - La nómina se reparte entre fijos, libres, inversión y ahorro según el reparto (se guarda con cada nómina).
-   - Propinas y otros ingresos van enteros al ahorro.
-   - Fijos y libres son del periodo: al empezar el siguiente, lo que sobra pasa a ahorro (y lo gastado de más lo resta).
-   - La inversión pendiente se acumula de un periodo a otro.
-   - Ahorro = dinero total − lo que queda en fijos, libres e inversión (si un presupuesto está en negativo, cuenta como 0).
-   - El ahorro se reserva primero en la tarjeta; lo que no quepa, en efectivo. */
+   Tipos (cat): gasto = fijos | libres | ahorro | inversion (la bolsa) pagado desde acc · ingreso = nomina (se reparte) | extra (a ahorro) |
+   devolucion (vuelve a la bolsa b) · mover (de un sitio a otro) · reasignar (de una bolsa a otra, sin mover dinero) · ajuste (cuadrar un sitio).
+   Antiguos: retirada (= mover t→e) y deposito (= mover e→t) se siguen leyendo. */
 (function (root) {
   'use strict';
   var CATS = [
     { id: 'fijos', name: 'Gastos fijos', short: 'Fijos', kind: 'gasto', color: '#ff9f43' },
     { id: 'libres', name: 'Libres de culpa', short: 'Libres', kind: 'gasto', color: '#ff6fa8' },
+    { id: 'ahorro', name: 'Ahorro', short: 'Ahorro', kind: 'gasto', color: '#34c759' },
     { id: 'inversion', name: 'Inversión', short: 'Inversión', kind: 'gasto', color: '#a56bff' },
-    { id: 'ahorro', name: 'Pagado con ahorros', short: 'Con ahorros', kind: 'gasto', color: '#34c759' },
     { id: 'nomina', name: 'Nómina', short: 'Nómina', kind: 'ingreso', color: '#4a9bff' },
-    { id: 'extra', name: 'Propinas y otros ingresos', short: 'Otros ingresos', kind: 'ingreso', color: '#2ec4b6' },
-    { id: 'retirada', name: 'Sacar efectivo', short: 'Sacar efectivo', kind: 'traspaso', color: '#8d8d96' },
-    { id: 'deposito', name: 'Ingresar efectivo', short: 'Ingresar efectivo', kind: 'traspaso', color: '#8d8d96' },
+    { id: 'extra', name: 'Propina u otro ingreso', short: 'Otro ingreso', kind: 'ingreso', color: '#2ec4b6' },
+    { id: 'devolucion', name: 'Devolución', short: 'Devolución', kind: 'ingreso', color: '#2ec4b6' },
+    { id: 'mover', name: 'Mover dinero', short: 'Mover', kind: 'mover', color: '#8d8d96' },
+    { id: 'reasignar', name: 'Mover entre bolsas', short: 'Entre bolsas', kind: 'mover', color: '#8d8d96' },
+    { id: 'retirada', name: 'Sacar efectivo', short: 'Sacar efectivo', kind: 'mover', color: '#8d8d96' },
+    { id: 'deposito', name: 'Ingresar efectivo', short: 'Ingresar efectivo', kind: 'mover', color: '#8d8d96' },
     { id: 'ajuste', name: 'Ajuste de saldo', short: 'Ajuste', kind: 'ajuste', color: '#8d8d96' }
   ];
+  var SITES = [{ id: 't', name: 'Tarjeta', color: '#4a9bff' }, { id: 'e', name: 'Efectivo', color: '#f5c518' },
+    { id: 'ah', name: 'Apartado Ahorro', color: '#34c759' }, { id: 'iv', name: 'Apartado Inversión', color: '#a56bff' }];
+  var BAGS = ['fijos', 'libres', 'ahorro', 'inversion'];
+  function siteOk(x) { return x === 't' || x === 'e' || x === 'ah' || x === 'iv'; }
+  function bagOk(x) { return BAGS.indexOf(x) >= 0; }
+  // Sitios que mueve un «mover» (los antiguos retirada/deposito incluidos)
+  function moveEnds(m) {
+    if (m.cat === 'retirada') return ['t', 'e'];
+    if (m.cat === 'deposito') return ['e', 't'];
+    return [siteOk(m.de) ? m.de : 't', siteOk(m.a) ? m.a : 'e'];
+  }
   var SPLIT = { fijos: 50, libres: 20, inversion: 20, ahorro: 10 };
   var SUBS = {
     fijos: ['Supermercado', 'Gasolina', 'Transporte', 'Salud', 'Peluquería', 'Otros fijos'],
@@ -72,7 +84,7 @@
     return {
       start: c.start, day: c.day || 5,
       split: c.split || SPLIT,
-      init: c.init || { t: 0, e: 0, f: 0, l: 0, i: 0 },
+      init: c.init || { t: 0, e: 0, ah: 0, iv: 0, f: 0, l: 0, i: 0 },
       subs: c.subs || SUBS
     };
   }
@@ -90,60 +102,64 @@
     return (mov || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.at || 0) - (b.at || 0); });
   }
 
-  // Estado completo hasta «td» (incluido): saldos, presupuestos del periodo actual e historial de periodos.
+  // Estado completo hasta «td» (incluido): sitios, bolsas, presupuestos del periodo actual e historial de periodos.
   function calc(M, td) {
     var cf = cfgOf(M);
     if (!cf || !cf.start) return null;
-    var day = cf.day, init = cf.init;
-    var t = init.t || 0, e = init.e || 0, f = init.f || 0, l = init.l || 0, inv = init.i || 0, invTot = 0;
-    var p = periodOf(cf.start, day), hist = [], cur = newStats(p, f, l);
+    var day = cf.day, I = cf.init;
+    var site = { t: I.t || 0, e: I.e || 0, ah: I.ah || 0, iv: I.iv || 0 };
+    var bag = { fijos: I.f || 0, libres: I.l || 0, inversion: (I.iv || 0) + (I.i || 0), ahorro: 0 }, invTot = 0;
+    bag.ahorro = site.t + site.e + site.ah + site.iv - bag.fijos - bag.libres - bag.inversion; // lo no reservado es ahorro
+    var p = periodOf(cf.start, day), hist = [], cur = newStats(p, bag.fijos, bag.libres);
     function newStats(per, f0, l0) {
       return { start: per.start, end: per.end, fIni: f0, lIni: l0, nom: 0, extra: 0, asigF: 0, asigL: 0, asigI: 0, asigA: 0,
         gF: 0, gL: 0, gI: 0, gA: 0, adj: 0, subs: {}, n: 0 };
     }
+    var G = { fijos: 'gF', libres: 'gL', inversion: 'gI', ahorro: 'gA' };
     function close() {
-      cur.fFin = f; cur.lFin = l; cur.toSave = f + l; // lo que pasa al ahorro (negativo: lo que resta)
+      cur.fFin = bag.fijos; cur.lFin = bag.libres; cur.toSave = bag.fijos + bag.libres; // lo que pasa al ahorro (negativo: lo que resta)
+      bag.ahorro += cur.toSave; bag.fijos = 0; bag.libres = 0;
       hist.push(cur);
       p = nextPeriod(p, day);
-      f = 0; l = 0;
       cur = newStats(p, 0, 0);
     }
     var limit = td && td > cf.start ? td : cf.start;
     sorted(M.mov).forEach(function (m) {
       if (m.date < cf.start) return;
       while (m.date > cur.end) close();
-      var c = Math.round(m.c || 0), acc = m.acc === 'e' ? 'e' : 't';
-      var sgn = function (v) { if (acc === 'e') e += v; else t += v; };
+      var c = Math.round(m.c || 0), acc = siteOk(m.acc) ? m.acc : 't';
       cur.n++;
       switch (m.cat) {
         case 'nomina':
           var sh = share(c, m.sp && splitOk(m.sp) ? m.sp : cf.split);
-          sgn(c); f += sh.fijos; l += sh.libres; inv += sh.inversion;
+          site[acc] += c; bag.fijos += sh.fijos; bag.libres += sh.libres; bag.inversion += sh.inversion; bag.ahorro += sh.ahorro;
           cur.nom += c; cur.asigF += sh.fijos; cur.asigL += sh.libres; cur.asigI += sh.inversion; cur.asigA += sh.ahorro; break;
-        case 'extra': sgn(c); cur.extra += c; break;
-        case 'fijos': sgn(-c); f -= c; cur.gF += c; break;
-        case 'libres': sgn(-c); l -= c; cur.gL += c; break;
-        case 'inversion': sgn(-c); inv -= c; invTot += c; cur.gI += c; break;
-        case 'ahorro': sgn(-c); cur.gA += c; break;
-        case 'retirada': t -= c; e += c; break;
-        case 'deposito': e -= c; t += c; break;
+        case 'extra': site[acc] += c; bag.ahorro += c; cur.extra += c; break;
+        case 'devolucion': // no es un ingreso: devuelve el dinero a la bolsa del gasto
+          var db = bagOk(m.b) ? m.b : 'libres';
+          site[acc] += c; bag[db] += c; cur[G[db]] -= c; if (db === 'inversion') invTot -= c; break;
+        case 'fijos': case 'libres': case 'ahorro': case 'inversion':
+          site[acc] -= c; bag[m.cat] -= c; cur[G[m.cat]] += c; if (m.cat === 'inversion') invTot += c; break;
+        case 'mover': case 'retirada': case 'deposito':
+          var en = moveEnds(m); site[en[0]] -= c; site[en[1]] += c; break;
+        case 'reasignar':
+          if (bagOk(m.de) && bagOk(m.a)) { bag[m.de] -= c; bag[m.a] += c; } break;
         case 'ajuste':
-          sgn(c); cur.adj += c;
-          if (m.to === 'fijos') f += c; else if (m.to === 'libres') l += c; else if (m.to === 'inversion') inv += c;
-          break;
+          site[acc] += c; cur.adj += c;
+          bag[bagOk(m.to) ? m.to : 'ahorro'] += c; break;
       }
       if ((m.cat === 'fijos' || m.cat === 'libres') && m.sub) {
         var k = m.cat + '|' + m.sub; cur.subs[k] = (cur.subs[k] || 0) + c;
       }
     });
     while (limit > cur.end) close();
-    var total = t + e;
-    var ahorro = total - Math.max(0, f) - Math.max(0, l) - Math.max(0, inv);
-    var tAh = Math.min(Math.max(t, 0), Math.max(ahorro, 0)), eAh = Math.max(ahorro, 0) - tAh;
+    var total = site.t + site.e + site.ah + site.iv;
     return {
       cfg: cf, period: { start: cur.start, end: cur.end }, cur: cur, hist: hist,
-      t: t, e: e, total: total, fijos: f, libres: l, inversion: inv, invTot: invTot,
-      ahorro: ahorro, tAhorro: tAh, eAhorro: eAh, tLibre: t - tAh, eLibre: e - eAh
+      site: site, bag: bag, t: site.t, e: site.e, total: total,
+      fijos: bag.fijos, libres: bag.libres, inversion: bag.inversion, ahorro: bag.ahorro, invTot: invTot,
+      // Lo que la bolsa tiene de más (o de menos) respecto a su apartado: se avisa para mover el dinero de verdad
+      pendAh: bag.ahorro - site.ah, pendIv: bag.inversion - site.iv
     };
   }
   // Estadísticas de un periodo concreto (el actual o uno del historial)
@@ -158,15 +174,16 @@
     return sorted(M.mov).filter(function (m) { return m.date >= a && m.date <= b; }).reverse();
   }
   // Para cuadrar con el banco: movimientos de ajuste que hacen falta para llegar a los saldos reales
-  function adjustFor(S, realT, realE) {
+  // real = { t, e, ah, iv } con lo que hay de verdad (null = no se cuadra ese sitio)
+  function adjustFor(S, real, realE) {
+    if (typeof real !== 'object' || real === null) real = { t: real, e: realE }; // forma antigua (t, e)
     var out = [];
-    if (realT != null && !isNaN(realT) && realT !== S.t) out.push({ acc: 't', c: realT - S.t });
-    if (realE != null && !isNaN(realE) && realE !== S.e) out.push({ acc: 'e', c: realE - S.e });
+    SITES.forEach(function (x) { var v = real[x.id]; if (v != null && !isNaN(v) && v !== S.site[x.id]) out.push({ acc: x.id, c: v - S.site[x.id] }); });
     return out;
   }
 
   root.Money = {
-    CATS: CATS, SPLIT: SPLIT, SUBS: SUBS, cat: cat, periodOf: periodOf, nextPeriod: nextPeriod, prevPeriod: prevPeriod,
+    CATS: CATS, SITES: SITES, BAGS: BAGS, siteOk: siteOk, bagOk: bagOk, moveEnds: moveEnds, SPLIT: SPLIT, SUBS: SUBS, cat: cat, periodOf: periodOf, nextPeriod: nextPeriod, prevPeriod: prevPeriod,
     toCents: toCents, eur: eur, plain: plain, blank: blank, cfgOf: cfgOf, splitOk: splitOk, share: share,
     calc: calc, statsFor: statsFor, movIn: movIn, adjustFor: adjustFor
   };
