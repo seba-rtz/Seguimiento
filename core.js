@@ -246,6 +246,27 @@
   }
   function sortItems(items) { return items.sort(cmp); } // items: [{t, d}]
 
+  // v50: coloca una tarea nueva (o a la que le cambia el día, el ámbito o la prioridad) en su sitio por ámbito y prioridad
+  // entre las del mismo día cuando el usuario ya ha ordenado algo a mano, sin cambiar el orden que se ve de las demás.
+  // Si en ese día no hay nada ordenado a mano, no hace falta: el orden por defecto ya la pone bien.
+  function placeOrder(data, t) {
+    delete t.order;
+    var sib = (t.date ? tasksOn(data, t.date).map(function (x) { return x.t; })
+      : data.tasks.filter(function (s) { return !s.deleted && !s.date; }))
+      .filter(function (s, i, all) { return s !== t && all.indexOf(s) === i; });
+    if (!sib.some(function (s) { return s.order != null; })) return;
+    // Se fija el orden tal como se ve ahora (lo movido a mano y, detrás, lo demás por ámbito y prioridad)
+    sib = sib.map(function (s) { return { t: s }; }).sort(cmp).map(function (x, k) { x.t.order = k + 1; return x.t; });
+    var si = function (x) { var i = scopeIndex(x.scope); return i < 0 ? 99 : i; }, me = si(t), mp = t.priority || 0, at = -1, k;
+    for (k = 0; k < sib.length; k++) if (si(sib[k]) === me && (sib[k].priority || 0) >= mp) at = k; // tras la última de su ámbito con igual o más prioridad
+    if (at < 0) {
+      for (k = 0; k < sib.length && at < 0; k++) if (si(sib[k]) === me) at = k - 1; // si todas las de su ámbito tienen menos prioridad, delante de ellas
+      if (at < 0 && !sib.some(function (s) { return si(s) === me; })) for (k = 0; k < sib.length; k++) if (si(sib[k]) < me) at = k; // sin su ámbito: tras los ámbitos anteriores
+    }
+    var prev = sib[at], next = sib[at + 1];
+    t.order = prev && next ? (prev.order + next.order) / 2 : prev ? prev.order + 1 : next.order - 1;
+  }
+
   function tasksOn(data, d) {
     var out = [];
     data.tasks.forEach(function (t) { if (!t.deleted && occursOn(t, d)) out.push({ t: t, d: d }); });
@@ -313,7 +334,7 @@
 
   root.Core = {
     SCOPES: SCOPES, DEF_SCOPES: DEF_SCOPES, MAX_SCOPES: MAX_SCOPES, PALETTE: PALETTE, TEMPLATES: TEMPLATES, templateScopes: templateScopes,
-    applyPrefs: applyPrefs, normalize: normalize, byOrder: byOrder, regStart: regStart, scopeIndex: scopeIndex, GOAL_STATES: GOAL_STATES, KEY: KEY,
+    applyPrefs: applyPrefs, normalize: normalize, byOrder: byOrder, placeOrder: placeOrder, regStart: regStart, scopeIndex: scopeIndex, GOAL_STATES: GOAL_STATES, KEY: KEY,
     scopeById: scopeById, pad: pad, fmt: fmt, parse: parse, today: today, addDays: addDays,
     diffDays: diffDays, weekday: weekday, dim: dim, mondayOf: mondayOf, quarterOf: quarterOf,
     shiftQuarter: shiftQuarter, quarterStart: quarterStart, quarterEnd: quarterEnd, goalStart: goalStart, goalEnd: goalEnd,
