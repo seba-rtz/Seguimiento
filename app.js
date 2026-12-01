@@ -852,7 +852,8 @@
     var date = t ? t.date : (preset && preset.nodate ? null : defaultDate());
     form = {
       id: id, mode: t ? 'edit' : 'new', ctx: ctxDate || (t && t.date) || null,
-      scope: t ? t.scope : (preset && preset.scope) || (ui.view === 'ambito' ? ui.scope : ui.lastScope),
+      // v57: una tarea nueva no trae ámbito (salvo si la creas dentro de un ámbito): hay que elegirlo antes de enviarla
+      scope: t ? t.scope : (preset && preset.scope) || (ui.view === 'ambito' ? ui.scope : null),
       sub: t ? (subById(t.sub) ? t.sub : '') : (preset && preset.sub) || '',
       priority: t ? (t.priority || 0) : 0, top: !!(t && t.top),
       date: date || null, time: t && t.time ? t.time : ((preset && preset.time) || null), end: t && t.end ? t.end : null,
@@ -896,12 +897,13 @@
       drawCl();
     } else if ($('tk-bar')) { $('tk-bar').innerHTML = barHtml(); updSend(); }
   }
-  function updSend() { var b = document.querySelector('.csend'), x = $('f-title'); if (b && x) b.classList.toggle('off', !x.value.trim()); }
+  function updSend() { var b = document.querySelector('.csend'), x = $('f-title'); if (b && x) b.classList.toggle('off', !x.value.trim() || !form.scope); }
   function barHtml() {
     var sc = C.scopeById(form.scope), sb = subById(form.sub), w = shortWhen();
     return '<button class="ctbb' + (form.date || form.recType ? ' on' : '') + '" data-a="frow" data-v="date" aria-label="Fecha">' + TI.cal + (w ? '<span>' + esc(w) + '</span>' : '') + '</button>' +
       '<button class="ctbb" data-a="pm" data-v="prio" aria-label="Prioridad">' + flagSvg(form.priority) + '</button>' +
-      '<button class="ctbb sc" data-a="pm" data-v="where" aria-label="Ámbito"><i class="sw" style="background:' + sc.color + '"></i><span>' + esc(sb ? sb.name : sc.name) + '</span></button>' +
+      (form.scope ? '<button class="ctbb sc" data-a="pm" data-v="where" aria-label="Ámbito"><i class="sw" style="background:' + sc.color + '"></i><span>' + esc(sb ? sb.name : sc.name) + '</span></button>' :
+        '<button class="ctbb sc none" data-a="pm" data-v="where" aria-label="Ámbito"><i class="sw"></i><span>Ámbito</span></button>') +
       '<button class="ctbb' + (form.top ? ' on' : '') + '" data-a="pm" data-v="more" aria-label="Más">' + (form.top ? TI.pin : TI.more) + '</button>' +
       '<button class="csend" data-a="savetask" aria-label="Añadir">' + TI.send + '</button>';
   }
@@ -1241,6 +1243,11 @@
     var tEl = $('f-title'), title = tEl ? tEl.value.trim() : String(form.title || '').trim(), t0 = form.id ? findTask(form.id) : null;
     if (!title && t0) { title = t0.title; if (tEl) tEl.value = title; } // en la ficha, un título vacío no borra el que había
     if (!title) { needTitle('f-title'); return; }
+    if (!form.scope) { // v57: sin ámbito no se crea; se abre el menú para elegirlo
+      var wb = document.querySelector('.ctbb.sc');
+      if (wb) { wb.classList.remove('need'); void wb.offsetWidth; wb.classList.add('need'); openMenu('where', wb); }
+      return;
+    }
     readEvery(); // si el campo «cada N» está abierto, se toma lo que muestra
     var date = form.date || null, time = form.time || null, end = form.end || null;
     if (end && !time) { alert('Pon también la hora de inicio, o quita la de fin.'); return; }
@@ -1725,7 +1732,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 56</div>';
+    return h + '<div class="ver">Versión 57</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
