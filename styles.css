@@ -716,3 +716,13 @@ html.th-negro{--bg:#000;--card:#141416;--card2:#202024;--line:#28282e;--bar:#0b0
 .wzx{width:34px;height:34px;flex:none;color:var(--muted);font-size:16px}
 #welcome .set .mr{padding:11px 0}
 .btn[disabled]{opacity:.4}
+/* v51 Gestor 2.0: avisos, atajos y sitios */
+.mhero .bud{margin-top:12px}
+.mwarn{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0;padding:10px 12px;border-radius:12px;font-size:14px;
+  background:rgba(255,159,67,.12);border:1px solid rgba(255,159,67,.45)}
+.mwarn.soft{background:var(--card);border-color:var(--line);color:var(--muted)}
+.mwarn button{flex:none;padding:7px 12px;border-radius:999px;background:var(--card2);font-weight:600;font-size:13.5px;color:var(--text)}
+.mquick{margin:10px 0 2px}
+.msites b{color:var(--text);font-weight:600}
+.msites .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:8px;vertical-align:1px}
+.msites .mclose b{color:var(--accent)}
