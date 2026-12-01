@@ -866,3 +866,13 @@ input:focus,select:focus{border-color:var(--accent)}
 .hblist{background:rgba(0,0,0,.08)}
 .hbtrack{background:rgba(0,0,0,.16)}
 .mhero .msep{padding-top:0}
+/* v56: deslizar para borrar */
+.swbg{position:absolute;z-index:0;border-radius:14px;background:#3a1c1e;display:flex;align-items:center;justify-content:flex-end;padding-right:22px;color:#ff6b6b;pointer-events:none;transition:background .15s,color .15s}
+.swbg svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}
+.swbg.go{background:#ff3b30;color:#fff}
+.swbg.go svg{transform:scale(1.2)}
+.task.swiping{position:relative;z-index:1;background:var(--card)!important;border-radius:14px}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(84px + var(--sab));z-index:60;display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:14px;background:#2c2c31;box-shadow:0 10px 30px rgba(0,0,0,.5);font-size:15px;transform:translateY(20px);opacity:0;pointer-events:none;transition:transform .2s,opacity .2s}
+#toast.on{transform:none;opacity:1;pointer-events:auto}
+#toast span{flex:1}
+#toast button{color:var(--accent);font-weight:700;padding:4px 6px}
