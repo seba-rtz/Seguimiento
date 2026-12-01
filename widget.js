@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v19 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v20 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -112,7 +112,8 @@ async function main() {
   function tareas() {
     const items = Core.tasksOn(D, today);
     // Con hora primero (por hora) y después las que no tienen hora (prioridad y ámbito, como en la app)
-    const pending = Core.sortItems(items.filter(function (x) { return !Core.getState(x.t, x.d); }))
+    // v20: con el orden a mano de la app (lo movido se queda donde lo dejaste; lo demás, por ámbito y prioridad)
+    const pending = (Core.layer ? Core.layer(items) : items).filter(function (x) { return !Core.getState(x.t, x.d); })
       .sort(function (p, q) { const a = p.t.time || '99:99', b = q.t.time || '99:99'; return a < b ? -1 : a > b ? 1 : 0; });
     const done = items.filter(function (x) { return Core.getState(x.t, x.d) === 'done'; });
     // En el widget de Tareas (solo tareas) las hechas no salen: abajo se dice cuántas van (como el desplegable «Completadas» de la app)
