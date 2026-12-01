@@ -2,13 +2,39 @@
 (function (root) {
   'use strict';
 
-  var SCOPES = [
+  // v48: los ámbitos son personalizables (D.meta.scopes). Si no hay, se usan estos (los de siempre).
+  var DEF_SCOPES = [
     { id: 'salud', name: 'Salud', color: '#34c759' },
     { id: 'formacion', name: 'Formación', color: '#4a9bff' },
     { id: 'proyectos', name: 'Proyectos', color: '#ff4d4d' },
     { id: 'tareas', name: 'Tareas', color: '#f5c518' },
     { id: 'descanso', name: 'Descanso', color: '#a56bff' }
   ];
+  var SCOPES = DEF_SCOPES.map(function (s) { return { id: s.id, name: s.name, color: s.color }; });
+  var MAX_SCOPES = 7;
+  // Colores para elegir (ámbitos y color de la app)
+  var PALETTE = ['#34c759', '#4a9bff', '#ff4d4d', '#f5c518', '#a56bff', '#ff7a21', '#2ec4b6', '#ff6fa8', '#a9805a', '#8d8d96'];
+  // Plantillas de ámbitos para quien empieza (la primera es la de siempre)
+  var TEMPLATES = [
+    { id: 'estudiante', name: 'Estudiante', scopes: DEF_SCOPES },
+    { id: 'trabajo', name: 'Trabajo', scopes: [['Trabajo', '#4a9bff'], ['Salud', '#34c759'], ['Proyectos', '#ff4d4d'], ['Casa', '#f5c518'], ['Ocio', '#a56bff']] },
+    { id: 'personal', name: 'Personal', scopes: [['Salud', '#34c759'], ['Hogar', '#f5c518'], ['Familia', '#ff6fa8'], ['Aprender', '#4a9bff'], ['Ocio', '#a56bff']] },
+    { id: 'simple', name: 'Sencillo', scopes: [['Personal', '#4a9bff'], ['Trabajo', '#ff7a21']] }
+  ];
+  function templateScopes(tid) {
+    var t = TEMPLATES.filter(function (x) { return x.id === tid; })[0] || TEMPLATES[0];
+    return t.scopes.map(function (s) { return Array.isArray(s) ? { id: 's' + uid(), name: s[0], color: s[1] } : { id: s.id, name: s.name, color: s.color }; });
+  }
+  function validScopes(L) {
+    return Array.isArray(L) && L.length > 0 && L.every(function (s) { return s && typeof s.id === 'string' && s.id && typeof s.name === 'string' && /^#[0-9a-f]{6}$/i.test(s.color || ''); });
+  }
+  // Pone en SCOPES los ámbitos de estos datos (se cambia el contenido, no la lista, para que todos la vean al día).
+  function applyPrefs(data) {
+    var L = data && data.meta && validScopes(data.meta.scopes) ? data.meta.scopes : DEF_SCOPES;
+    SCOPES.length = 0;
+    // El nombre lo escribe cada persona: se quitan los signos que podrían romper la pantalla
+    L.slice(0, MAX_SCOPES).forEach(function (s) { SCOPES.push({ id: s.id, name: String(s.name).replace(/[<>&"]/g, '').slice(0, 24) || 'Sin nombre', color: s.color }); });
+  }
   var GOAL_STATES = [
     { id: 'pendiente', name: 'Pendiente' },
     { id: 'en_curso', name: 'En curso' },
@@ -17,7 +43,8 @@
   var KEY = 'seguimiento.v1';
 
   function scopeIndex(id) { for (var i = 0; i < SCOPES.length; i++) if (SCOPES[i].id === id) return i; return -1; }
-  function scopeById(id) { return SCOPES[scopeIndex(id)] || SCOPES[3]; }
+  var NO_SCOPE = { id: '', name: 'Sin ámbito', color: '#8d8d96' };
+  function scopeById(id) { return SCOPES[scopeIndex(id)] || NO_SCOPE; }
 
   /* ---------- Fechas (texto AAAA-MM-DD, hora local) ---------- */
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -57,10 +84,11 @@
   }
   // Cumplimiento por ámbito en un trimestre: días marcados entre días transcurridos.
   // Cuenta desde el primer día con registro (si cae dentro del trimestre) hasta hoy o el fin del trimestre.
-  var REG_START = '2026-12-01'; // v45: el usuario empieza el registro el 1 dic 2026 (lo anterior no cuenta)
+  // v45: el registro cuenta desde el 1 dic 2026 (lo anterior no cuenta). v48: cada persona elige su fecha (D.meta.regStart).
+  var REG_START = '2026-12-01';
+  function regStart(data) { var r = data && data.meta && data.meta.regStart; return /^\d{4}-\d{2}-\d{2}$/.test(r || '') ? r : REG_START; }
   function quarterStats(data, q, td) {
-    // El registro cuenta desde el 1 dic 2026 (lo anterior no se tiene en cuenta)
-    var qs = quarterStart(q), qe = quarterEnd(q), fm = REG_START;
+    var qs = quarterStart(q), qe = quarterEnd(q), fm = regStart(data);
     var from = fm > qs ? fm : qs, to = td < qe ? td : qe;
     var res = { q: q, qs: qs, qe: qe, from: from, to: to, days: 0, scopes: {} };
     SCOPES.forEach(function (s) { res.scopes[s.id] = 0; });
@@ -258,12 +286,14 @@
   function streak(data, id, td) {
     var d = td, n = 0;
     if (!(data.log[d] && data.log[d][id])) d = addDays(td, -1);
-    while (d >= REG_START && data.log[d] && data.log[d][id] && n < 5000) { n++; d = addDays(d, -1); }
+    var rs = regStart(data);
+    while (d >= rs && data.log[d] && data.log[d][id] && n < 5000) { n++; d = addDays(d, -1); }
     return n;
   }
 
   root.Core = {
-    SCOPES: SCOPES, GOAL_STATES: GOAL_STATES, KEY: KEY,
+    SCOPES: SCOPES, DEF_SCOPES: DEF_SCOPES, MAX_SCOPES: MAX_SCOPES, PALETTE: PALETTE, TEMPLATES: TEMPLATES, templateScopes: templateScopes,
+    applyPrefs: applyPrefs, regStart: regStart, scopeIndex: scopeIndex, GOAL_STATES: GOAL_STATES, KEY: KEY,
     scopeById: scopeById, pad: pad, fmt: fmt, parse: parse, today: today, addDays: addDays,
     diffDays: diffDays, weekday: weekday, dim: dim, mondayOf: mondayOf, quarterOf: quarterOf,
     shiftQuarter: shiftQuarter, quarterStart: quarterStart, quarterEnd: quarterEnd, goalStart: goalStart, goalEnd: goalEnd,
