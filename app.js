@@ -1040,9 +1040,13 @@
     if (k === 'prio') {
       [3, 2, 1, 0].forEach(function (p) { h += '<button class="pmi" data-a="pmprio" data-v="' + p + '">' + flagSvg(p) + '<span>' + PRIO_TXT[p] + '</span>' + ((form.priority || 0) === p ? ck : '') + '</button>'; });
     } else if (k === 'where') {
+      // v54: solo los ámbitos; las subcategorías salen debajo del ámbito que tocas (el de la tarea, al abrir)
+      if (form.wx == null) form.wx = form.scope;
       C.SCOPES.forEach(function (s) {
-        h += '<button class="pmi" data-a="pmwhere" data-v="' + s.id + '|"><i class="sw" style="background:' + s.color + '"></i><span>' + esc(s.name) + '</span>' + (form.scope === s.id && !form.sub ? ck : '') + '</button>';
-        subsOf(s.id).filter(function (x) { return !x.archived || x.id === form.sub; }).forEach(function (x) {
+        var subs = subsOf(s.id).filter(function (x) { return !x.archived || x.id === form.sub; }), ex = form.wx === s.id && subs.length;
+        h += '<button class="pmi' + (form.scope === s.id ? ' cur' : '') + '" data-a="pmwhere" data-v="' + s.id + '|"><i class="sw" style="background:' + s.color + '"></i><span>' + esc(s.name) + '</span>' +
+          (form.scope === s.id && !form.sub ? ck : '') + (subs.length ? '<span class="pmch' + (ex ? ' open' : '') + '">›</span>' : '') + '</button>';
+        if (ex) subs.forEach(function (x) {
           h += '<button class="pmi sub" data-a="pmwhere" data-v="' + s.id + '|' + esc(x.id) + '" style="--c:' + s.color + '"><i class="sd"></i><span>' + esc(x.name) + '</span>' + (form.sub === x.id ? ck : '') + '</button>';
         });
       });
@@ -1712,7 +1716,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 53</div>';
+    return h + '<div class="ver">Versión 54</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -3301,6 +3305,13 @@
   document.addEventListener('touchend', pressEnd);
   document.addEventListener('touchcancel', pressEnd);
   document.addEventListener('mousedown', pressStart);
+  // v54: al deslizar el dedo sobre un menú o fuera de él, no se mueve lo de detrás
+  document.addEventListener('touchmove', function (e) {
+    var t = e.target;
+    if (!t.closest) return;
+    if (t.closest('.pmc, .wcatch, #sheet .ov')) { e.preventDefault(); return; }
+    var m = t.closest('.pmenu'); if (m && m.scrollHeight <= m.clientHeight + 1) e.preventDefault();
+  }, { passive: false });
   // v53: al crear una tarea, tocar los botones de la barra o los menús no cierra el teclado (como TickTick)
   ['pointerdown', 'mousedown'].forEach(function (ev) {
     document.addEventListener(ev, function (e) {
@@ -3537,11 +3548,18 @@
       /* formulario de tarea */
       case 'frow': openDT(); break;
       /* v53: menús de la ficha y de la barra de crear */
-      case 'pm': openMenu(v, el); break;
+      case 'pm': if (form) form.wx = null; openMenu(v, el); break;
       case 'pmclose': closeMenu(); break;
       case 'pmprio': form.priority = +v; closeMenu(); if (form.mode === 'edit') saveTask(true); refreshTop(); break;
       case 'pmwhere':
-        var wp = v.split('|'); form.scope = wp[0]; form.sub = wp[1] || ''; closeMenu(); if (form.mode === 'edit') saveTask(true); refreshTop(); break;
+        var wp = v.split('|'); form.scope = wp[0]; form.sub = wp[1] || '';
+        var wsubs = subsOf(wp[0]).filter(function (x) { return !x.archived; });
+        if (!wp[1] && wsubs.length) { // v54: tocar un ámbito con subcategorías lo elige y despliega las suyas (el menú sigue abierto)
+          form.wx = wp[0]; if (form.mode === 'edit') saveTask(true); refreshTop();
+          var wa = document.querySelector('[data-a="pm"][data-v="where"]'); if (wa) openMenu('where', wa);
+          break;
+        }
+        form.wx = null; closeMenu(); if (form.mode === 'edit') saveTask(true); refreshTop(); break;
       case 'tktop': form.top = !form.top; closeMenu(); if (form.mode === 'edit') saveTask(true); refreshTop(); break;
       case 'tkback': saveTask(); break;
       case 'tkdup':
