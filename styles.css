@@ -848,3 +848,8 @@ html.th-negro{--bg:#000;--card:#141416;--card2:#202024;--line:#28282e;--bar:#0b0
 .mwarn .mwb .mok{background:none;color:var(--muted);font-weight:500;font-size:12.5px;padding:2px 6px}
 .mhero .msep{margin:14px 0 0;padding-top:10px;border-top:1px dashed var(--line);color:var(--muted);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.4px}
 .mhero .msep+.bud{border-top:0;margin-top:4px}
+/* v54: menú de ámbitos desplegable y sin arrastrar el fondo */
+.pmenu,#sheet .panel,.whc,.hblist{overscroll-behavior:contain}
+.pmi .pmch{flex:none;color:var(--muted);font-size:20px;line-height:1;transition:transform .15s;margin-left:2px}
+.pmi .pmch.open{transform:rotate(90deg)}
+.pmi.cur>span:not(.ck):not(.pmch){font-weight:600}
