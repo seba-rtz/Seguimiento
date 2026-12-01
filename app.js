@@ -278,8 +278,7 @@
   }
   function sortWith(o) {
     return function (a, b) {
-      var r = C.byOrder(a, b); // 1.º lo que has movido a mano
-      if (r) return r;
+      var r = 0;
       if (o === 'prioridad') r = (b.t.priority || 0) - (a.t.priority || 0);
       else if (o === 'hora') {
         var da = a.d || '9999', db = b.d || '9999';
@@ -294,17 +293,18 @@
   var PRIO_NAME = { 3: 'Prioridad alta', 2: 'Prioridad media', 1: 'Prioridad baja', 0: 'Sin prioridad' };
   // Pinta una lista según su forma de agrupar y ordenar. Cada grupo va en su caja (arrastrar no mezcla grupos).
   function renderList(k, items, showDate, empty, dateTitle) {
-    var v = vs(k);
+    var v = vs(k), tail = '';
     if (v.hd) items = items.filter(function (x) { return !C.getState(x.t, x.d || x.t.date); });
     if (!items.length) return empty ? '<div class="empty">' + empty + '</div>' : '';
+    // v52: primero el orden normal y, encima, lo que has movido a mano (con las hechas dentro, para que no se descoloque nada al marcar)
+    items = C.layer(sortList(items, v.o));
     // v40: las hechas y descartadas van a un desplegable «Completadas» al final, cerrado por defecto
     var fin = items.filter(function (x) { return C.getState(x.t, x.d || x.t.date); });
     if (fin.length) {
       items = items.filter(function (x) { return !C.getState(x.t, x.d || x.t.date); });
-      var fk = k + ':' + (k === 'proximos' && v.g === 'fecha' ? fin[0].d : '');
-      return (items.length ? renderList(k, items, showDate, '', dateTitle) : '<div class="empty">' + (k === 'hoy' ? 'No te quedan tareas pendientes hoy.' : 'No queda nada pendiente.') + '</div>') + doneFold(fk, fin, showDate);
+      tail = doneFold(k + ':' + (k === 'proximos' && v.g === 'fecha' ? fin[0].d : ''), fin, showDate);
+      if (!items.length) return '<div class="empty">' + (k === 'hoy' ? 'No te quedan tareas pendientes hoy.' : 'No queda nada pendiente.') + '</div>' + tail;
     }
-    items = sortList(items, v.o);
     var groups = [], by = {};
     function put(key, title, x, c) { if (!by[key]) { by[key] = { key: key, title: title, c: c, items: [] }; groups.push(by[key]); } by[key].items.push(x); }
     if (v.g === 'ambito') {
@@ -323,26 +323,26 @@
       var rows = doneLast(g.items).map(function (x) { return taskRow(x.t, x.d, showD).replace(/data-group="[^"]*"/, 'data-group="' + esc(g.key) + '"'); }).join('');
       return (g.title ? '<div class="sec">' + (g.c ? '<span class="gsec"><i style="background:' + g.c + '"></i>' + esc(g.title) + '</span>' : '<span>' + esc(g.title) + '</span>') + '<span class="sn">' + g.items.length + '</span></div>' : '') +
         '<div class="sg">' + rows + '</div>';
-    }).join('');
+    }).join('') + tail;
   }
   function openVs(k) {
     var v = vs(k), gs = VS_G[k], h = '<h2>Agrupar y ordenar</h2>';
     if (gs) h += '<div class="lbl">Agrupar por</div><div class="chips">' + gs.map(function (g) { return '<button class="chip ' + (v.g === g ? 'on' : '') + '" data-a="vsset" data-k="g" data-v="' + g + '">' + G_NAME[g] + '</button>'; }).join('') + '</div>';
     h += '<div class="lbl">Ordenar por</div><div class="chips">' + O_LIST.map(function (o) { return '<button class="chip ' + (v.o === o[0] ? 'on' : '') + '" data-a="vsset" data-k="o" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
     if (k !== 'buzon' && k !== 'todo' && k !== 'ambito') h += '<button class="mr" data-a="vsset" data-k="hd" data-v="' + (v.hd ? '' : '1') + '" role="switch" aria-checked="' + v.hd + '" style="margin-top:14px"><span class="mt"><b>Ocultar completadas</b><small>Si no, salen al final de la lista</small></span><span class="tog' + (v.hd ? ' on' : '') + '"><i></i></span></button>';
-    h += '<div class="note" style="margin-top:12px">Lo que muevas a mano (mantén pulsada una tarea y arrástrala) va siempre por delante de este orden.</div>' +
+    h += '<div class="note" style="margin-top:12px">Lo que muevas a mano (mantén pulsada una tarea y arrástrala) se queda donde lo dejes, solo en ese día; todo lo demás, también lo nuevo, sigue este orden.</div>' +
       '<div class="actions"><button class="btn" data-a="vsreset">Quitar mi orden manual de esta lista</button><button class="btn primary" data-a="close">Listo</button></div>';
     ui.vsk = k; openSheet(h);
   }
   // Tareas que se ven ahora en una lista (para «Quitar mi orden manual»)
-  function listTasks(k) {
+  function listItems(k) {
     var td = C.today(), arr = [];
-    if (k === 'hoy') arr = C.tasksOn(D, td);
+    if (k === 'hoy') arr = C.tasksOn(D, ui.hoyDate || td);
     else if (k === 'proximos') for (var i = 1; i <= 7; i++) arr = arr.concat(C.tasksOn(D, C.addDays(td, i)));
     else if (k === 'todo') arr = allPending();
-    else if (k === 'buzon') arr = D.tasks.filter(function (t) { return !t.deleted && !t.date; }).map(function (t) { return { t: t }; });
-    else if (k === 'ambito') arr = D.tasks.filter(function (t) { return t.scope === ui.scope; }).map(function (t) { return { t: t }; });
-    return arr.map(function (x) { return x.t; });
+    else if (k === 'buzon') arr = D.tasks.filter(function (t) { return !t.deleted && !t.date; }).map(function (t) { return { t: t, d: null }; });
+    else if (k === 'ambito') arr = ambItems();
+    return arr;
   }
 
   /* ---------- Consultas ---------- */
@@ -412,7 +412,7 @@
     if (hv.g === 'none') h += '<div class="sec"><span>' + (isT ? 'Tareas de hoy' : 'Tareas de este día') + '</span></div>';
     h += renderList('hoy', items, false, hv.hd && items.length ? 'No te quedan tareas pendientes hoy.' : isT ? 'No hay tareas para hoy.' : 'No hay tareas este día.');
     CL_ON = false;
-    h += '<div class="note">Mantén pulsada una tarea y arrástrala para ordenarla dentro de su día. Lo que muevas manda; lo que no muevas se ordena solo: primero por ámbito (' + C.SCOPES.map(function (x) { return esc(x.name); }).join(', ') + ') y dentro por prioridad.</div>';
+    h += '<div class="note">Mantén pulsada una tarea y arrástrala para ordenarla dentro de su día: se queda donde la dejes. Todo lo demás, también lo nuevo, se ordena solo: primero por ámbito (' + C.SCOPES.map(function (x) { return esc(x.name); }).join(', ') + ') y dentro por prioridad.</div>';
     return h;
   }
 
@@ -462,7 +462,7 @@
       .map(function (t) { return { t: t, d: null }; });
     setTop('Buzón', items.length === 1 ? '1 tarea sin fecha' : items.length + ' tareas sin fecha');
     var h = tabsBuzon() + '<div class="note" style="margin:2px 4px 10px">Toca el calendario de una tarea para ponerla en un día.</div>';
-    var sorted = sortList(items, vs('buzon').o), row = function (x) { return taskRow(x.t, null, false, true); };
+    var sorted = C.layer(sortList(items, vs('buzon').o)), row = function (x) { return taskRow(x.t, null, false, true); };
     C.SCOPES.forEach(function (s) {
       var arr = sorted.filter(function (x) { return x.t.scope === s.id; }), subs = subsOf(s.id), body = '';
       var loose = arr.filter(function (x) { return !subById(x.t.sub) || subById(x.t.sub).scope !== s.id; });
@@ -532,6 +532,7 @@
     late.sort(byDate); next.sort(byDate); none = C.sortItems(none);
     var ao = vs('ambito').o;
     if (ao !== 'auto') { late = sortList(late, ao); next = sortList(next, ao); none = sortList(none, ao); }
+    late = C.layer(late); next = C.layer(next); none = C.layer(none);
     done.sort(function (a, b) { return (b.d || '') < (a.d || '') ? -1 : (b.d || '') > (a.d || '') ? 1 : 0; });
     var row = function (x) { return taskRow(x.t, x.d, true, false, false, true); };
     // Agrupada por subcategoría (todas, también las vacías), con las hechas al final de cada una
@@ -711,12 +712,12 @@
   }
   function setQS(d, time) {
     var t = findTask(qsId); if (!t || !d) return;
-    t.date = d; if (time) t.time = time;
-    C.placeOrder(D, t); ui.lastScope = t.scope;
+    C.unpin(D, t); t.date = d; if (time) t.time = time;
+    ui.lastScope = t.scope;
     save(); closeSheet(); render();
   }
   function defaultDate() {
-    if (ui.view === 'hoy') return C.today();
+    if (ui.view === 'hoy') return ui.hoyDate || C.today(); // v52: si estás viendo otro día, la tarea nueva es para ese día
     return null;
   }
   /* ---------- Formulario de tarea (compacto, con desplegables) ---------- */
@@ -726,31 +727,86 @@
     note: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h3"/></svg>',
     clock: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
   };
-  // Toma lo que muestran los campos de hora y de «cada N …» si están a la vista
-  function readTime() { if ($('q-time')) { form.time = $('q-time').value || null; form.end = form.time ? ($('q-end').value || null) : null; } }
+  // Toma lo que muestra el campo «cada N …» si está a la vista
   function readEvery() { if ($('f-n')) form.n = Math.max(1, parseInt($('f-n').value, 10) || 1); if ($('f-unit')) form.unit = $('f-unit').value; }
   function formRec() { return form.recType ? { type: form.recType, days: form.days, n: form.n, unit: form.unit } : null; }
   function timeText() { return form.time ? (form.end ? form.time + '–' + form.end : form.time) : ''; }
 
-  // Hora de inicio y fin junto a la fecha: al tocar se abre directamente el selector de hora del iPhone
+  /* v52: hora con reloj (como el de Android): arriba Inicio y Fin; en el círculo, primero la hora (1–12 por fuera,
+     13–00 por dentro) y, al soltar, los minutos de 5 en 5. Se puede tocar o arrastrar el dedo. */
+  function ckState() { if (!form.ck) form.ck = { w: 's', m: 'h' }; if (form.ck.w === 'e' && !form.time) form.ck.w = 's'; return form.ck; }
+  function ckVal() { return ckState().w === 'e' ? form.end : form.time; }
+  function ckSet(hh, mm) {
+    var w = ckState().w, v = C.pad(hh) + ':' + C.pad(mm);
+    if (w === 's') {
+      if (form.time && form.end) { var dur = mins(form.end) - mins(form.time), ne = mins(v) + dur; form.end = dur > 0 && ne < 1440 ? hm(ne) : null; } // el fin se mueve con el inicio
+      form.time = v;
+      if (!form.date) form.date = C.today();
+    } else form.end = v;
+  }
+  function dialSvg() {
+    var ck = ckState(), v = ckVal(), R = 100, Ri = 64, h = '', sel = null, i, ang, lab;
+    var at = function (a, r) { return [130 + r * Math.sin(a), 130 - r * Math.cos(a)]; };
+    if (ck.m === 'h') {
+      var hv = v ? +v.slice(0, 2) : null;
+      if (hv != null) sel = at((hv % 12) * Math.PI / 6, hv >= 1 && hv <= 12 ? R : Ri);
+      for (i = 0; i < 12; i++) {
+        ang = i * Math.PI / 6;
+        var o = at(ang, R), n = at(ang, Ri), ho = i === 0 ? 12 : i, hi = i === 0 ? 0 : i + 12;
+        h += '<text x="' + o[0] + '" y="' + o[1] + '" class="dn' + (hv === ho ? ' on' : '') + '">' + ho + '</text>' +
+          '<text x="' + n[0] + '" y="' + n[1] + '" class="dn in' + (hv === hi ? ' on' : '') + '">' + C.pad(hi) + '</text>';
+      }
+    } else {
+      var mv = v ? +v.slice(3, 5) : null;
+      if (mv != null) sel = at(mv * Math.PI / 30, R);
+      for (i = 0; i < 12; i++) {
+        ang = i * Math.PI / 6; lab = at(ang, R);
+        h += '<text x="' + lab[0] + '" y="' + lab[1] + '" class="dn' + (mv === i * 5 ? ' on' : '') + '">' + C.pad(i * 5) + '</text>';
+      }
+    }
+    var hand = sel ? '<line x1="130" y1="130" x2="' + sel[0] + '" y2="' + sel[1] + '" class="dh"/><circle cx="' + sel[0] + '" cy="' + sel[1] + '" r="18" class="ds"/>' : '';
+    return '<svg class="dial" viewBox="0 0 260 260" aria-label="Reloj"><circle cx="130" cy="130" r="126" class="db"/>' + hand + '<circle cx="130" cy="130" r="4" class="dc"/>' + h + '</svg>';
+  }
   function drawTimeBox() {
     var el = $('tk-timebox'); if (!el) return;
-    if (!el.firstChild) {
-      el.innerHTML = '<label class="tchip" id="tc-s">' + IC.clock + '<span class="tv"></span><input type="time" id="q-time" aria-label="Hora de inicio"></label>' +
-        '<label class="tchip" id="tc-e"><span class="tv"></span><input type="time" id="q-end" aria-label="Hora de fin"></label>' +
-        '<button class="tclr" id="tc-x" data-a="ftimeclear" aria-label="Quitar hora">✕</button>';
-    }
-    var qs = $('q-time'), qe = $('q-end');
-    if (document.activeElement !== qs) qs.value = form.time || '';
-    if (document.activeElement !== qe) qe.value = form.end || '';
-    $('tc-s').querySelector('.tv').textContent = form.time || 'Añadir';
-    $('tc-s').classList.toggle('dim', !form.time);
-    $('tc-e').querySelector('.tv').textContent = form.end ? '– ' + form.end : '– Fin';
-    $('tc-e').classList.toggle('dim', !form.end);
-    $('tc-e').classList.toggle('bad', !!(form.end && form.time && form.end <= form.time));
-    $('tc-e').classList.toggle('hidden', !form.time);
-    $('tc-x').classList.toggle('hidden', !form.time);
+    var ck = ckState(), bad = !!(form.end && form.time && form.end <= form.time);
+    var part = function (w, val) {
+      var on = ck.w === w, hh = val ? val.slice(0, 2) : '--', mm = val ? val.slice(3, 5) : '--';
+      return '<button class="ckc' + (on ? ' on' : '') + (w === 'e' && bad ? ' bad' : '') + (w === 'e' && !form.time ? ' off' : '') + '" data-a="ckw" data-v="' + w + '"><small>' + (w === 's' ? 'Inicio' : 'Fin') + '</small>' +
+        '<b><span class="' + (on && ck.m === 'h' ? 'cur' : '') + '" data-a="ckm" data-w="' + w + '" data-v="h">' + hh + '</span>:<span class="' + (on && ck.m === 'm' ? 'cur' : '') + '" data-a="ckm" data-w="' + w + '" data-v="m">' + mm + '</span></b></button>';
+    };
+    el.innerHTML = '<div class="ckt">' + part('s', form.time) + '<span class="cksep">–</span>' + part('e', form.end) + '</div>' + dialSvg() +
+      '<div class="ckf"><span>' + (ck.m === 'h' ? 'Elige la hora' : 'Elige los minutos') + '</span>' +
+      (form.end ? '<button class="ckx" data-a="ckclear" data-v="e">Sin fin</button>' : '') +
+      (form.time ? '<button class="ckx" data-a="ckclear" data-v="s">Sin hora</button>' : '') + '</div>';
   }
+  // Tocar o arrastrar sobre el reloj
+  var ckDrag = null;
+  function ckPoint(e) {
+    var svg = ckDrag, r = svg.getBoundingClientRect(), x = (e.clientX - r.left) * 260 / r.width - 130, y = (e.clientY - r.top) * 260 / r.height - 130;
+    var a = Math.atan2(x, -y); if (a < 0) a += 2 * Math.PI;
+    var ck = ckState(), cur = ckVal();
+    if (ck.m === 'h') {
+      var i = Math.round(a / (Math.PI / 6)) % 12, inner = Math.sqrt(x * x + y * y) < 82;
+      ckSet(inner ? (i === 0 ? 0 : i + 12) : (i === 0 ? 12 : i), cur ? +cur.slice(3, 5) : 0);
+    } else {
+      var m = Math.round(a / (Math.PI / 30) / 5) * 5 % 60, base = cur || (ck.w === 'e' ? hm(Math.min(mins(form.time) + 60, 1435)) : '09:00');
+      ckSet(+base.slice(0, 2), m);
+    }
+    drawTimeBox(); ckDrag = $('tk-timebox').querySelector('.dial');
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var svg = e.target.closest && e.target.closest('.dial'); if (!svg || !form) return;
+    e.preventDefault(); ckDrag = svg; ckPoint(e);
+  });
+  document.addEventListener('pointermove', function (e) { if (ckDrag) { e.preventDefault(); ckPoint(e); } });
+  document.addEventListener('pointerup', function () {
+    if (!ckDrag) return;
+    ckDrag = null;
+    var ck = ckState();
+    if (ck.m === 'h') ck.m = 'm'; // tras la hora, los minutos
+    refreshTop();
+  });
 
   // Formulario de tarea: cabecera (Cancelar · Guardar), título, notas y una lista de filas «nombre → valor».
   // Cada fila se despliega debajo al tocarla (solo una abierta a la vez). Referencias: Recordatorios de iOS, Todoist (Proyecto › Sección) y Things.
@@ -825,7 +881,7 @@
       '<div id="dt-q"></div><div id="dt-cal" class="mini"></div>' +
       '<div class="fcard dtcard">' +
       '<button class="frw" data-a="dtrow" data-v="time"><span class="fic">' + FI.time + '</span><span class="fl">Hora</span><span class="fv" id="dtv-time"></span><span class="fch">›</span></button>' +
-      '<div class="fpan hidden" id="dtp-time"><div class="tk-timebox dtbox" id="tk-timebox"></div><div class="note" style="margin:8px 2px 2px">Inicio y, si quieres, fin. Sin fin, en el «Horario» ocupa 30 min.</div></div>' +
+      '<div class="fpan hidden" id="dtp-time"><div class="tk-timebox dtbox" id="tk-timebox"></div><div class="note" style="margin:8px 2px 2px">Toca «Fin» si quieres hora de fin. Sin fin, en el «Horario» ocupa 30 min.</div></div>' +
       '<button class="frw" data-a="dtrow" data-v="rem"><span class="fic">' + FI.rem + '</span><span class="fl">Recordar</span><span class="fv" id="dtv-rem"></span><span class="fch">›</span></button>' +
       '<div class="fpan hidden" id="dtp-rem"></div>' +
       '<button class="frw" data-a="dtrow" data-v="rec"><span class="fic">' + FI.rec + '</span><span class="fl">Repetir</span><span class="fv" id="dtv-rec"></span><span class="fch">›</span></button>' +
@@ -1019,7 +1075,7 @@
   function saveTask() {
     var title = $('f-title').value.trim();
     if (!title) { needTitle('f-title'); return; }
-    readTime(); readEvery(); // si los campos desplegables están abiertos, se toma lo que muestran
+    readEvery(); // si el campo «cada N» está abierto, se toma lo que muestra
     var date = form.date || null, time = form.time || null, end = form.end || null;
     if (end && !time) { alert('Pon también la hora de inicio, o quita la de fin.'); return; }
     if (end && end <= time) { alert('La hora de fin debe ser posterior a la de inicio.'); return; }
@@ -1030,13 +1086,14 @@
     else if (ty) rec = { type: ty };
     var t = form.id ? findTask(form.id) : null, isNew = !t;
     if (!t) { t = { id: C.uid(), created: Date.now() }; D.tasks.push(t); }
-    var wasRec = !!t.rec, moved = isNew || t.date !== date || t.scope !== form.scope || (t.priority || 0) !== (form.priority || 0);
+    var wasRec = !!t.rec;
+    // v52: si cambia de día, de ámbito o de prioridad, vuelve a su sitio normal (lo demás movido a mano no se toca)
+    if (!isNew && (t.date !== date || t.scope !== form.scope || (t.priority || 0) !== (form.priority || 0))) C.unpin(D, t);
     t.title = title; t.scope = form.scope; t.sub = (subById(form.sub) && subById(form.sub).scope === form.scope) ? form.sub : null; t.priority = form.priority; t.date = date; t.time = time; t.end = end; t.rec = rec;
     if (form.rem) t.rem = remsOf(form.rem, !!time); else delete t.rem;
     if (form.notes && form.notes.trim()) t.notes = form.notes; else delete t.notes;
     // Al cambiar entre repetitiva y única, los estados anteriores ya no valen.
     if (wasRec !== !!rec) { t.states = {}; t.state = null; t.ex = []; }
-    if (moved) C.placeOrder(D, t); // v50: va a su sitio por ámbito y prioridad; luego se puede mover a mano
     ui.lastScope = form.scope;
     save(); closeSheet(); render();
   }
@@ -1402,7 +1459,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 51</div>';
+    return h + '<div class="ver">Versión 52</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -2834,6 +2891,7 @@
   }
   function startDrag(row, p) {
     drag = { row: row, group: row.dataset.group, box: row.parentNode };
+    drag.rows0 = [].filter.call(drag.box.querySelectorAll('.task'), function (r) { return r.dataset.group === drag.group; });
     // v47: en «Horario», una tarea sin hora se puede soltar en una hora del día
     var tid = row.querySelector('[data-id]'), tt = tid && findTask(tid.dataset.id);
     if ($('tl') && tt && !tt.time) drag.place = { t: tt, day: tid.dataset.date || tt.date || C.today() };
@@ -2923,9 +2981,16 @@
       drag = null; noClickUntil = Date.now() + 400;
       save(); render(true); return;
     }
+    // v52: solo la tarea arrastrada recuerda dónde la has dejado (debajo de qué tarea de su mismo día)
     var rows = [].filter.call(drag.box.querySelectorAll('.task'), function (r) { return r.dataset.group === drag.group; });
-    var tasks = rows.map(function (r) { return findTask(r.querySelector('[data-id]').dataset.id); });
-    tasks.forEach(function (t, k) { t.order = k + 1; }); // la lista queda fijada como se ve
+    var its = rows.map(function (r) { var b = r.querySelector('[data-id]'); return { t: findTask(b.dataset.id), d: b.dataset.date || null }; });
+    var me = rows.indexOf(drag.row), mx = its[me];
+    if (mx && mx.t && rows.some(function (r, i) { return r !== drag.rows0[i]; })) {
+      var mk = C.ctxOf(mx), above = '';
+      for (var q = me - 1; q >= 0; q--) if (its[q].t && C.ctxOf(its[q]) === mk) { above = its[q].t.id; break; }
+      if (above && !its.slice(me + 1).some(function (x) { return x.t && C.ctxOf(x) === mk; })) above = '>'; // soltada la última: se queda la última
+      C.pinTask(D, mx.t, mk, above);
+    }
     drag.row.classList.remove('drag'); document.body.classList.remove('dragging');
     drag = null; noClickUntil = Date.now() + 400;
     save(); render(true);
@@ -2986,9 +3051,11 @@
         cur0[el.dataset.k] = el.dataset.k === 'hd' ? !!v : v; D.meta.vs[vk] = cur0;
         save(); render(); openVs(vk); break;
       case 'vsreset':
-        var lt = listTasks(ui.vsk), nr = lt.filter(function (x) { return x.order != null; }).length;
+        var lt = listItems(ui.vsk).filter(function (x) { return x.t.pin && x.t.pin[C.ctxOf(x)]; }), nr = lt.length;
         if (!nr) { alert('En esta lista no hay nada ordenado a mano.'); break; }
-        if (confirm('¿Quitar el orden que has puesto a mano en ' + nr + (nr === 1 ? ' tarea' : ' tareas') + '? Volverán a ordenarse según «Ordenar por».')) { lt.forEach(function (x) { delete x.order; }); save(); closeSheet(); render(); }
+        if (confirm('¿Quitar el orden que has puesto a mano en ' + nr + (nr === 1 ? ' tarea' : ' tareas') + '? Volverán a ordenarse según «Ordenar por».')) {
+          lt.forEach(function (x) { delete x.t.pin[C.ctxOf(x)]; if (!Object.keys(x.t.pin).length) delete x.t.pin; }); save(); closeSheet(); render();
+        }
         break;
       case 'tkfocus':
         var fid = form.id; saveTask();
@@ -3035,7 +3102,7 @@
         // v47: tocar fuera de la hoja guarda lo hecho en una tarea u objetivo (si tiene título); «Cancelar» sigue descartando
         if (el.classList.contains('ov') && form && !$('notespage')) {
           if ($('f-title') && $('f-title').value.trim()) {
-            if (form.dt) { readTime(); if (form.time && !form.date) form.date = C.today(); closeDT(); }
+            if (form.dt) { if (form.time && !form.date) form.date = C.today(); closeDT(); }
             saveTask(); if ($('sheet').classList.contains('hidden')) break;
           } else if ($('g-title') && $('g-title').value.trim()) { saveGoal(); if ($('sheet').classList.contains('hidden')) break; }
           else if ($('f-title') || $('g-title')) { closeSheet(); break; }
@@ -3215,9 +3282,9 @@
       case 'fcalmove':
         var cm = (form.calMonth || (form.date || C.today()).slice(0, 7)).split('-'), cd = new Date(+cm[0], +cm[1] - 1 + (+el.dataset.n), 1);
         form.calMonth = C.fmt(cd).slice(0, 7); refreshTop(); break;
-      case 'dtrow': form.dtOpen = form.dtOpen === v ? null : v; refreshTop(); break;
+      case 'dtrow': form.dtOpen = form.dtOpen === v ? null : v; if (v === 'time') form.ck = { w: 's', m: form.time ? 'm' : 'h' }; refreshTop(); break;
       case 'dtok':
-        readTime(); readEvery();
+        readEvery();
         if (form.end && form.time && form.end <= form.time) { alert('La hora de fin debe ser posterior a la de inicio.'); break; }
         if (form.time && !form.date) form.date = C.today();
         closeDT();
@@ -3226,7 +3293,12 @@
         break;
       case 'dtcancel': for (var sk in form.snap) form[sk] = form.snap[sk]; closeDT(); break;
       case 'dtclear': form.date = null; form.time = null; form.end = null; form.recType = ''; form.rem = null; closeDT(); break;
-      case 'ftimeclear': form.time = null; form.end = null; refreshTop(); break;
+      case 'ckw': // Inicio o Fin
+        if (v === 'e' && !form.time) break;
+        if (v === 'e' && !form.end) form.end = hm(Math.min(mins(form.time) + 60, 1435));
+        form.ck = { w: v, m: 'h' }; refreshTop(); break;
+      case 'ckm': if (el.dataset.w === 'e' && !form.time) break; form.ck = { w: el.dataset.w, m: v }; if (el.dataset.w === 'e' && !form.end) form.end = hm(Math.min(mins(form.time) + 60, 1435)); refreshTop(); break;
+      case 'ckclear': if (v === 'e') form.end = null; else { form.time = null; form.end = null; } form.ck = { w: 's', m: 'h' }; refreshTop(); break;
       case 'mvopen': mvs = { id: form.id, from: form.ctx }; closeSheet(); openMove(); break;
       case 'mvquick': $('m-date').value = C.addDays(C.today(), +v); break;
       case 'mvgo':
@@ -3271,12 +3343,6 @@
     }
   });
 
-  // En el ordenador, un campo de hora invisible no abre su selector solo: se abre a mano
-  document.addEventListener('click', function (e) {
-    var t = e.target;
-    if ((t.id === 'q-time' || t.id === 'q-end') && t.showPicker) { try { t.showPicker(); } catch (x) {} }
-  });
-
   document.addEventListener('change', function (e) {
     var t = e.target, id = t.id;
     if (id === 's-remhour') { if (t.value) { D.meta.remHour = t.value; save(); planAvisos(true); } return; }
@@ -3291,11 +3357,6 @@
     if (!form || !id) return;
     if (id === 'f-n') { form.n = Math.max(1, parseInt(e.target.value, 10) || 1); refreshTop(); }
     else if (id === 'f-unit') { form.unit = e.target.value; if (form.unit !== 'w') form.days = []; refreshTop(); }
-    else if (id === 'q-time' || id === 'q-end') {
-      readTime();
-      if (form.time && !form.date) form.date = C.today();
-      refreshTop();
-    }
   });
   document.addEventListener('input', function (e) {
     var gid = e.target.id || '';
