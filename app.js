@@ -243,13 +243,24 @@
     return n;
   }
   /* ---------- Filas ---------- */
+  // «L, X, V», «De lunes a viernes», «Fines de semana», «Todos los días»
+  function daysText(ds) {
+    if (!ds || !ds.length) return '';
+    var k = ds.slice().sort().join('');
+    if (k === '01234') return 'De lunes a viernes';
+    if (k === '56') return 'Fines de semana';
+    if (k === '0123456') return 'Todos los días';
+    return 'Cada ' + ds.slice().sort().map(function (i) { return DL[i]; }).join(', ');
+  }
   function recLabel(r) {
     if (!r) return '';
     if (r.type === 'daily') return 'Cada día';
-    if (r.type === 'weekly') return 'Cada semana' + (r.days && r.days.length ? ' (' + r.days.map(function (i) { return DL[i]; }).join(' ') + ')' : '');
+    if (r.type === 'weekly') return daysText(r.days) || 'Cada semana';
     if (r.type === 'monthly') return 'Cada mes';
     if (r.type === 'yearly') return 'Cada año';
-    return 'Cada ' + (+r.n || 1) + ' ' + ({ d: 'días', w: 'semanas', m: 'meses' }[r.unit] || 'días');
+    var n = +r.n || 1, u = r.unit || 'd';
+    var base = n === 1 ? ({ d: 'Cada día', w: 'Cada semana', m: 'Cada mes' }[u]) : 'Cada ' + n + ' ' + ({ d: 'días', w: 'semanas', m: 'meses' }[u] || 'días');
+    return base + (u === 'w' && r.days && r.days.length ? ': ' + r.days.slice().sort().map(function (i) { return DL[i]; }).join(', ') : '');
   }
 
   // v36: casillas de la checklist (dentro de las notas) que se ven en «Hoy»
@@ -287,6 +298,16 @@
     if (all && !st) markDone(t, d);
     else if (!all && st === 'done') C.setState(t, d, null);
     save(); render();
+  }
+  // v47: cambiar el orden de las casillas (mantener pulsada la casilla y arrastrar). order = posiciones antiguas en el orden nuevo.
+  function clReorder(t, order) {
+    var box = document.createElement('div'); box.innerHTML = notesHtml(t.notes);
+    var lis = [].slice.call(box.querySelectorAll('ul.cl > li'));
+    if (lis.length !== order.length) return;
+    var clones = order.map(function (i) { return lis[i].cloneNode(true); });
+    lis.forEach(function (li, k) { li.replaceWith(clones[k]); });
+    t.notes = notesHtml(box.innerHTML);
+    if (t.cl) Object.keys(t.cl).forEach(function (d) { t.cl[d] = t.cl[d].map(function (i) { return order.indexOf(i); }).filter(function (i) { return i >= 0; }); });
   }
   function taskRow(t, d, showDate, inbox, noSub, noScope, extra) {
     var sc = C.scopeById(t.scope), st = C.getState(t, d || t.date);
@@ -327,9 +348,12 @@
   var VS_DEF = { hoy: { g: 'none', o: 'auto' }, proximos: { g: 'fecha', o: 'auto' }, todo: { g: 'fecha', o: 'auto' }, buzon: { o: 'auto' }, ambito: { g: 'sub', o: 'auto' } };
   var VS_G = { hoy: ['none', 'ambito', 'prioridad'], proximos: ['fecha', 'ambito', 'prioridad', 'none'], todo: ['fecha', 'ambito', 'prioridad', 'none'], ambito: ['sub', 'estado'] };
   var G_NAME = { none: 'Ninguno', fecha: 'Fecha', ambito: 'Ámbito', prioridad: 'Prioridad', sub: 'Subcategoría', estado: 'Atrasadas / con fecha / sin fecha' };
-  var O_LIST = [['auto', 'Automático'], ['prioridad', 'Prioridad'], ['hora', 'Fecha y hora'], ['titulo', 'Título'], ['creacion', 'Más nuevas']];
+  var O_LIST = [['auto', 'Ámbito y prioridad'], ['prioridad', 'Prioridad'], ['hora', 'Fecha y hora'], ['titulo', 'Título'], ['creacion', 'Más nuevas']];
   function vs(k) {
     D.meta.vs = D.meta.vs || {};
+    if (!D.meta.ordV47) { // v47: una sola vez, todas las listas vuelven al orden por defecto (ámbito y prioridad)
+      D.meta.ordV47 = 1; Object.keys(D.meta.vs).forEach(function (x) { if (D.meta.vs[x]) delete D.meta.vs[x].o; });
+    }
     var v = D.meta.vs[k] || {}, d = VS_DEF[k] || { g: 'none', o: 'auto' };
     return { g: v.g || d.g, o: v.o || d.o, hd: !!v.hd };
   }
@@ -471,7 +495,7 @@
     if (hv.g === 'none') h += '<div class="sec"><span>' + (isT ? 'Tareas de hoy' : 'Tareas de este día') + '</span></div>';
     h += renderList('hoy', items, false, hv.hd && items.length ? 'No te quedan tareas pendientes hoy.' : isT ? 'No hay tareas para hoy.' : 'No hay tareas este día.');
     CL_ON = false;
-    h += '<div class="note">Mantén pulsada una tarea y arrástrala para ordenarla dentro de su día. Lo que muevas manda; lo que no muevas se ordena solo (prioridad y ámbito).</div>';
+    h += '<div class="note">Mantén pulsada una tarea y arrástrala para ordenarla dentro de su día. Lo que muevas manda; lo que no muevas se ordena solo: primero por ámbito (Salud, Formación, Proyectos, Tareas, Descanso) y dentro por prioridad.</div>';
     return h;
   }
 
@@ -914,7 +938,7 @@
       mrow({ a: 'import', act: 1, i: 'up', c: '#4a9bff', t: 'Importar copia', sub: 'Sustituye los datos actuales' }) + '</div>' +
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 46</div>';
+    return h + '<div class="ver">Versión 47</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -1779,10 +1803,11 @@
     return '<button class="frw' + (open ? ' open' : '') + (extraCls ? ' ' + extraCls : '') + '" data-a="frow" data-v="' + k + '"><span class="fic">' + FI[k] + '</span><span class="fl">' + label + '</span>' +
       '<span class="fv" id="fv-' + k + '">' + valueHtml + '</span><span class="fch">›</span></button>';
   }
-  function whereText() {
-    var sc = C.scopeById(form.scope), sb = subById(form.sub);
-    return '<i class="sw" style="background:' + sc.color + '"></i>' + esc(sc.name) + (sb ? '<span class="fsep">›</span>' + esc(sb.name) : '');
+  // v47: el valor de Ámbito y Fecha va en una «píldora» grande con el color del ámbito
+  function scopePill(sc, sb) {
+    return '<span class="fpill" style="--c:' + sc.color + '"><i class="sw"></i>' + esc(sc.name) + (sb ? '<span class="fsep">›</span>' + esc(sb.name) : '') + '</span>';
   }
+  function whereText() { return scopePill(C.scopeById(form.scope), subById(form.sub)); }
   function dateText() {
     if (!form.date) return '<span class="dim">Sin fecha · buzón</span>';
     var late = form.date < C.today() && !form.recType;
@@ -1809,13 +1834,13 @@
   }
   // Resumen de la fila «Fecha»: día, hora, repetición y avisos juntos
   function dateSummary() {
-    if (!form.date && !form.recType) return '<span class="dim">Sin fecha · buzón</span>';
+    if (!form.date && !form.recType) return '<span class="fpill nd dim">Sin fecha · buzón</span>';
     var p = [dateText()];
     if (form.time) p.push(esc(timeText()));
     if (form.recType) p.push('↻');
     var nr = remsOf(form.rem, !!form.time).length;
     if (nr) p.push('🔔' + (nr > 1 ? nr : ''));
-    return p.join(' <span class="fsep">·</span> ');
+    return '<span class="fpill nd">' + p.join(' <span class="fsep">·</span> ') + '</span>';
   }
 
   /* Panel «Fecha y hora» (como TickTick): calendario y, debajo, Hora, Recordar y Repetir en una sola tarjeta.
@@ -1897,11 +1922,17 @@
     });
     return h + '</div><button class="wedit" data-a="subman" data-v="' + form.scope + '">' + FI.edit + 'Renombrar, ocultar o borrar subcategorías</button>';
   }
+  // v47: repetición con botones; «Días de la semana» deja elegir lunes, miércoles y viernes, etc.
   function panelRec() {
-    return '<select id="f-rec">' +
-      [['', 'No se repite'], ['daily', 'Cada día'], ['weekly', 'Cada semana'], ['monthly', 'Cada mes'], ['yearly', 'Cada año'], ['every', 'Cada X días, semanas o meses']]
-        .map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === form.recType ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
-      '</select><div id="f-rec-extra"></div>';
+    return '<div class="chips recs">' +
+      [['', 'No se repite'], ['daily', 'Cada día'], ['weekly', 'Días de la semana'], ['monthly', 'Cada mes'], ['yearly', 'Cada año'], ['every', 'Personalizado']]
+        .map(function (o) { return '<button class="chip' + (o[0] === (form.recType || '') ? ' on' : '') + '" data-a="frec" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') +
+      '</div><div id="f-rec-extra"></div>';
+  }
+  function dayChips() {
+    return '<div class="dpick">' + DL.map(function (l, i) {
+      return '<button class="dchip2' + (form.days.indexOf(i) >= 0 ? ' on' : '') + '" data-a="frday" data-v="' + i + '" aria-label="' + DIAS[i] + '">' + l + '</button>';
+    }).join('') + '</div>';
   }
   function panelRem() {
     if (!form.date && !form.recType) return '<div class="note" style="margin:2px">Primero pon una fecha: sin fecha no hay cuándo avisarte.</div>';
@@ -1998,13 +2029,13 @@
     var el = $('f-rec-extra'); if (!el) return;
     var ty = form.recType, h = '';
     if (ty === 'weekly') {
-      h = '<div class="lbl">Días (si no eliges, se usa el día de la fecha)</div><div class="chips">' + DL.map(function (l, i) {
-        return '<button class="chip ' + (form.days.indexOf(i) >= 0 ? 'on' : '') + '" data-a="fday" data-v="' + i + '">' + l + '</button>';
-      }).join('') + '</div>';
+      h = '<div class="lbl">¿Qué días?</div>' + dayChips() +
+        '<div class="chips dpre"><button class="chip" data-a="frdays" data-v="01234">Lunes a viernes</button><button class="chip" data-a="frdays" data-v="56">Fin de semana</button><button class="chip" data-a="frdays" data-v="0123456">Todos</button></div>';
     } else if (ty === 'every') {
-      h = '<div class="row" style="margin-top:8px"><span>Cada</span><input type="number" id="f-n" min="1" max="999" value="' + (+form.n || 1) + '" style="width:80px">' +
+      h = '<div class="row" style="margin-top:10px"><span>Cada</span><input type="number" id="f-n" min="1" max="999" inputmode="numeric" value="' + (+form.n || 1) + '" style="width:76px">' +
         '<select id="f-unit"><option value="d"' + (form.unit === 'd' ? ' selected' : '') + '>días</option><option value="w"' + (form.unit === 'w' ? ' selected' : '') +
-        '>semanas</option><option value="m"' + (form.unit === 'm' ? ' selected' : '') + '>meses</option></select></div>';
+        '>semanas</option><option value="m"' + (form.unit === 'm' ? ' selected' : '') + '>meses</option></select></div>' +
+        (form.unit === 'w' ? '<div class="lbl">¿Qué días de esas semanas? (si no eliges, el de la fecha)</div>' + dayChips() : '');
     }
     el.innerHTML = h;
   }
@@ -2032,9 +2063,19 @@
     save(); closeSheet(); render();
   }
 
+  // v47: si falta el título, se cierra lo desplegado, se sube arriba y se avisa en rojo (antes solo saltaba el teclado)
+  function needTitle(fid) {
+    var el = $(fid); if (!el) return;
+    if (form && form.open) { form.open = null; if (fid === 'f-title') refreshTop(); }
+    var gp = $('gp-where'); if (gp) gp.classList.add('hidden');
+    var pn = el.closest('.panel'); if (pn) pn.scrollTop = 0;
+    el.classList.remove('need'); void el.offsetWidth; el.classList.add('need');
+    el.placeholder = 'Escribe primero un título';
+    el.focus();
+  }
   function saveTask() {
     var title = $('f-title').value.trim();
-    if (!title) { $('f-title').focus(); return; }
+    if (!title) { needTitle('f-title'); return; }
     // Si los campos desplegables están abiertos, se toma lo que muestran.
     if ($('q-time')) { form.time = $('q-time').value || null; form.end = form.time ? ($('q-end').value || null) : null; }
     if ($('f-n')) form.n = Math.max(1, parseInt($('f-n').value, 10) || 1);
@@ -2045,7 +2086,7 @@
     var ty = form.recType, rec = null;
     if ((ty || time) && !date) date = C.today();
     if (ty === 'weekly') rec = { type: 'weekly', days: form.days.slice().sort() };
-    else if (ty === 'every') rec = { type: 'every', n: Math.max(1, +form.n || 1), unit: form.unit };
+    else if (ty === 'every') { rec = { type: 'every', n: Math.max(1, +form.n || 1), unit: form.unit }; if (form.unit === 'w' && form.days.length) rec.days = form.days.slice().sort(); }
     else if (ty) rec = { type: ty };
     var t = form.id ? findTask(form.id) : null;
     if (!t) { t = { id: C.uid(), created: Date.now() }; D.tasks.push(t); }
@@ -2151,7 +2192,7 @@
       '<input id="g-title" placeholder="¿Qué quieres lograr?" value="' + (g ? esc(g.title) : preset ? esc(preset.title) : '') + '" autocomplete="off" enterkeyhint="done">' +
       '<div class="tk-notesbtn" id="tk-notesbtn" data-a="tknotes" role="button" tabindex="0"></div>' +
       '<div class="fcard">' +
-      '<button class="frw" data-a="gwhere"><span class="fic">' + FI.where + '</span><span class="fl">Ámbito</span><span class="fv" id="gv-where"><i class="sw" style="background:' + sc0.color + '"></i>' + esc(sc0.name) + '</span><span class="fch">›</span></button>' +
+      '<button class="frw" data-a="gwhere"><span class="fic">' + FI.where + '</span><span class="fl">Ámbito</span><span class="fv" id="gv-where">' + scopePill(sc0) + '</span><span class="fch">›</span></button>' +
       '<div class="fpan hidden" id="gp-where"><div class="chips" id="f-scope">' + chipsScope(form.scope) + '</div></div>' +
       '<label class="frw static"><span class="fic">' + FI.date + '</span><span class="fl">Empieza</span><input id="g-start" class="gdate" type="date" value="' + esc(start) + '"></label>' +
       '<label class="frw static"><span class="fic">' + FI.rem + '</span><span class="fl">Fecha límite</span><input id="g-end" class="gdate" type="date" value="' + esc(end) + '"></label>' +
@@ -2166,7 +2207,7 @@
   }
   function saveGoal() {
     var title = $('g-title').value.trim();
-    if (!title) { $('g-title').focus(); return; }
+    if (!title) { needTitle('g-title'); return; }
     var start = $('g-start').value || C.today(), end = $('g-end').value || '';
     if (end && end < start) { $('g-msg').textContent = 'La fecha límite no puede ser anterior al inicio.'; return; }
     var g = form.goalId ? D.goals.filter(function (x) { return x.id === form.goalId; })[0] : null;
@@ -2235,14 +2276,39 @@
       pressT = setTimeout(function () { pressT = null; startTlDrag(blk, pb); }, 350);
       return;
     }
+    var cli = row && e.target.closest('.tcli');
+    if (cli) { // v47: mantener pulsada una casilla de la checklist para cambiarla de sitio
+      var pc = pt(e); press = pc;
+      pressT = setTimeout(function () { pressT = null; drag = { cl: true, row: cli, box: cli.parentNode }; cli.classList.add('drag'); document.body.classList.add('dragging'); if (navigator.vibrate) navigator.vibrate(15); }, 350);
+      return;
+    }
     if (!row || e.target.closest('.chk')) return;
     var p = pt(e); press = p;
     pressT = setTimeout(function () { pressT = null; startDrag(row, p); }, 350);
   }
   function startDrag(row, p) {
     drag = { row: row, group: row.dataset.group, box: row.parentNode };
+    // v47: en «Horario», una tarea sin hora se puede soltar en una hora del día
+    var tid = row.querySelector('[data-id]'), tt = tid && findTask(tid.dataset.id);
+    if ($('tl') && tt && !tt.time) drag.place = { t: tt, day: tid.dataset.date || tt.date || C.today() };
     row.classList.add('drag'); document.body.classList.add('dragging');
     if (navigator.vibrate) navigator.vibrate(15);
+  }
+  // Fantasma en el horario mientras se arrastra una tarea sin hora por encima
+  function placeMove(p) {
+    var tl = $('tl'), tr = tl.getBoundingClientRect(), pl = drag.place;
+    var over = p.y >= tr.top && p.y <= tr.bottom && p.x >= tr.left + 40;
+    if (!over) { if (pl.g) { pl.g.remove(); pl.g = null; } drag.row.classList.remove('ghosted'); pl.m = null; return false; }
+    var m = Math.max(0, Math.min(1410, Math.floor(((p.y - 14 - tr.top) / HH * 60) / 15) * 15));
+    if (!pl.g) {
+      var sc = C.scopeById(pl.t.scope);
+      pl.g = document.createElement('div'); pl.g.className = 'ev ghost drag';
+      pl.g.style.cssText = '--c:' + sc.color + ';--fg:' + fgFor(sc.color) + ';left:58px;right:4px;width:auto;height:' + (HH / 2 - 2) + 'px';
+      pl.g.innerHTML = '<div class="evb"><div class="evt"></div></div>';
+      tl.appendChild(pl.g); drag.row.classList.add('ghosted');
+    }
+    pl.m = m; pl.g.style.top = (m / 60 * HH) + 'px'; pl.g.querySelector('.evt').textContent = hm(m) + ' · ' + pl.t.title;
+    return true;
   }
   /* Mover una tarea en la vista «Día por horas»: mantener pulsada y arrastrar; cambia la hora (no la duración) en tramos de 15 min */
   function startTlDrag(blk, p) {
@@ -2277,8 +2343,13 @@
   }
   function moveDrag(p) {
     if (drag.tl) { moveTlDrag(p); return; }
+    if (drag.place && placeMove(p)) {
+      if (p.y > window.innerHeight - 140) $('main').scrollBy(0, 16); else if (p.y < 120) $('main').scrollBy(0, -16);
+      return;
+    }
     var row = drag.row;
-    var sibs = [].filter.call(drag.box.querySelectorAll('.task'), function (r) { return r !== row && r.dataset.group === drag.group; });
+    var sibs = drag.cl ? [].filter.call(drag.box.children, function (r) { return r !== row; }) :
+      [].filter.call(drag.box.querySelectorAll('.task'), function (r) { return r !== row && r.dataset.group === drag.group; });
     var target = null;
     for (var i = 0; i < sibs.length; i++) {
       var rc = sibs[i].getBoundingClientRect();
@@ -2290,6 +2361,22 @@
   }
   function endDrag() {
     if (drag.tl) { endTlDrag(); return; }
+    if (drag.cl) {
+      var ct = findTask(drag.row.dataset.id), ord = [].map.call(drag.box.children, function (b) { return +b.dataset.v; });
+      drag.row.classList.remove('drag'); document.body.classList.remove('dragging');
+      drag = null; noClickUntil = Date.now() + 400;
+      if (ct && ord.some(function (v, i) { return v !== i; })) { clReorder(ct, ord); save(); }
+      render(true); return;
+    }
+    if (drag.place && drag.place.m != null) { // soltada en el horario: se le pone esa hora
+      var pl = drag.place;
+      if (pl.g) pl.g.remove();
+      pl.t.time = hm(pl.m); delete pl.t.end;
+      if (!pl.t.date) pl.t.date = pl.day;
+      drag.row.classList.remove('drag', 'ghosted'); document.body.classList.remove('dragging');
+      drag = null; noClickUntil = Date.now() + 400;
+      save(); render(true); return;
+    }
     var rows = [].filter.call(drag.box.querySelectorAll('.task'), function (r) { return r.dataset.group === drag.group; });
     var tasks = rows.map(function (r) { return findTask(r.querySelector('[data-id]').dataset.id); });
     tasks.forEach(function (t, k) { t.order = k + 1; }); // la lista queda fijada como se ve
@@ -2399,7 +2486,16 @@
       case 'ideaconv': var ix = saveIdea(); if (ix) openGoal(null, { title: ix.title, scope: ix.scope, ideaId: ix.id }); break;
       case 'ideadel':
         if (confirm('¿Eliminar esta idea de objetivo?')) { D.ideas = (D.ideas || []).filter(function (i) { return i.id !== form.ideaId; }); save(); closeSheet(); render(); } break;
-      case 'close': closeSheet(); mf = null; break;
+      case 'close':
+        // v47: tocar fuera de la hoja guarda lo hecho en una tarea u objetivo (si tiene título); «Cancelar» sigue descartando
+        if (el.classList.contains('ov') && form && !$('notespage')) {
+          if ($('f-title') && $('f-title').value.trim()) {
+            if (form.dt) { if ($('q-time')) { form.time = $('q-time').value || null; form.end = form.time ? ($('q-end').value || null) : null; } if (form.time && !form.date) form.date = C.today(); closeDT(); }
+            saveTask(); if ($('sheet').classList.contains('hidden')) break;
+          } else if ($('g-title') && $('g-title').value.trim()) { saveGoal(); if ($('sheet').classList.contains('hidden')) break; }
+          else if ($('f-title') || $('g-title')) { closeSheet(); break; }
+        }
+        closeSheet(); mf = null; break;
       /* Gestor */
       case 'moedit': openMov(id); break;
       case 'mokind': moRead(); mf.kind = v; mf.cat = KINDS[v][0] === 'fijos' ? (ui.gLastCat || 'libres') : KINDS[v][0]; mf.sub = ''; drawMov(); break;
@@ -2534,7 +2630,10 @@
         if ($('f-unit')) form.unit = $('f-unit').value;
         if (form.end && form.time && form.end <= form.time) { alert('La hora de fin debe ser posterior a la de inicio.'); break; }
         if (form.time && !form.date) form.date = C.today();
-        closeDT(); break;
+        closeDT();
+        // v47: confirmar la fecha ya guarda la tarea (antes había que pulsar ✓ y luego Añadir/Guardar)
+        if ($('f-title') && $('f-title').value.trim()) saveTask(); else needTitle('f-title');
+        break;
       case 'dtcancel': for (var sk in form.snap) form[sk] = form.snap[sk]; closeDT(); break;
       case 'dtclear': form.date = null; form.time = null; form.end = null; form.recType = ''; form.rem = null; closeDT(); break;
       case 'ftimeclear': form.time = null; form.end = null; refreshTop(); break;
@@ -2550,9 +2649,19 @@
       case 'mvmerge': doMove(mvs.plan.slice(0, 1)); break;
       case 'tknotes': openNotes(); break;
       case 'nback': closeNotes(); if ('goalId' in form) drawNotesBtn(); else refreshTop(); break;
-      case 'fday':
+      case 'frday': // antes se llamaba «fday» y chocaba con el día de Enfoque: por eso no se podían elegir días
         var k = form.days.indexOf(+v); if (k >= 0) form.days.splice(k, 1); else form.days.push(+v);
-        el.classList.toggle('on'); refreshTop(); break;
+        if (form.recType === 'weekly' && !form.days.length) form.days.push(+v); // en «Días de la semana» siempre queda al menos uno
+        refreshTop(); break;
+      case 'frdays': form.days = v.split('').map(Number); refreshTop(); break;
+      case 'frec':
+        if ($('f-n')) form.n = Math.max(1, parseInt($('f-n').value, 10) || 1);
+        if ($('f-unit')) form.unit = $('f-unit').value;
+        form.recType = v;
+        if (v && !form.date) form.date = C.today();
+        if (v === 'weekly' && !form.days.length) form.days = [C.weekday(C.parse(form.date || C.today()))];
+        if (v === 'every' && form.unit !== 'w') form.days = [];
+        refreshTop(); break;
       case 'savetask': saveTask(); break;
       case 'wontdo':
         t = findTask(form.id); var dd = form.ctx || t.date;
@@ -2565,7 +2674,7 @@
       case 'gscope':
         form.scope = v;
         [].forEach.call($('f-scope').children, function (c) { c.classList.toggle('on', c.dataset.v === v); });
-        if ($('gv-where')) { var gsc = C.scopeById(v); $('gv-where').innerHTML = '<i class="sw" style="background:' + gsc.color + '"></i>' + esc(gsc.name); $('gp-where').classList.add('hidden'); el.closest('.fcard').querySelector('[data-a=gwhere]').classList.remove('open'); } break;
+        if ($('gv-where')) { var gsc = C.scopeById(v); $('gv-where').innerHTML = scopePill(gsc); $('gp-where').classList.add('hidden'); el.closest('.fcard').querySelector('[data-a=gwhere]').classList.remove('open'); } break;
       case 'gwhere': $('gp-where').classList.toggle('hidden'); el.classList.toggle('open'); break;
       case 'gstate':
         form.status = v;
@@ -2593,7 +2702,7 @@
       if (form.recType && !form.date) form.date = C.today();
       refreshTop();
     } else if (id === 'f-n') { form.n = Math.max(1, parseInt(e.target.value, 10) || 1); refreshTop(); }
-    else if (id === 'f-unit') { form.unit = e.target.value; refreshTop(); }
+    else if (id === 'f-unit') { form.unit = e.target.value; if (form.unit !== 'w') form.days = []; refreshTop(); }
     else if (id === 'q-time' || id === 'q-end') {
       form.time = $('q-time').value || null; form.end = form.time ? ($('q-end').value || null) : null;
       if (form.time && !form.date) form.date = C.today();
@@ -2612,7 +2721,7 @@
       else if (tg === 'i' || tg === 'em') out += '<i>' + inner + '</i>';
       else if (tg === 'u') out += '<u>' + inner + '</u>';
       else if (tg === 'ul') out += '<ul' + (c.classList.contains('cl') ? ' class="cl"' : '') + '>' + inner + '</ul>';
-      else if (tg === 'li') out += '<li' + (c.classList.contains('done') ? ' class="done"' : '') + '>' + inner + '</li>';
+      else if (tg === 'li') out += '<li' + (c.classList.contains('done') && c.parentNode && c.parentNode.classList && c.parentNode.classList.contains('cl') ? ' class="done"' : '') + '>' + inner + '</li>';
       else if (tg === 'ol') out += '<ol>' + inner + '</ol>';
       else if (tg === 'h1' || tg === 'h2' || tg === 'h3') out += '<h3>' + inner + '</h3>';
       else if (tg === 'br') out += '<br>';
@@ -2679,11 +2788,55 @@
     });
     // Una casilla nueva (Enter) empieza sin marcar.
     ed.addEventListener('input', function (e) {
-      if (e.inputType !== 'insertParagraph') return;
-      var sel = window.getSelection(), n = sel && sel.anchorNode, li = n && (n.nodeType === 1 ? n : n.parentNode).closest('li');
-      if (li) li.classList.remove('done');
+      if (e.inputType === 'insertParagraph') {
+        var sel = window.getSelection(), n = sel && sel.anchorNode, li = n && (n.nodeType === 1 ? n : n.parentNode).closest('li');
+        if (li) li.classList.remove('done');
+      }
+      unstrike(ed);
     });
+    // v47: mantener pulsada la casilla y arrastrar cambia el elemento de sitio; un toque la marca
+    var cd = null;
+    ed.addEventListener('touchstart', function (e) {
+      var li = e.target.closest && e.target.closest('li');
+      if (!li || !li.parentNode.classList.contains('cl') || e.touches.length !== 1) return;
+      var tc = e.touches[0];
+      if (tc.clientX - li.getBoundingClientRect().left > 32) return;
+      e.preventDefault(); // ni teclado ni lupa: la casilla es solo para marcar o mover
+      cd = { li: li, y: tc.clientY, on: false };
+      cd.t = setTimeout(function () { if (!cd) return; cd.on = true; li.classList.add('lift'); if (navigator.vibrate) navigator.vibrate(15); }, 350);
+    }, { passive: false });
+    ed.addEventListener('touchmove', function (e) {
+      if (!cd) return;
+      e.preventDefault();
+      var y = e.touches[0].clientY;
+      if (!cd.on) { if (Math.abs(y - cd.y) > 10) { clearTimeout(cd.t); cd = null; } return; }
+      var ul = cd.li.parentNode, sibs = [].filter.call(ul.children, function (x) { return x !== cd.li; }), tg = null;
+      for (var i = 0; i < sibs.length; i++) { var rc = sibs[i].getBoundingClientRect(); if (y < rc.top + rc.height / 2) { tg = sibs[i]; break; } }
+      if (tg) { if (cd.li.nextElementSibling !== tg) ul.insertBefore(cd.li, tg); } else if (ul.lastElementChild !== cd.li) ul.appendChild(cd.li);
+    }, { passive: false });
+    function cdEnd() {
+      if (!cd) return;
+      var c = cd; cd = null; clearTimeout(c.t);
+      if (c.on) c.li.classList.remove('lift'); else c.li.classList.toggle('done');
+      notesChanged();
+    }
+    ed.addEventListener('touchend', cdEnd);
+    ed.addEventListener('touchcancel', function () { if (cd) { clearTimeout(cd.t); cd.li.classList.remove('lift'); cd = null; } });
     setTimeout(function () { ed.focus(); }, 120);
+  }
+  // v47: quita el tachado que se queda pegado al borrar la casilla de un elemento marcado (Safari lo copia en línea)
+  function unstrike(ed) {
+    [].forEach.call(ed.querySelectorAll('s, strike, del'), function (x) { while (x.firstChild) x.parentNode.insertBefore(x.firstChild, x); x.remove(); });
+    [].forEach.call(ed.querySelectorAll('[style]'), function (x) {
+      if (/line-through/.test(x.getAttribute('style'))) { x.style.textDecoration = ''; x.style.textDecorationLine = ''; x.style.webkitTextDecorationsInEffect = ''; }
+      if (/^(\s*color:[^;]*;?\s*)?$/.test(x.getAttribute('style') || '')) x.removeAttribute('style'); // también el gris de «hecho»
+    });
+    [].forEach.call(ed.querySelectorAll('li.done'), function (li) { if (!li.parentNode.classList.contains('cl')) li.classList.remove('done'); });
+    try {
+      var sel = window.getSelection(), n = sel && sel.anchorNode, el = n && (n.nodeType === 1 ? n : n.parentNode);
+      var inDone = el && el.closest && el.closest('ul.cl > li.done');
+      if (sel && sel.isCollapsed && !inDone && document.queryCommandState('strikeThrough')) document.execCommand('strikeThrough', false, null);
+    } catch (x) {}
   }
   function toggleChecklist() {
     function curUl() {
@@ -2697,6 +2850,7 @@
     if (!ul) { document.execCommand('insertUnorderedList'); ul = curUl(); if (ul) ul.classList.add('cl'); return; }
     if (ul.classList.contains('cl')) { ul.classList.remove('cl'); [].forEach.call(ul.querySelectorAll('li.done'), function (l) { l.classList.remove('done'); }); }
     else ul.classList.add('cl');
+    unstrike($('f-notes'));
   }
   function closeNotes(silent) {
     var p = $('notespage'); if (!p) return;
@@ -2735,6 +2889,13 @@
       var q = e.target.value.toLowerCase(); ui.fq = e.target.value;
       [].forEach.call(document.querySelectorAll('.fpick'), function (b) { b.style.display = b.querySelector('span').textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none'; });
     }
+  });
+  // v47: al escribir el título se pliega el árbol de Ámbito (si no, con el teclado la hoja se descoloca)
+  document.addEventListener('focusin', function (e) {
+    var id = e.target.id;
+    if ((id === 'f-title' || id === 'g-title') && e.target.classList.contains('need')) setTimeout(function () { e.target.classList.remove('need'); }, 700);
+    if (id === 'f-title' && form && form.open) { form.open = null; refreshTop(); }
+    if (id === 'g-title' && $('gp-where') && !$('gp-where').classList.contains('hidden')) { $('gp-where').classList.add('hidden'); var gw = document.querySelector('[data-a=gwhere]'); if (gw) gw.classList.remove('open'); }
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target.id === 'f-title' && form) { e.preventDefault(); saveTask(); }
