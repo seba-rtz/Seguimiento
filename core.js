@@ -26,7 +26,7 @@
     return t.scopes.map(function (s) { return Array.isArray(s) ? { id: 's' + uid(), name: s[0], color: s[1] } : { id: s.id, name: s.name, color: s.color }; });
   }
   function validScopes(L) {
-    return Array.isArray(L) && L.length > 0 && L.every(function (s) { return s && typeof s.id === 'string' && s.id && typeof s.name === 'string' && /^#[0-9a-f]{6}$/i.test(s.color || ''); });
+    return Array.isArray(L) && L.length > 0 && L.every(function (s) { return s && /^[\w-]{1,40}$/.test(s.id) && typeof s.name === 'string' && /^#[0-9a-f]{6}$/i.test(s.color || ''); });
   }
   // Pone en SCOPES los ámbitos de estos datos (se cambia el contenido, no la lista, para que todos la vean al día).
   function applyPrefs(data) {
@@ -73,15 +73,6 @@
   // Objetivos antiguos (solo con trimestre): su inicio y su fin son los del trimestre.
   function goalStart(g) { return g.start || (g.quarter ? quarterStart(g.quarter) : ''); }
   function goalEnd(g) { return g.end != null ? g.end : (g.quarter ? quarterEnd(g.quarter) : ''); }
-  function firstMarkDay(data) {
-    var f = '';
-    Object.keys(data.log).forEach(function (d) {
-      var day = data.log[d];
-      if (!day || (f && d >= f)) return;
-      for (var k in day) if (day[k]) { f = d; return; }
-    });
-    return f;
-  }
   // Cumplimiento por ámbito en un trimestre: días marcados entre días transcurridos.
   // Cuenta desde el primer día con registro (si cae dentro del trimestre) hasta hoy o el fin del trimestre.
   // v45: el registro cuenta desde el 1 dic 2026 (lo anterior no cuenta). v48: cada persona elige su fecha (D.meta.regStart).
@@ -235,11 +226,15 @@
   }
 
   // Orden: (la fecha la fija cada vista) -> orden arrastrado -> ámbito -> prioridad -> creación.
-  function cmp(a, b) {
-    // 1.º el orden que el usuario ha arrastrado; 2.º el orden por defecto.
+  // Lo que el usuario ha arrastrado a mano va primero (0 si ninguno de los dos manda).
+  function byOrder(a, b) {
     var ma = a.t.order != null, mb = b.t.order != null;
-    if (ma && mb && a.t.order !== b.t.order) return a.t.order - b.t.order;
-    if (ma !== mb) return ma ? -1 : 1;
+    if (ma && mb) return a.t.order - b.t.order;
+    return ma === mb ? 0 : ma ? -1 : 1;
+  }
+  function cmp(a, b) {
+    var o = byOrder(a, b);
+    if (o) return o;
     // v47: por defecto primero el ámbito (Salud, Formación, Proyectos, Tareas, Descanso) y dentro, la prioridad
     var sa = scopeIndex(a.t.scope), sb = scopeIndex(b.t.scope);
     if (sa !== sb) return (sa < 0 ? 99 : sa) - (sb < 0 ? 99 : sb);
@@ -247,7 +242,7 @@
     if (pa !== pb) return pb - pa;
     var oa = a.t.created || 0, ob = b.t.created || 0;
     if (oa !== ob) return oa - ob;
-    return a.t.title.localeCompare(b.t.title, 'es');
+    return String(a.t.title).localeCompare(String(b.t.title), 'es');
   }
   function sortItems(items) { return items.sort(cmp); } // items: [{t, d}]
 
@@ -262,7 +257,33 @@
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
   function validate(d) {
-    return !!d && typeof d === 'object' && Array.isArray(d.tasks) && Array.isArray(d.goals) && d.log && typeof d.log === 'object';
+    return !!d && typeof d === 'object' && Array.isArray(d.tasks) && Array.isArray(d.goals) && !!d.log && typeof d.log === 'object';
+  }
+  // Repara en el sitio lo que no tenga la forma esperada (sin tocar lo que ya está bien). Devuelve los mismos datos.
+  var RX_DAY = /^\d{4}-\d{2}-\d{2}$/, RX_HM = /^\d{2}:\d{2}$/;
+  function str(o, k, max) { if (o[k] != null && typeof o[k] !== 'string') o[k] = String(o[k]); if (max && o[k] && o[k].length > max) o[k] = o[k].slice(0, max); }
+  function normalize(d) {
+    if (!d.meta || typeof d.meta !== 'object' || Array.isArray(d.meta)) d.meta = {};
+    var ok = function (x) { return x && typeof x === 'object' && !Array.isArray(x); };
+    d.tasks = d.tasks.filter(ok); d.goals = d.goals.filter(ok);
+    if (d.ideas != null) d.ideas = Array.isArray(d.ideas) ? d.ideas.filter(ok) : [];
+    d.tasks.concat(d.goals, d.ideas || []).forEach(function (t) {
+      if (t.id == null) t.id = uid();
+      str(t, 'id'); str(t, 'title', 500); str(t, 'scope'); str(t, 'notes', 100000);
+      if (t.title == null) t.title = '';
+    });
+    d.tasks.forEach(function (t) {
+      if (t.date != null && !RX_DAY.test(t.date)) t.date = null;
+      if (t.time != null && !RX_HM.test(t.time)) t.time = null;
+      if (t.end != null && !RX_HM.test(t.end)) t.end = null;
+      if (t.priority != null) t.priority = Math.max(0, Math.min(3, +t.priority || 0));
+      if (t.rec != null && !(t.rec && typeof t.rec === 'object' && typeof t.rec.type === 'string')) t.rec = null;
+      if (t.rec && t.rec.days != null && !Array.isArray(t.rec.days)) delete t.rec.days;
+      if (t.ex != null && !Array.isArray(t.ex)) t.ex = [];
+      ['states', 'mv', 'cl'].forEach(function (k) { if (t[k] != null && !ok(t[k])) delete t[k]; });
+      if (t.rem != null && !Array.isArray(t.rem)) delete t.rem;
+    });
+    return d;
   }
   // Si lo guardado está dañado, se conserva aparte antes de empezar de cero (para no perderlo al guardar encima).
   function rescue(storage, raw) { try { if (raw) storage.setItem(KEY + '.corrupta', raw); } catch (e) { /* sin espacio: no se puede hacer más */ } }
@@ -273,8 +294,7 @@
       if (!raw) return emptyData();
       var d = JSON.parse(raw);
       if (!validate(d)) { rescue(storage, raw); return emptyData(); }
-      d.meta = d.meta || {};
-      return d;
+      return normalize(d);
     } catch (e) { rescue(storage, raw); return emptyData(); }
   }
   // Devuelve false si no se pudo guardar (por ejemplo, almacenamiento lleno), en vez de fallar en silencio.
@@ -293,7 +313,7 @@
 
   root.Core = {
     SCOPES: SCOPES, DEF_SCOPES: DEF_SCOPES, MAX_SCOPES: MAX_SCOPES, PALETTE: PALETTE, TEMPLATES: TEMPLATES, templateScopes: templateScopes,
-    applyPrefs: applyPrefs, regStart: regStart, scopeIndex: scopeIndex, GOAL_STATES: GOAL_STATES, KEY: KEY,
+    applyPrefs: applyPrefs, normalize: normalize, byOrder: byOrder, regStart: regStart, scopeIndex: scopeIndex, GOAL_STATES: GOAL_STATES, KEY: KEY,
     scopeById: scopeById, pad: pad, fmt: fmt, parse: parse, today: today, addDays: addDays,
     diffDays: diffDays, weekday: weekday, dim: dim, mondayOf: mondayOf, quarterOf: quarterOf,
     shiftQuarter: shiftQuarter, quarterStart: quarterStart, quarterEnd: quarterEnd, goalStart: goalStart, goalEnd: goalEnd,
