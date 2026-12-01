@@ -678,10 +678,12 @@
     for (var i = 0; i < 24; i++) {
       h += '<div class="hl" style="top:' + (i * HH) + 'px;height:' + HH + 'px" data-a="slot" data-h="' + i + '"><span>' + C.pad(i) + ':00</span></div>';
     }
+    var td0 = C.today(), nm0 = new Date().getHours() * 60 + new Date().getMinutes();
     evs.forEach(function (ev) {
       if (ev.g) {
         var gtop = ev.s / 60 * HH, ght = Math.max((ev.e - ev.s) / 60 * HH - 2, 28);
-        h += '<div class="ev gcal" style="--c:' + gcol(ev.g) + ';--fg:#ffffff;text-shadow:0 1px 2px rgba(0,0,0,.55);top:' + gtop + 'px;height:' + ght + 'px;left:calc(54px + (100% - 58px) * ' + ev.c + ' / ' + ev.n +
+        var gpast = sel < td0 || (sel === td0 && ev.e <= nm0); // v58: los eventos de Google ya pasados se ven como las tareas hechas (más apagados)
+        h += '<div class="ev gcal' + (gpast ? ' past' : '') + '" style="--c:' + gcol(ev.g) + ';--fg:#ffffff;text-shadow:0 1px 2px rgba(0,0,0,.55);top:' + gtop + 'px;height:' + ght + 'px;left:calc(54px + (100% - 58px) * ' + ev.c + ' / ' + ev.n +
           ');width:calc((100% - 58px) / ' + ev.n + ' - 3px)"><div class="evb"><div class="evt">' + esc(ev.g.title) + '</div><div class="evm">' + hm(ev.s) + '–' + hm(ev.e) + (ev.g.location ? ' · ' + esc(ev.g.location) : '') + '</div></div></div>';
         return;
       }
@@ -1732,7 +1734,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 57</div>';
+    return h + '<div class="ver">Versión 58</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -2539,6 +2541,12 @@
     el.className = r.pz ? 'paused' : '';
     el.innerHTML = '<span class="fdot' + (r.mode === 'break' ? ' brk' : '') + '"></span><b data-ft>' + clock(left) + '</b><span class="fl">' + esc(r.mode === 'break' ? 'Descanso' : sl.t) + '</span><span class="chev">›</span>';
   }
+  // v58: con el horario a la vista, cada minuto se mueve la línea de la hora y se apagan los eventos que ya han pasado
+  setInterval(function () {
+    if (document.visibilityState !== 'visible' || !$('tl') || drag || sd || !$('sheet').classList.contains('hidden') || $('habit')) return;
+    var dr = $('drawer'); if (dr && !dr.classList.contains('hidden')) return;
+    render();
+  }, 60000);
   setInterval(function () {
     if (document.visibilityState !== 'visible' || !D.focus || !D.focus.run) return;
     if (focusCheck(true)) { render(); return; }
