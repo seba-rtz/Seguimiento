@@ -712,7 +712,7 @@
   function setQS(d, time) {
     var t = findTask(qsId); if (!t || !d) return;
     t.date = d; if (time) t.time = time;
-    delete t.order; ui.lastScope = t.scope;
+    C.placeOrder(D, t); ui.lastScope = t.scope;
     save(); closeSheet(); render();
   }
   function defaultDate() {
@@ -1028,14 +1028,15 @@
     if (ty === 'weekly') rec = { type: 'weekly', days: form.days.slice().sort() };
     else if (ty === 'every') { rec = { type: 'every', n: Math.max(1, +form.n || 1), unit: form.unit }; if (form.unit === 'w' && form.days.length) rec.days = form.days.slice().sort(); }
     else if (ty) rec = { type: ty };
-    var t = form.id ? findTask(form.id) : null;
+    var t = form.id ? findTask(form.id) : null, isNew = !t;
     if (!t) { t = { id: C.uid(), created: Date.now() }; D.tasks.push(t); }
-    var wasRec = !!t.rec;
+    var wasRec = !!t.rec, moved = isNew || t.date !== date || t.scope !== form.scope || (t.priority || 0) !== (form.priority || 0);
     t.title = title; t.scope = form.scope; t.sub = (subById(form.sub) && subById(form.sub).scope === form.scope) ? form.sub : null; t.priority = form.priority; t.date = date; t.time = time; t.end = end; t.rec = rec;
     if (form.rem) t.rem = remsOf(form.rem, !!time); else delete t.rem;
     if (form.notes && form.notes.trim()) t.notes = form.notes; else delete t.notes;
     // Al cambiar entre repetitiva y única, los estados anteriores ya no valen.
     if (wasRec !== !!rec) { t.states = {}; t.state = null; t.ex = []; }
+    if (moved) C.placeOrder(D, t); // v50: va a su sitio por ámbito y prioridad; luego se puede mover a mano
     ui.lastScope = form.scope;
     save(); closeSheet(); render();
   }
@@ -1401,7 +1402,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 49</div>';
+    return h + '<div class="ver">Versión 50</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
