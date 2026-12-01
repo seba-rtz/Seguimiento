@@ -52,6 +52,51 @@
       throw new Error(r.status === 400 ? 'Correo o contraseña incorrectos.' : 'No se pudo entrar (error ' + r.status + ').');
     }, function () { throw new Error('Sin conexión. Inténtalo de nuevo con internet.'); });
   }
+  // v48: crear cuenta (registro abierto). Si el servidor pide confirmar el correo, avisa; si no, entra directamente.
+  function signUp(email, pass) {
+    return api('/auth/v1/signup', { method: 'POST', body: { email: email, password: pass } }).then(function (r) {
+      var j = r.json || {};
+      if (r.ok && j.access_token) { saveSession(j); setTimeout(sync, 0); return 'in'; }
+      if (r.ok) return 'confirm';
+      var m = String(j.msg || j.error_description || j.message || j.error || '');
+      if (/already|registered|exists/i.test(m)) throw new Error('Ya existe una cuenta con ese correo. Usa «Iniciar sesión».');
+      if (/password/i.test(m)) throw new Error('La contraseña es demasiado débil: usa al menos 8 caracteres.');
+      if (/not allowed|disabled/i.test(m)) throw new Error('Ahora mismo no se pueden crear cuentas nuevas.');
+      if (r.status === 429) throw new Error('Demasiados intentos. Espera unos minutos.');
+      if (/email/i.test(m)) throw new Error('Revisa el correo: no parece válido.');
+      throw new Error('No se pudo crear la cuenta (error ' + r.status + ').');
+    }, function () { throw new Error('Sin conexión. Inténtalo de nuevo con internet.'); });
+  }
+  // v48: «¿Olvidaste la contraseña?»: el servidor manda un correo con un enlace que abre la app para poner otra.
+  function resetPass(email) {
+    var back = location.origin + location.pathname.replace(/[^/]*$/, '');
+    return api('/auth/v1/recover?redirect_to=' + encodeURIComponent(back), { method: 'POST', body: { email: email } }).then(function (r) {
+      if (r.ok) return true;
+      if (r.status === 429) throw new Error('Demasiados correos seguidos. Espera un rato y vuelve a probar.');
+      throw new Error('No se pudo enviar el correo (error ' + r.status + ').');
+    }, function () { throw new Error('Sin conexión. Inténtalo de nuevo con internet.'); });
+  }
+  // Al volver desde el enlace del correo, la dirección trae una sesión temporal: se guarda y se cambia la contraseña.
+  function recoveryFromUrl() {
+    var h = location.hash || '';
+    if (!/type=recovery/.test(h) || !/access_token=/.test(h)) return null;
+    var p = {}; h.slice(1).split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) p[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    return p.access_token ? p : null;
+  }
+  function setPass(rec, pass) {
+    return api('/auth/v1/user', { method: 'PUT', token: rec.access_token, body: { password: pass } }).then(function (r) {
+      if (!r.ok) {
+        var m = String((r.json && (r.json.msg || r.json.message)) || '');
+        throw new Error(/password/i.test(m) && /same|different/i.test(m) ? 'Elige una contraseña distinta de la anterior.' : /password/i.test(m) ? 'La contraseña es demasiado débil: usa al menos 8 caracteres.' : 'El enlace ha caducado. Pide otro correo.');
+      }
+      if (rec.refresh_token) {
+        saveSession({ access_token: rec.access_token, refresh_token: rec.refresh_token, expires_in: +rec.expires_in || 3600, user: r.json });
+        setTimeout(sync, 0);
+      }
+      return true;
+    }, function () { throw new Error('Sin conexión. Inténtalo de nuevo con internet.'); });
+  }
   function signOut() { localStorage.removeItem(SK); localStorage.removeItem(MK); clearTimeout(timer); text = ''; }
 
   function adopt(remote) {
@@ -167,5 +212,5 @@
       .then(function (j) { if (!j.publica) throw new Error(j.error || 'sin clave'); return j.publica; });
   }
 
-  root.Sync = { rest: rest, pushKey: pushKey, calendar: calendar, init: init, signIn: signIn, signOut: signOut, sync: sync, changed: changed, info: info };
+  root.Sync = { rest: rest, pushKey: pushKey, calendar: calendar, init: init, signIn: signIn, signUp: signUp, resetPass: resetPass, recoveryFromUrl: recoveryFromUrl, setPass: setPass, signOut: signOut, sync: sync, changed: changed, info: info };
 })(window);
