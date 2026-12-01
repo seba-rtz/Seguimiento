@@ -33,10 +33,8 @@
   };
   function cat(id) { for (var i = 0; i < CATS.length; i++) if (CATS[i].id === id) return CATS[i]; return CATS[CATS.length - 1]; }
 
-  function pad(n) { return (n < 10 ? '0' : '') + n; }
-  function fmt(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
-  function parse(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
-  function addDays(s, n) { var d = parse(s); d.setDate(d.getDate() + n); return fmt(d); }
+  // Fechas: las mismas funciones de core.js (se carga antes)
+  var C = root.Core || require('./core.js'), pad = C.pad, fmt = C.fmt, parse = C.parse, addDays = C.addDays;
 
   // Periodo que contiene el día d (del día «day» de un mes al día anterior del mes siguiente).
   function periodOf(d, day) {
