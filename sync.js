@@ -3,7 +3,7 @@
   'use strict';
   var URL = 'https://brclicidivpxqmzfxwsb.supabase.co';
   var KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa'; // clave pública: es seguro que esté en la web
-  var SK = 'seguimiento.auth', MK = 'seguimiento.sync';
+  var SK = 'seguimiento.auth', MK = 'seguimiento.sync', OK = 'seguimiento.dueno'; // OK: cuenta a la que pertenecen los datos de este dispositivo
   var hooks = null, timer = null, running = false, again = false, text = '';
 
   function jget(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
@@ -102,6 +102,7 @@
   function adopt(remote) {
     var d = remote.contenido;
     if (!root.Core.validate(d)) throw new Error('datos de la nube no válidos');
+    root.Core.normalize(d);
     var cur = hooks.get(), lz = cur && cur.meta && cur.meta.zones, back = false;
     if (hasData(cur)) localStorage.setItem('seguimiento.copia-local', JSON.stringify(cur));
     // v45: si la nube llega sin zonas del día y aquí había, se conservan y se vuelven a subir
@@ -144,7 +145,16 @@
   }
 
   function step(s, remote) {
-    var m = meta(), local = hooks.get();
+    var m = meta(), local = hooks.get(), owner = localStorage.getItem(OK);
+    // Si los datos de este dispositivo son de OTRA cuenta (alguien cerró sesión y entra otra persona), nunca se mezclan ni se suben:
+    // se guardan aparte como copia y esta cuenta empieza con lo suyo de la nube (o vacía).
+    if (owner && owner !== s.uid) {
+      if (hasData(local)) localStorage.setItem('seguimiento.copia-otra-cuenta', JSON.stringify(local));
+      localStorage.setItem(OK, s.uid);
+      if (remote) return adopt(remote);
+      var empty = root.Core.emptyData(); hooks.replace(empty); return push(s, null, empty);
+    }
+    localStorage.setItem(OK, s.uid);
     if (!remote) return push(s, null, local); // la nube está vacía: se suben los datos de este dispositivo
     var same = m.base && new Date(m.base).getTime() === new Date(remote.actualizado).getTime();
     if (same) return m.dirty ? push(s, remote.actualizado, local) : null;
