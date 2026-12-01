@@ -1,5 +1,11 @@
+/* Seguimiento · interfaz. Índice:
+   1. Estado y utilidades · 2. Pintar la pantalla y hoja inferior · 3. Listas de tareas y subcategorías
+   4. Formulario de tarea, notas y mover · 5. Objetivos e ideas
+   6. Ajustes (cuenta, calendarios, avisos, zonas, copia, personalización, bienvenida) · 7. Enfoque · 8. Gestor
+   9. Eventos y arranque. La lógica sin pantalla está en core.js (tareas y fechas), money.js (dinero) y sync.js (nube). */
 (function () {
   'use strict';
+  /* ============ 1. ESTADO Y UTILIDADES ============ */
   var C = Core;
   var D = C.load(localStorage);
   C.applyPrefs(D); // v48: ámbitos de esta persona
@@ -9,11 +15,1465 @@
   var $ = function (id) { return document.getElementById(id); };
 
   var ui = {
-    view: 'hoy', scope: C.SCOPES[0].id, calOpen: false, calSel: C.today(), calMonth: C.today().slice(0, 7),
+    view: 'hoy', scope: C.SCOPES[0].id, calSel: C.today(), calMonth: C.today().slice(0, 7),
     weekOff: 0, quarter: C.quarterOf(C.today()), lastScope: C.scopeIndex('tareas') >= 0 ? 'tareas' : C.SCOPES[0].id, tlScroll: true // v45: al abrir la app en «Horario», ir a la hora actual
   };
   var form = null; // estado del formulario abierto
+  var saveWarned = false;
+  function save() {
+    if (!C.save(localStorage, D) && !saveWarned) {
+      saveWarned = true;
+      alert('No se han podido guardar los cambios en este dispositivo (almacenamiento lleno o bloqueado). Haz una copia de seguridad desde «Más» y libera espacio.');
+    }
+    if (window.Sync) Sync.changed();
+  }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
+  function dayWordAbs(s) { var d = C.parse(s); return DIAS[C.weekday(d)].slice(0, 3) + ' ' + d.getDate() + ' ' + MESES[d.getMonth()].slice(0, 3); }
+  function longDate(s) { var d = C.parse(s); return DIAS[C.weekday(d)] + ' ' + d.getDate() + ' de ' + MESES[d.getMonth()]; }
+  function byId(L, id) { for (var i = 0; L && i < L.length; i++) if (L[i].id === id) return L[i]; return null; }
+  function findTask(id) { return byId(D.tasks, id) || undefined; }
+  function goalById(id) { return byId(D.goals, id); }
+  function inboxTasks() { return D.tasks.filter(function (t) { return !t.deleted && !t.date && !C.getState(t); }); } // Buzón: sin fecha y sin hacer
+  // Fechas y horas en texto
+  function hm(m) { return C.pad(Math.floor(m / 60)) + ':' + C.pad(m % 60); }
+  function mins(s) { var p = s.split(':'); return +p[0] * 60 + +p[1]; }
+  function shortDate(s) {
+    var d = C.parse(s);
+    return d.getDate() + ' ' + MESES[d.getMonth()].slice(0, 3) + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : '');
+  }
+  function qName(q) { return q.slice(6) + 'º trimestre ' + q.slice(0, 4); }
+  function dayWord(d) {
+    var td = C.today();
+    if (d === td) return 'Hoy';
+    if (d === C.addDays(td, 1)) return 'Mañana';
+    if (d === C.addDays(td, -1)) return 'Ayer';
+    var x = C.parse(d);
+    return DIAS[C.weekday(x)].slice(0, 3) + ', ' + x.getDate() + ' ' + MESES[x.getMonth()].slice(0, 3);
+  }
+  function nextMonday(from) { var d = C.addDays(from, 1); while (C.weekday(C.parse(d)) !== 0) d = C.addDays(d, 1); return d; }
+  function plain(h) { var x = document.createElement('div'); x.innerHTML = h || ''; return x.textContent || ''; }
 
+  /* ============ 2. PINTAR LA PANTALLA Y HOJA INFERIOR ============ */
+  var VIEWS = { enfoque: viewFocus, hoy: viewHoy, buzon: viewBuzon, proximos: viewProximos, todo: viewTodo, ambito: viewAmbito,
+    objetivos: viewObj, papelera: viewPapelera, mas: viewMas, gestor: viewGestor };
+  var NAVMAP = {};
+
+  function setTop(t, s) { $('title').textContent = t; $('title').classList.remove('pick'); $('subtitle').textContent = s || ''; }
+  // Botones de arriba a la derecha: Agrupar y ordenar (en las listas) y acceso directo al Buzón
+  var VS_VIEW = { hoy: 'hoy', proximos: 'proximos', todo: 'todo', buzon: 'buzon', ambito: 'ambito' };
+  var IC_INBOX = '<svg viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"/></svg>';
+  var IC_SORT = '<svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>';
+  function topActions() {
+    var v = ui.view, h = '', k = VS_VIEW[v];
+    if (k && !(v === 'buzon' && ui.inbTab === 'obj')) h += '<button class="tb" data-a="vsopen" data-v="' + k + '" aria-label="Agrupar y ordenar">' + IC_SORT + '</button>';
+    if (v !== 'buzon' && v !== 'mas' && v !== 'papelera') {
+      var n = inboxTasks().length;
+      h += '<button class="tb" data-a="dnav" data-view="buzon" data-tab="tareas" aria-label="Ir al buzón">' + IC_INBOX + (n ? '<span class="bdg">' + (n > 99 ? '99+' : n) + '</span>' : '') + '</button>';
+    }
+    return h;
+  }
+  var lastHtml = '', lastView = '';
+  function render(force) {
+    if (force) lastHtml = '';
+    if (NAVV[ui.view] && !secOn(ui.view)) ui.view = 'hoy'; // v48: sección apagada en Personalización
+    var html = VIEWS[ui.view]();
+    // Si nada ha cambiado no se vuelve a pintar (más fluido y no se pierde la posición)
+    if (html !== lastHtml || ui.view !== lastView || !$('main').firstChild) { $('main').innerHTML = html; lastHtml = html; lastView = ui.view; }
+    var ta = topActions(), tr = $('topR');
+    if (tr && tr.innerHTML !== ta) tr.innerHTML = ta;
+    var on = NAVMAP[ui.view] || ui.view;
+    [].forEach.call(document.querySelectorAll('#nav button'), function (b) { b.classList.toggle('on', b.dataset.view === on); });
+    $('fab').classList.toggle('hidden', ui.view === 'mas' || ui.view === 'papelera' || ui.view === 'enfoque' || ui.view === 'gestor');
+    drawFbar();
+    if (ui.view !== 'enfoque' || !(D.focus && D.focus.run) || D.focus.run.pz) wake(false); else wake(true);
+    ensureG();
+    planAvisos();
+    var tl = $('tl');
+    if (tl && ui.tlScroll) { ui.tlScroll = false; var sm = $('main'); sm.scrollTop = Math.max(0, tl.getBoundingClientRect().top - sm.getBoundingClientRect().top + sm.scrollTop + ui.tlFocus / 60 * HH - 330); }
+  }
+  function go(v) { if (v === 'buzon') inbOpen = {}; if (v === 'hoy') { ui.hoyDate = null; ui.hoyCal = 0; } ui.view = v; ui.tlScroll = true; render(); $('main').scrollTop = 0; }
+  /* ---------- Hoja inferior ---------- */
+  // La hoja se ajusta a la parte visible de la pantalla (si sale el teclado del iPhone, queda encima de él).
+  function positionSheet() {
+    var s = $('sheet'), vv = window.visualViewport;
+    if (!s || s.classList.contains('hidden') || !vv) return;
+    s.style.top = vv.offsetTop + 'px'; s.style.height = vv.height + 'px'; s.style.bottom = 'auto';
+  }
+  if (window.visualViewport) { window.visualViewport.addEventListener('resize', positionSheet); window.visualViewport.addEventListener('scroll', positionSheet); }
+  function openSheet(html, cls) {
+    var s = $('sheet');
+    s.classList.toggle('keep', !s.classList.contains('hidden')); // si ya estaba abierta, sin animación
+    s.innerHTML = '<div class="ov" data-a="close"></div><div class="panel' + (cls ? ' ' + cls : '') + '">' + html + '</div>';
+    s.classList.remove('hidden');
+    positionSheet();
+  }
+  function closeSheet() { closeNotes(true); var s = $('sheet'); s.classList.add('hidden'); s.innerHTML = ''; s.style.top = s.style.height = s.style.bottom = ''; form = null; }
+
+  /* ============ 3. LISTAS DE TAREAS Y SUBCATEGORÍAS ============ */
+  /* ---------- Subcategorías (dentro de cada ámbito; las crea el usuario; D.meta.subs) ---------- */
+  function subsOf(scope) { return (D.meta.subs || []).filter(function (x) { return x.scope === scope; }); }
+  function subById(id) { return id ? (D.meta.subs || []).filter(function (x) { return x.id === id; })[0] || null : null; }
+  function addSub(scope, name) {
+    name = String(name || '').trim().slice(0, 40);
+    if (!name) return null;
+    var ex = subsOf(scope).filter(function (x) { return x.name.toLowerCase() === name.toLowerCase(); })[0];
+    if (ex) { if (ex.archived) { ex.archived = false; save(); } return ex; }
+    D.meta.subs = D.meta.subs || [];
+    var n = { id: C.uid(), scope: scope, name: name };
+    D.meta.subs.push(n); save();
+    return n;
+  }
+  /* ---------- Editar subcategorías (renombrar, ocultar, borrar) ---------- */
+  function subEditor(scope) {
+    var sc = C.scopeById(scope), subs = subsOf(scope);
+    var h = '<div class="sedit" style="--c:' + sc.color + '">';
+    if (!subs.length) h += '<div class="note" style="margin:6px 2px 10px">' + esc(sc.name) + ' aún no tiene subcategorías.</div>';
+    subs.forEach(function (x) {
+      var n = D.tasks.filter(function (t) { return !t.deleted && t.sub === x.id; }).length;
+      h += '<div class="serow' + (x.archived ? ' arch' : '') + '"><span class="wtg">' + FI.tag + '</span><div class="sen"><b>' + esc(x.name) + '</b><small>' + (n === 1 ? '1 tarea' : n + ' tareas') + (x.archived ? ' · oculta al crear tareas' : '') + '</small></div>' +
+        '<button class="seb" data-a="subren" data-id="' + esc(x.id) + '" aria-label="Renombrar">' + FI.edit + '<span>Nombre</span></button>' +
+        '<button class="seb" data-a="subarch" data-id="' + esc(x.id) + '" aria-label="' + (x.archived ? 'Mostrar' : 'Ocultar') + '">' + (x.archived ? FI.eye : FI.eyeoff) + '<span>' + (x.archived ? 'Mostrar' : 'Ocultar') + '</span></button>' +
+        '<button class="seb danger" data-a="subdel" data-id="' + esc(x.id) + '" aria-label="Borrar">' + FI.trash + '<span>Borrar</span></button></div>';
+    });
+    return h + '<button class="wnew" data-a="subadd">＋ Nueva subcategoría en ' + esc(sc.name) + '</button></div>';
+  }
+  var subBack = null; // si se abrió desde el formulario, volver a él al cerrar
+  function openSubs(scope) {
+    if (scope) ui.subScope = scope;
+    var s = ui.subScope || ui.scope;
+    var h = '<div class="tkh"><button class="tkx" data-a="subsback">' + (subBack ? '‹ Volver' : 'Cerrar') + '</button><b>Subcategorías</b><span style="width:70px"></span></div>' +
+      '<div class="chips" style="margin:2px 0 12px">' + C.SCOPES.map(function (x) {
+        return '<button class="chip sc ' + (x.id === s ? 'on' : '') + '" style="--c:' + x.color + '" data-a="subscope" data-v="' + x.id + '"><span class="sw"></span>' + x.name + '</button>'; }).join('') + '</div>' +
+      subEditor(s) +
+      '<div class="note" style="margin:12px 2px 0">«Ocultar» la quita de la lista al crear tareas, pero sus tareas la conservan. «Borrar» no borra las tareas: pasan a «sin subcategoría».</div>';
+    openSheet(h);
+  }
+  function subAction(a, id) {
+    var x = subById(id);
+    if (a === 'subadd') { addSub(ui.subScope || ui.scope, prompt('Nombre de la nueva subcategoría')); }
+    else if (a === 'subren' && x) { var nn = String(prompt('Nuevo nombre', x.name) || '').trim().slice(0, 40); if (nn) { x.name = nn; save(); } }
+    else if (a === 'subarch' && x) { x.archived = !x.archived; save(); }
+    else if (a === 'subdel' && x) {
+      var n = D.tasks.filter(function (t) { return t.sub === x.id; }).length;
+      if (!confirm('¿Borrar la subcategoría «' + x.name + '»? ' + (n ? 'Sus ' + n + ' tareas no se borran: pasan a «Sin subcategoría».' : ''))) return;
+      D.tasks.forEach(function (t) { if (t.sub === x.id) t.sub = null; });
+      D.meta.subs = D.meta.subs.filter(function (y) { return y.id !== x.id; }); save();
+    }
+    render(); openSubs();
+  }
+  /* ---------- Filas ---------- */
+  // «L, X, V», «De lunes a viernes», «Fines de semana», «Todos los días»
+  function daysText(ds) {
+    if (!ds || !ds.length) return '';
+    var k = ds.slice().sort().join('');
+    if (k === '01234') return 'De lunes a viernes';
+    if (k === '56') return 'Fines de semana';
+    if (k === '0123456') return 'Todos los días';
+    return 'Cada ' + ds.slice().sort().map(function (i) { return DL[i]; }).join(', ');
+  }
+  function recLabel(r) {
+    if (!r) return '';
+    if (r.type === 'daily') return 'Cada día';
+    if (r.type === 'weekly') return daysText(r.days) || 'Cada semana';
+    if (r.type === 'monthly') return 'Cada mes';
+    if (r.type === 'yearly') return 'Cada año';
+    var n = +r.n || 1, u = r.unit || 'd';
+    var base = n === 1 ? ({ d: 'Cada día', w: 'Cada semana', m: 'Cada mes' }[u]) : 'Cada ' + n + ' ' + ({ d: 'días', w: 'semanas', m: 'meses' }[u] || 'días');
+    return base + (u === 'w' && r.days && r.days.length ? ': ' + r.days.slice().sort().map(function (i) { return DL[i]; }).join(', ') : '');
+  }
+
+  // v36: casillas de la checklist (dentro de las notas) que se ven en «Hoy»
+  var CL_ON = false;
+  function clItems(t) {
+    if (!t.notes || String(t.notes).indexOf('cl') < 0) return [];
+    var box = document.createElement('div'); box.innerHTML = notesHtml(t.notes);
+    return [].map.call(box.querySelectorAll('ul.cl > li'), function (li) { return { txt: li.textContent.trim(), done: li.classList.contains('done') }; });
+  }
+  // En las repetidas cada día tiene sus casillas (t.cl[día] = posiciones marcadas); en las demás se guardan en las notas.
+  function clDone(t, d, i, items) { return t.rec ? !!(t.cl && t.cl[d] && t.cl[d].indexOf(i) >= 0) : items[i].done; }
+  function clHtml(t, d) {
+    var items = clItems(t); if (!items.length) return '';
+    var rows = items.map(function (x, i) {
+      var on = clDone(t, d, i, items);
+      return '<button class="tcli' + (on ? ' on' : '') + '" data-a="cltog" data-id="' + esc(t.id) + '" data-date="' + esc(d || '') + '" data-v="' + i + '"><i></i><span>' + esc(x.txt || '·') + '</span></button>';
+    }).join('');
+    return '<div class="tcl">' + rows + '</div>';
+  }
+  function clToggle(t, d, i) {
+    var items = clItems(t); if (!items[i]) return;
+    if (t.rec) {
+      t.cl = t.cl || {}; var a = t.cl[d] = t.cl[d] || [], k = a.indexOf(i);
+      if (k >= 0) a.splice(k, 1); else a.push(i);
+      if (!a.length) delete t.cl[d];
+      // limpiar días viejos (más de 60 días)
+      var lim = C.addDays(C.today(), -60); Object.keys(t.cl).forEach(function (x) { if (x < lim) delete t.cl[x]; });
+      if (!Object.keys(t.cl).length) delete t.cl;
+    } else {
+      var box = document.createElement('div'); box.innerHTML = notesHtml(t.notes);
+      var li = box.querySelectorAll('ul.cl > li')[i]; if (!li) return;
+      li.classList.toggle('done'); t.notes = notesHtml(box.innerHTML);
+    }
+    var all = clItems(t).every(function (x, j, arr) { return clDone(t, d, j, arr); }), st = C.getState(t, d);
+    if (all && !st) markDone(t, d);
+    else if (!all && st === 'done') C.setState(t, d, null);
+    save(); render();
+  }
+  // v47: cambiar el orden de las casillas (mantener pulsada la casilla y arrastrar). order = posiciones antiguas en el orden nuevo.
+  function clReorder(t, order) {
+    var box = document.createElement('div'); box.innerHTML = notesHtml(t.notes);
+    var lis = [].slice.call(box.querySelectorAll('ul.cl > li'));
+    if (lis.length !== order.length) return;
+    var clones = order.map(function (i) { return lis[i].cloneNode(true); });
+    lis.forEach(function (li, k) { li.replaceWith(clones[k]); });
+    t.notes = notesHtml(box.innerHTML);
+    if (t.cl) Object.keys(t.cl).forEach(function (d) { t.cl[d] = t.cl[d].map(function (i) { return order.indexOf(i); }).filter(function (i) { return i >= 0; }); });
+  }
+  function taskRow(t, d, showDate, inbox, noSub, noScope, extra) {
+    var sc = C.scopeById(t.scope), st = C.getState(t, d || t.date);
+    var dots = '';
+    for (var i = 0; i < (t.priority || 0); i++) dots += '<i></i>';
+    var meta = [];
+    if (showDate && d) meta.push(extra ? 'desde ' + shortDate(d) + ' · ' + extra : shortDate(d));
+    if (t.time) meta.push(t.end ? t.time + '–' + t.end : t.time);
+    if (!inbox) { var sb = noSub ? null : subById(t.sub); if (!noScope) meta.push(sc.name + (sb ? ' › ' + sb.name : '')); else if (sb) meta.push(sb.name); }
+    if (t.rec) meta.push('↻ ' + recLabel(t.rec));
+    if (t.rec && t.mv && d) { var og = C.origOf(t, d); if (og && og !== d) meta.push('movida del ' + shortDate(og)); }
+    var mark = st === 'done' ? '✓' : st === 'wontdo' ? '✕' : '';
+    var cl = CL_ON && !inbox ? clHtml(t, d || t.date) : '';
+    return '<div class="task ' + esc(st || '') + (!st && d && d < C.today() ? ' late' : '') + (cl ? ' hascl' : '') + '" style="--c:' + sc.color + '" data-group="' + esc(d || '') + '">' +
+      '<span class="bar"></span><span class="dots">' + dots + '</span>' +
+      '<button class="chk" data-a="toggle" data-id="' + esc(t.id) + '" data-date="' + esc(d || '') + '" aria-label="Completar">' + mark + '</button>' +
+      '<div class="body" data-a="edit" data-id="' + esc(t.id) + '" data-date="' + esc(d || '') + '"><div class="t">' + esc(t.title) + '</div>' +
+      (meta.length ? '<div class="m">' + esc(meta.join(' · ')) + '</div>' : '') + '</div>' + (inbox ? '<button class="qs" data-a="qsched" data-id="' + esc(t.id) + '" aria-label="Ponerle día">' + IC_QS + '</button>' : '') + cl + '</div>';
+  }
+  // Hechas y descartadas siempre al final (así la primera tarea es la que toca hacer)
+  function doneLast(items) {
+    var a = [], b = [];
+    items.forEach(function (x) { (C.getState(x.t, x.d || x.t.date) ? b : a).push(x); });
+    return a.concat(b);
+  }
+  var IC_QS = '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></svg>';
+  function doneFold(fk, fin, showDate) {
+    var open = !!(ui.doneOpen && ui.doneOpen[fk]);
+    return '<button class="sec fold' + (open ? ' open' : '') + '" data-a="donefold" data-v="' + esc(fk) + '"><span>Completadas</span><span class="sn">' + fin.length + '</span><span class="fch">›</span></button>' +
+      (open ? '<div class="sg fdone-list">' + fin.map(function (x) { return taskRow(x.t, x.d, showDate); }).join('') + '</div>' : '');
+  }
+  function list(items, showDate, empty) {
+    if (!items.length) return empty ? '<div class="empty">' + empty + '</div>' : '';
+    return doneLast(items).map(function (x) { return taskRow(x.t, x.d, showDate, false, false, false, x.n > 1 ? x.n + ' días' : ''); }).join('');
+  }
+
+  /* ---------- Agrupar y ordenar (cada lista recuerda el suyo; lo que arrastras manda) ---------- */
+  var VS_DEF = { hoy: { g: 'none', o: 'auto' }, proximos: { g: 'fecha', o: 'auto' }, todo: { g: 'fecha', o: 'auto' }, buzon: { o: 'auto' }, ambito: { g: 'sub', o: 'auto' } };
+  var VS_G = { hoy: ['none', 'ambito', 'prioridad'], proximos: ['fecha', 'ambito', 'prioridad', 'none'], todo: ['fecha', 'ambito', 'prioridad', 'none'], ambito: ['sub', 'estado'] };
+  var G_NAME = { none: 'Ninguno', fecha: 'Fecha', ambito: 'Ámbito', prioridad: 'Prioridad', sub: 'Subcategoría', estado: 'Atrasadas / con fecha / sin fecha' };
+  var O_LIST = [['auto', 'Ámbito y prioridad'], ['prioridad', 'Prioridad'], ['hora', 'Fecha y hora'], ['titulo', 'Título'], ['creacion', 'Más nuevas']];
+  function vs(k) {
+    D.meta.vs = D.meta.vs || {};
+    if (!D.meta.ordV47) { // v47: una sola vez, todas las listas vuelven al orden por defecto (ámbito y prioridad)
+      D.meta.ordV47 = 1; Object.keys(D.meta.vs).forEach(function (x) { if (D.meta.vs[x]) delete D.meta.vs[x].o; });
+    }
+    var v = D.meta.vs[k] || {}, d = VS_DEF[k] || { g: 'none', o: 'auto' };
+    return { g: v.g || d.g, o: v.o || d.o, hd: !!v.hd };
+  }
+  function sortWith(o) {
+    return function (a, b) {
+      var r = C.byOrder(a, b); // 1.º lo que has movido a mano
+      if (r) return r;
+      if (o === 'prioridad') r = (b.t.priority || 0) - (a.t.priority || 0);
+      else if (o === 'hora') {
+        var da = a.d || '9999', db = b.d || '9999';
+        r = da < db ? -1 : da > db ? 1 : 0;
+        if (!r) { var ta = a.t.time || '99', tb = b.t.time || '99'; r = ta < tb ? -1 : ta > tb ? 1 : 0; }
+      } else if (o === 'titulo') r = a.t.title.localeCompare(b.t.title, 'es', { sensitivity: 'base' });
+      else if (o === 'creacion') r = (b.t.created || 0) - (a.t.created || 0);
+      return r || C.cmp(a, b);
+    };
+  }
+  function sortList(items, o) { return items.slice().sort(sortWith(o)); }
+  var PRIO_NAME = { 3: 'Prioridad alta', 2: 'Prioridad media', 1: 'Prioridad baja', 0: 'Sin prioridad' };
+  // Pinta una lista según su forma de agrupar y ordenar. Cada grupo va en su caja (arrastrar no mezcla grupos).
+  function renderList(k, items, showDate, empty, dateTitle) {
+    var v = vs(k);
+    if (v.hd) items = items.filter(function (x) { return !C.getState(x.t, x.d || x.t.date); });
+    if (!items.length) return empty ? '<div class="empty">' + empty + '</div>' : '';
+    // v40: las hechas y descartadas van a un desplegable «Completadas» al final, cerrado por defecto
+    var fin = items.filter(function (x) { return C.getState(x.t, x.d || x.t.date); });
+    if (fin.length) {
+      items = items.filter(function (x) { return !C.getState(x.t, x.d || x.t.date); });
+      var fk = k + ':' + (k === 'proximos' && v.g === 'fecha' ? fin[0].d : '');
+      return (items.length ? renderList(k, items, showDate, '', dateTitle) : '<div class="empty">' + (k === 'hoy' ? 'No te quedan tareas pendientes hoy.' : 'No queda nada pendiente.') + '</div>') + doneFold(fk, fin, showDate);
+    }
+    items = sortList(items, v.o);
+    var groups = [], by = {};
+    function put(key, title, x, c) { if (!by[key]) { by[key] = { key: key, title: title, c: c, items: [] }; groups.push(by[key]); } by[key].items.push(x); }
+    if (v.g === 'ambito') {
+      C.SCOPES.forEach(function (s) { items.forEach(function (x) { if (x.t.scope === s.id) put(s.id, s.name, x, s.color); }); });
+      items.forEach(function (x) { if (!C.SCOPES.some(function (s) { return s.id === x.t.scope; })) put('?', 'Otros', x); });
+    } else if (v.g === 'prioridad') {
+      [3, 2, 1, 0].forEach(function (pr) { items.forEach(function (x) { if ((x.t.priority || 0) === pr) put('p' + pr, PRIO_NAME[pr], x); }); });
+    } else if (v.g === 'fecha') {
+      var keys = [];
+      items.forEach(function (x) { var kk = x.d || ''; if (keys.indexOf(kk) < 0) keys.push(kk); });
+      keys.sort(function (a, b) { if (!a) return 1; if (!b) return -1; return a < b ? -1 : 1; });
+      keys.forEach(function (kk) { items.forEach(function (x) { if ((x.d || '') === kk) put('d' + kk, dateTitle ? dateTitle(kk) : (kk ? longDate(kk) : 'Sin fecha'), x); }); });
+    } else groups.push({ key: 'all', title: '', items: items });
+    var showD = showDate && v.g !== 'fecha';
+    return groups.map(function (g) {
+      var rows = doneLast(g.items).map(function (x) { return taskRow(x.t, x.d, showD).replace(/data-group="[^"]*"/, 'data-group="' + esc(g.key) + '"'); }).join('');
+      return (g.title ? '<div class="sec">' + (g.c ? '<span class="gsec"><i style="background:' + g.c + '"></i>' + esc(g.title) + '</span>' : '<span>' + esc(g.title) + '</span>') + '<span class="sn">' + g.items.length + '</span></div>' : '') +
+        '<div class="sg">' + rows + '</div>';
+    }).join('');
+  }
+  function openVs(k) {
+    var v = vs(k), gs = VS_G[k], h = '<h2>Agrupar y ordenar</h2>';
+    if (gs) h += '<div class="lbl">Agrupar por</div><div class="chips">' + gs.map(function (g) { return '<button class="chip ' + (v.g === g ? 'on' : '') + '" data-a="vsset" data-k="g" data-v="' + g + '">' + G_NAME[g] + '</button>'; }).join('') + '</div>';
+    h += '<div class="lbl">Ordenar por</div><div class="chips">' + O_LIST.map(function (o) { return '<button class="chip ' + (v.o === o[0] ? 'on' : '') + '" data-a="vsset" data-k="o" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
+    if (k !== 'buzon' && k !== 'todo' && k !== 'ambito') h += '<button class="mr" data-a="vsset" data-k="hd" data-v="' + (v.hd ? '' : '1') + '" role="switch" aria-checked="' + v.hd + '" style="margin-top:14px"><span class="mt"><b>Ocultar completadas</b><small>Si no, salen al final de la lista</small></span><span class="tog' + (v.hd ? ' on' : '') + '"><i></i></span></button>';
+    h += '<div class="note" style="margin-top:12px">Lo que muevas a mano (mantén pulsada una tarea y arrástrala) va siempre por delante de este orden.</div>' +
+      '<div class="actions"><button class="btn" data-a="vsreset">Quitar mi orden manual de esta lista</button><button class="btn primary" data-a="close">Listo</button></div>';
+    ui.vsk = k; openSheet(h);
+  }
+  // Tareas que se ven ahora en una lista (para «Quitar mi orden manual»)
+  function listTasks(k) {
+    var td = C.today(), arr = [];
+    if (k === 'hoy') arr = C.tasksOn(D, td);
+    else if (k === 'proximos') for (var i = 1; i <= 7; i++) arr = arr.concat(C.tasksOn(D, C.addDays(td, i)));
+    else if (k === 'todo') arr = allPending();
+    else if (k === 'buzon') arr = D.tasks.filter(function (t) { return !t.deleted && !t.date; }).map(function (t) { return { t: t }; });
+    else if (k === 'ambito') arr = D.tasks.filter(function (t) { return t.scope === ui.scope; }).map(function (t) { return { t: t }; });
+    return arr.map(function (x) { return x.t; });
+  }
+
+  /* ---------- Consultas ---------- */
+  // Atrasadas: tareas sin repetir con fecha pasada y, de las repetidas, solo la primera vez que pasó sin hacerse (con cuántos días lleva).
+  function overdue() {
+    var td = C.today(), items = [];
+    D.tasks.forEach(function (t) {
+      if (t.deleted) return;
+      if (t.rec) { var ms = C.missed(t, td); if (ms.length) items.push({ t: t, d: ms[0], n: ms.length }); }
+      else if (t.date && t.date < td && !C.getState(t)) items.push({ t: t, d: t.date });
+    });
+    return C.sortItems(items).sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
+  }
+  function allPending(scope) {
+    var td = C.today(), out = [];
+    D.tasks.forEach(function (t) {
+      if (t.deleted || (scope && t.scope !== scope)) return;
+      if (t.rec) { var n = C.nextOccurrence(t, td); if (n) out.push({ t: t, d: n }); }
+      else if (!C.getState(t)) out.push({ t: t, d: t.date });
+    });
+    return out.sort(function (a, b) {
+      if (a.d !== b.d) { if (!a.d) return 1; if (!b.d) return -1; return a.d < b.d ? -1 : 1; }
+      return C.cmp(a, b);
+    });
+  }
+
+  /* ---------- Vistas ---------- */
+  function weekGrid() {
+    var monday = C.addDays(C.mondayOf(C.today()), ui.weekOff * 7), td = C.today();
+    var h = '<div class="card"><div class="wkhead"><button data-a="wk" data-n="-1" aria-label="Semana anterior">‹</button><span>' +
+      (ui.weekOff === 0 ? 'Esta semana' : shortDate(monday) + ' – ' + shortDate(C.addDays(monday, 6))) +
+      '</span><button data-a="wk" data-n="1" aria-label="Semana siguiente">›</button></div><div class="grid"><span></span>';
+    for (var i = 0; i < 7; i++) {
+      var day = C.addDays(monday, i);
+      h += '<span class="h ' + (day === td ? 'today' : '') + '">' + DL[i] + '<br>' + C.parse(day).getDate() + '</span>';
+    }
+    h += '<span></span>';
+    C.SCOPES.forEach(function (s) {
+      h += '<span class="name" style="--c:' + s.color + '"><i></i>' + s.name + '</span>';
+      for (var j = 0; j < 7; j++) {
+        var dd = C.addDays(monday, j), on = D.log[dd] && D.log[dd][s.id];
+        h += '<button class="cell ' + (on ? 'on' : '') + (dd === td ? ' today' : '') + '" style="--c:' + s.color +
+          '" data-a="cell" data-date="' + dd + '" data-scope="' + s.id + '" aria-label="' + s.name + ' ' + dd + '">' + (on ? '✓' : '') + '</button>';
+      }
+      var rk = C.streak(D, s.id, td);
+      h += '<span class="tot' + (rk ? '' : ' z') + '" style="--c:' + s.color + '" title="Racha: ' + rk + ' días seguidos">' + rk + '</span>';
+    });
+    return h + '</div></div>';
+  }
+
+  function viewHoy() {
+    // v42: al tocar el título se despliega un calendario para ver otro día; «Volver a hoy» regresa
+    var now = C.today(), td = ui.hoyDate && ui.hoyDate !== now ? ui.hoyDate : now, isT = td === now;
+    var items = C.tasksOn(D, td), od = isT ? overdue() : [];
+    var pend = items.filter(function (x) { return !C.getState(x.t, x.d); }).length;
+    var lt = longDate(td);
+    setTop(isT ? 'Hoy' : (lt.charAt(0).toUpperCase() + lt.slice(1)).split(' de ')[0], (isT ? lt : lt.split(' ').slice(1).join(' ')) + (items.length ? ' · ' + pend + ' pendientes' : ''));
+    $('title').classList.add('pick');
+    var h = '';
+    if (ui.hoyCal) { ui.calSel = td; ui.calMonth = ui.calMonth && ui.hoyCal === 2 ? ui.calMonth : td.slice(0, 7); ui.hoyCal = 2; h += '<div class="hoycal">' + monthCal() + '</div>'; }
+    if (!isT) h += '<button class="btn block backtoday" data-a="hoyback">‹ Volver a hoy</button>';
+    h += lvSeg('hoy');
+    if (lvMode('hoy') === 'cal') return h + (od.length ? '<div class="note" style="margin:0 4px 8px">' + (od.length === 1 ? '1 tarea atrasada' : od.length + ' tareas atrasadas') + ': las ves en «Lista».</div>' : '') + timeline(td);
+    CL_ON = true;
+    if (od.length) h += '<div class="sec">Atrasadas</div><div class="sg">' + list(od, true) + '</div>';
+    var hv = vs('hoy');
+    if (hv.g === 'none') h += '<div class="sec"><span>' + (isT ? 'Tareas de hoy' : 'Tareas de este día') + '</span></div>';
+    h += renderList('hoy', items, false, hv.hd && items.length ? 'No te quedan tareas pendientes hoy.' : isT ? 'No hay tareas para hoy.' : 'No hay tareas este día.');
+    CL_ON = false;
+    h += '<div class="note">Mantén pulsada una tarea y arrástrala para ordenarla dentro de su día. Lo que muevas manda; lo que no muevas se ordena solo: primero por ámbito (' + C.SCOPES.map(function (x) { return esc(x.name); }).join(', ') + ') y dentro por prioridad.</div>';
+    return h;
+  }
+
+  function tabsBuzon() {
+    var ni = (D.ideas || []).length, nt = inboxTasks().length;
+    if (!secOn('objetivos')) return '';
+    return '<div class="seg"><button class="' + (ui.inbTab !== 'obj' ? 'on' : '') + '" data-a="inbtab" data-v="tareas">Tareas · ' + nt + '</button>' +
+      '<button class="' + (ui.inbTab === 'obj' ? 'on' : '') + '" data-a="inbtab" data-v="obj">Objetivos · ' + ni + '</button></div>';
+  }
+  // Carpetas y subcategorías plegables
+  // v43: al entrar en el Buzón todo sale plegado; lo que abras se mantiene solo mientras estás dentro
+  var inbOpen = {};
+  function isOpen(key) { return !!inbOpen[key]; }
+  function setOpen(key, on) { inbOpen[key] = on; }
+  var IC_FOLDER = '<svg class="gico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+  function folder(s, n, key, body, addAttrs) {
+    var open = isOpen(key, n > 0);
+    return '<div class="grp' + (open ? '' : ' shut') + '" style="--c:' + s.color + '"><div class="gh" data-a="grp" data-s="' + key + '" data-def="' + (n > 0 ? 1 : 0) + '">' + IC_FOLDER + '<b>' + esc(s.name) + '</b><span class="gn">' + n + '</span>' +
+      (addAttrs ? '<button class="gadd" data-a="sbadd" ' + addAttrs + ' aria-label="Añadir aquí">＋</button>' : '') +
+      '<span class="gch">⌄</span></div>' + (open ? '<div class="gbody">' + body + '</div>' : '') + '</div>';
+  }
+  function subBlock(scope, sub, items, row) {
+    var key = 's:' + (sub ? sub.id : scope + ':none'), open = isOpen(key, items.length > 0);
+    return '<div class="sbk' + (open ? '' : ' shut') + '"><div class="sbh" data-a="grp" data-s="' + key + '" data-def="' + (items.length ? 1 : 0) + '"><span class="gch">⌄</span>' +
+      '<span class="sbn">' + esc(sub ? sub.name : 'Sin subcategoría') + (sub && sub.archived ? ' (archivada)' : '') + '</span><span class="sbc">' + items.length + '</span>' +
+      '<button class="sbadd" data-a="sbadd" data-scope="' + esc(scope) + '" data-sub="' + (sub ? esc(sub.id) : '') + '" aria-label="Añadir tarea aquí">＋</button></div>' +
+      (open ? '<div class="sbb">' + (items.length ? '<div class="sg">' + items.map(row).join('') + '</div>' : '<div class="sbe">Sin tareas. Pulsa ＋ para añadir una.</div>') + '</div>' : '') + '</div>';
+  }
+  // Buzón de objetivos: ideas sin fecha ni estado, agrupadas por ámbito, para convertirlas después en objetivos.
+  function viewIdeas() {
+    var ideas = D.ideas || [];
+    setTop('Buzón', ideas.length === 1 ? '1 idea de objetivo' : ideas.length + ' ideas de objetivos');
+    var h = tabsBuzon();
+    if (!ideas.length) return h + '<div class="empty">Apunta aquí los objetivos que se te ocurran (pulsa +). Luego los conviertes en objetivo con sus fechas.</div>';
+    C.SCOPES.forEach(function (s) {
+      var arr = ideas.filter(function (x) { return x.scope === s.id; });
+      if (!arr.length) return;
+      h += folder(s, arr.length, 'i:' + s.id, arr.map(function (x) {
+        return '<div class="idea" data-a="ideaedit" data-id="' + esc(x.id) + '"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg><span>' + esc(x.title) + '</span><span class="chev">›</span></div>';
+      }).join(''));
+    });
+    return h;
+  }
+  function viewBuzon() {
+    if (ui.inbTab === 'obj' && secOn('objetivos')) return viewIdeas();
+    var items = inboxTasks()
+      .map(function (t) { return { t: t, d: null }; });
+    setTop('Buzón', items.length === 1 ? '1 tarea sin fecha' : items.length + ' tareas sin fecha');
+    var h = tabsBuzon() + '<div class="note" style="margin:2px 4px 10px">Toca el calendario de una tarea para ponerla en un día.</div>';
+    var sorted = sortList(items, vs('buzon').o), row = function (x) { return taskRow(x.t, null, false, true); };
+    C.SCOPES.forEach(function (s) {
+      var arr = sorted.filter(function (x) { return x.t.scope === s.id; }), subs = subsOf(s.id), body = '';
+      var loose = arr.filter(function (x) { return !subById(x.t.sub) || subById(x.t.sub).scope !== s.id; });
+      if (!subs.length) body = loose.length ? '<div class="sg">' + loose.map(row).join('') + '</div>' : '<div class="sbe">Sin tareas. Pulsa ＋ para añadir una.</div>';
+      else {
+        subs.forEach(function (sb) {
+          var its = arr.filter(function (x) { return x.t.sub === sb.id; });
+          if (sb.archived && !its.length) return;
+          body += subBlock(s.id, sb, its, row);
+        });
+        if (loose.length) body += subBlock(s.id, null, loose, row);
+      }
+      h += folder(s, arr.length, 'a:' + s.id, body, 'data-scope="' + s.id + '" data-sub=""');
+    });
+    return h;
+  }
+
+  function viewProximos() {
+    var td = C.today(), h = '';
+    setTop('Próximos 7 días', 'Desde mañana');
+    h = lvSeg('proximos');
+    if (lvMode('proximos') === 'cal') return h + p7Cal();
+    var v = vs('proximos'), all = [];
+    for (var i = 1; i <= 7; i++) {
+      var d = C.addDays(td, i), items = C.tasksOn(D, d);
+      if (v.g === 'fecha') {
+        var body = renderList('proximos', items, false, '', function () { return ''; });
+        h += '<div class="sec"><span>' + longDate(d) + '</span>' + (items.length ? '<span class="sn">' + items.length + '</span>' : '') + '</div>' + (body || '<div class="note" style="margin:0 4px 6px">Sin tareas</div>');
+      } else all = all.concat(items);
+    }
+    if (v.g !== 'fecha') h += renderList('proximos', all, true, 'No hay tareas en los próximos 7 días.');
+    return h;
+  }
+
+  function viewTodo() {
+    var items = allPending();
+    setTop('Todo', items.length + ' pendientes');
+    if (lvMode('todo') === 'cal') return lvSeg('todo') + monthCal() + timeline(ui.calSel);
+    return lvSeg('todo') + renderList('todo', items, true, 'No hay tareas pendientes.', function (kk) { return kk ? (kk < C.today() ? 'Atrasada · ' : '') + longDate(kk) : 'Sin fecha'; });
+  }
+
+  /* Vista de un ámbito: TODAS sus tareas (con fecha, sin fecha, hechas…) con buscador y filtros. */
+  function ambF() { ui.af = ui.af || { q: '', st: 'pend', fd: 'all', sub: '' }; return ui.af; }
+  function ambItems() {
+    var f = ambF(), td = C.today(), q = f.q.trim().toLowerCase(), out = [];
+    D.tasks.forEach(function (t) {
+      if (t.deleted || t.scope !== ui.scope) return;
+      if (f.sub && (f.sub === '-' ? subById(t.sub) : t.sub !== f.sub)) return;
+      if (q && (t.title + ' ' + plain(t.notes)).toLowerCase().indexOf(q) < 0) return;
+      var d = t.date || null, st = '';
+      if (t.rec) { d = C.nextOccurrence(t, td) || t.date; }
+      else st = C.getState(t) || '';
+      if (f.fd === 'dated' && !d) return;
+      if (f.fd === 'undated' && d) return;
+      var done = !!st;
+      if (f.st === 'pend' && done) return;
+      if (f.st === 'done' && !done) return;
+      out.push({ t: t, d: d, done: done });
+    });
+    return out;
+  }
+  function ambResults() {
+    var items = ambItems(), td = C.today(), h = '';
+    var late = [], next = [], none = [], done = [];
+    items.forEach(function (x) { (x.done ? done : !x.d ? none : x.d < td ? late : next).push(x); });
+    var byDate = function (a, b) { return a.d === b.d ? C.cmp(a, b) : a.d < b.d ? -1 : 1; };
+    late.sort(byDate); next.sort(byDate); none = C.sortItems(none);
+    var ao = vs('ambito').o;
+    if (ao !== 'auto') { late = sortList(late, ao); next = sortList(next, ao); none = sortList(none, ao); }
+    done.sort(function (a, b) { return (b.d || '') < (a.d || '') ? -1 : (b.d || '') > (a.d || '') ? 1 : 0; });
+    var row = function (x) { return taskRow(x.t, x.d, true, false, false, true); };
+    // Agrupada por subcategoría (todas, también las vacías), con las hechas al final de cada una
+    var subs = subsOf(ui.scope);
+    if (vs('ambito').g === 'sub' && subs.length && !ambF().sub) {
+      var ordered = late.concat(next, none, done), rowS = function (x) { return taskRow(x.t, x.d, true, false, true, true); }, hs = '';
+      subs.forEach(function (sb) {
+        var its = ordered.filter(function (x) { return x.t.sub === sb.id; });
+        if (sb.archived && !its.length) return;
+        hs += subBlock(ui.scope, sb, its, rowS);
+      });
+      var loose = ordered.filter(function (x) { var sb = subById(x.t.sub); return !sb || sb.scope !== ui.scope; });
+      if (loose.length) hs += subBlock(ui.scope, null, loose, rowS);
+      return '<div class="grp amb" style="--c:' + C.scopeById(ui.scope).color + '"><div class="gbody">' + hs + '</div></div>' +
+        (ambF().q && !items.length ? '<div class="empty">No hay tareas que coincidan con «' + esc(ambF().q) + '».</div>' : '');
+    }
+    if (late.length) h += '<div class="sec">Atrasadas · ' + late.length + '</div>' + late.map(row).join('');
+    if (next.length) h += '<div class="sec">Con fecha · ' + next.length + '</div>' + next.map(row).join('');
+    if (none.length) h += '<div class="sec">Sin fecha · ' + none.length + '</div>' + none.map(row).join('');
+    if (done.length) h += doneFold('ambito:', done, true);
+    return h || '<div class="empty">' + (ambF().q ? 'No hay tareas que coincidan con «' + esc(ambF().q) + '».' : 'No hay tareas con estos filtros.') + '</div>';
+  }
+  function fchip(k, v, label, cur) { return '<button class="chip' + (cur === v ? ' on' : '') + '" data-a="af" data-k="' + k + '" data-v="' + esc(v) + '">' + label + '</button>'; }
+  function viewAmbito() {
+    var sc = C.scopeById(ui.scope), f = ambF(), subs = subsOf(ui.scope);
+    var n = D.tasks.filter(function (t) { return !t.deleted && t.scope === ui.scope; }).length;
+    setTop(sc.name, n === 1 ? '1 tarea en total' : n + ' tareas en total');
+    var h = lvSeg('ambito') + '<div class="chips" style="margin:4px 2px 10px">';
+    C.SCOPES.forEach(function (s) {
+      h += '<button class="chip sc ' + (s.id === ui.scope ? 'on' : '') + '" style="--c:' + s.color + '" data-a="scope" data-scope="' + s.id + '"><span class="sw"></span>' + s.name + '</button>';
+    });
+    if (lvMode('ambito') === 'cal') { CAL_SCOPE = ui.scope; var mc = monthCal(); CAL_SCOPE = null; return h + '</div>' + mc + timeline(ui.calSel, ui.scope); }
+    h += '</div><input id="af-q" type="search" class="search" placeholder="Buscar en ' + esc(sc.name) + ' (título y notas)…" value="' + esc(f.q) + '" autocomplete="off">';
+    h += '<div class="seg sm">' + [['pend', 'Pendientes'], ['done', 'Hechas'], ['all', 'Todas']].map(function (o) {
+      return '<button class="' + (f.st === o[0] ? 'on' : '') + '" data-a="af" data-k="st" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
+    h += '<div class="chips fl">' + fchip('fd', 'all', 'Con y sin fecha', f.fd) + fchip('fd', 'dated', 'Con fecha', f.fd) + fchip('fd', 'undated', 'Sin fecha', f.fd) + '</div>';
+    if (vs('ambito').g === 'sub' && subs.length) f.sub = '';
+    if (vs('ambito').g === 'sub' && subs.length) h += '<div class="chips fl"><button class="chip" data-a="subman" data-v="' + esc(ui.scope) + '">✎ Editar subcategorías</button></div>';
+    else h += '<div class="chips fl">' + fchip('sub', '', 'Todas las subcategorías', f.sub) + subs.map(function (x) { return fchip('sub', x.id, esc(x.name), f.sub); }).join('') +
+      (subs.length ? fchip('sub', '-', 'Sin subcategoría', f.sub) : '') + '<button class="chip" data-a="subman" data-v="' + esc(ui.scope) + '">✎ Editar subcategorías</button></div>';
+    return h + '<div id="amb-res">' + ambResults() + '</div>';
+  }
+
+  var CAL_SCOPE = null; // v39: en el calendario de un ámbito, solo sus tareas
+  function hasTasks(d) { return D.tasks.some(function (t) { return !t.deleted && !t.rec && (!CAL_SCOPE || t.scope === CAL_SCOPE) && C.occursOn(t, d); }); }
+  /* v39: cada lista se puede ver como «Lista» o «Calendario» (se recuerda por lista en D.meta.lv) */
+  function lvMode(k) { return (D.meta.lv && D.meta.lv[k]) === 'cal' ? 'cal' : 'lista'; }
+  function lvSeg(k) {
+    var m = lvMode(k);
+    return '<div class="seg lvseg"><button class="' + (m === 'lista' ? 'on' : '') + '" data-a="lvmode" data-k="' + k + '" data-v="lista">Lista</button>' +
+      '<button class="' + (m === 'cal' ? 'on' : '') + '" data-a="lvmode" data-k="' + k + '" data-v="cal">Horario</button></div>';
+  }
+  function monthCal() {
+    ui.calMonth = ui.calMonth || ui.calSel.slice(0, 7);
+    var dh = ''; DL.forEach(function (l) { dh += '<div class="wd">' + l + '</div>'; });
+    var first = ui.calMonth + '-01', p = first.split('-'), start = C.mondayOf(first), cells = '';
+    for (var i = 0; i < 42; i++) { var d = C.addDays(start, i); if (i >= 35 && d.slice(0, 7) !== ui.calMonth) break; cells += dayCell(d, ui.calMonth); }
+    return '<div class="calswipe"><div class="calhead"><button class="ar" data-a="calmove" data-n="-1" aria-label="Mes anterior">‹</button><span class="name">' +
+      MESES[+p[1] - 1] + ' ' + p[0] + '</span><button class="ar" data-a="calmove" data-n="1" aria-label="Mes siguiente">›</button></div><div class="calgrid">' + dh + cells + '</div></div>';
+  }
+  function p7Cal() {
+    var td = C.today(), sel = ui.p7sel && ui.p7sel > td && ui.p7sel <= C.addDays(td, 7) ? ui.p7sel : C.addDays(td, 1), cs = '';
+    ui.p7sel = sel;
+    for (var i = 1; i <= 7; i++) {
+      var d = C.addDays(td, i), n = C.tasksOn(D, d).filter(function (x) { return !C.getState(x.t, x.d); }).length;
+      cs += '<button class="p7d' + (d === sel ? ' sel' : '') + '" data-a="p7sel" data-date="' + d + '"><small>' + DL[C.weekday(C.parse(d))] + '</small><b>' + C.parse(d).getDate() + '</b><i>' + (n || '') + '</i></button>';
+    }
+    return '<div class="p7">' + cs + '</div>' + timeline(sel);
+  }
+  function dayCell(d, month) {
+    var cls = 'day' + (d === C.today() ? ' today' : '') + (d === ui.calSel ? ' sel' : '') + (hasTasks(d) ? ' has' : '') +
+      (month && d.slice(0, 7) !== month ? ' out' : '');
+    return '<button class="' + cls + '" data-a="calsel" data-date="' + d + '">' + C.parse(d).getDate() + '<span class="dot"></span></button>';
+  }
+  function calMove(n) {
+    var p = ui.calMonth.split('-'), m = new Date(+p[0], +p[1] - 1 + n, 1);
+    ui.calMonth = C.fmt(m).slice(0, 7);
+    ui.calSel = ui.calMonth + '-' + C.pad(Math.min(C.parse(ui.calSel).getDate(), C.dim(m.getFullYear(), m.getMonth() + 1)));
+    render();
+  }
+  /* Vista de día por horas */
+  var HH = 56; // altura de una hora en píxeles
+  function fgFor(hex) { // texto oscuro sobre colores claros (amarillo, verde), blanco sobre el resto
+    var n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#111114' : '#ffffff';
+  }
+  function timeline(sel, scope) {
+    var items = C.tasksOn(D, sel);
+    if (scope) items = items.filter(function (x) { return x.t.scope === scope; });
+    var untimed = items.filter(function (x) { return !x.t.time; });
+    var gAll = scope ? [] : gOn(sel).filter(function (ev) { return ev.allDay; });
+    var gTimed = scope ? [] : gOn(sel).filter(function (ev) { return !ev.allDay; });
+    var evs = items.filter(function (x) { return x.t.time; }).map(function (x) {
+      var s = mins(x.t.time), e = x.t.end ? mins(x.t.end) : s + 30;
+      if (e <= s) e = s + 30;
+      return { x: x, s: s, e: Math.min(e, 1440) };
+    });
+    gTimed.forEach(function (ev) { var m = gMins(ev, sel); evs.push({ g: ev, s: m[0], e: m[1] }); });
+    evs.sort(function (a, b) { return a.s - b.s || a.e - b.e; });
+    // reparto en columnas para lo que se solapa: los eventos del calendario (bloques grandes) a la izquierda,
+    // por orden de calendario y la universidad la última de ellos; las tareas SIEMPRE a la derecha
+    function lanes(list) {
+      var ends = [];
+      list.forEach(function (ev) {
+        var c = 0; while (c < ends.length && ends[c] > ev.s) c++;
+        ends[c] = ev.e; ev.c = c;
+      });
+      return ends.length;
+    }
+    var cluster = [], clEnd = 0;
+    function flush() {
+      if (!cluster.length) return;
+      var gs = cluster.filter(function (ev) { return ev.g; }), ts = cluster.filter(function (ev) { return !ev.g; });
+      var ng = lanes(gs), nt = lanes(ts);
+      if (ng) { // columnas de Google en orden fijo por calendario
+        var cr = [];
+        for (var q = 0; q < ng; q++) cr.push({ c: q, r: 99999 });
+        gs.forEach(function (ev) { var r = ev.g.calName === 'Universidad' ? 1000 : ev.g.cal; if (r < cr[ev.c].r) cr[ev.c].r = r; });
+        var map = {};
+        cr.slice().sort(function (p, o) { return p.r - o.r || p.c - o.c; }).forEach(function (o, i) { map[o.c] = i; });
+        gs.forEach(function (ev) { ev.c = map[ev.c]; });
+      }
+      ts.forEach(function (ev) { ev.c += ng; });
+      cluster.forEach(function (ev) { ev.n = ng + nt; });
+      cluster = [];
+    }
+    evs.forEach(function (ev) {
+      if (cluster.length && ev.s >= clEnd) flush();
+      clEnd = cluster.length ? Math.max(clEnd, ev.e) : ev.e;
+      cluster.push(ev);
+    });
+    flush();
+    var h = '';
+    if (gAll.length) h += '<div class="sec">Todo el día</div>' + gAll.map(function (ev) { return gRow(ev, sel); }).join('');
+    if (untimed.length) h += '<div class="sec">Sin hora</div>' + list(untimed, false);
+    h += '<div class="sec">' + longDate(sel) + '</div><div class="tl" id="tl" style="height:' + (24 * HH) + 'px">';
+    C.zonesOn(D, sel).forEach(function (x) {
+      if (scope && x.z.k !== scope) return; // v38: zonas del día (fondo suave del color del ámbito; el sueño sin fondo)
+      var zc = zoneColor(x.z.k), top = x.s / 60 * HH, zh = (x.e - x.s) / 60 * HH;
+      h += '<div class="zone' + (x.z.k === 'sueno' ? ' sleep' : '') + '" style="--c:' + zc + ';top:' + top + 'px;height:' + zh + 'px"></div>'; // v41: solo el color, sin el nombre
+    });
+    for (var i = 0; i < 24; i++) {
+      h += '<div class="hl" style="top:' + (i * HH) + 'px;height:' + HH + 'px" data-a="slot" data-h="' + i + '"><span>' + C.pad(i) + ':00</span></div>';
+    }
+    evs.forEach(function (ev) {
+      if (ev.g) {
+        var gtop = ev.s / 60 * HH, ght = Math.max((ev.e - ev.s) / 60 * HH - 2, 28);
+        h += '<div class="ev gcal" style="--c:' + gcol(ev.g) + ';--fg:#ffffff;text-shadow:0 1px 2px rgba(0,0,0,.55);top:' + gtop + 'px;height:' + ght + 'px;left:calc(54px + (100% - 58px) * ' + ev.c + ' / ' + ev.n +
+          ');width:calc((100% - 58px) / ' + ev.n + ' - 3px)"><div class="evb"><div class="evt">' + esc(ev.g.title) + '</div><div class="evm">' + hm(ev.s) + '–' + hm(ev.e) + (ev.g.location ? ' · ' + esc(ev.g.location) : '') + '</div></div></div>';
+        return;
+      }
+      var t = ev.x.t, sc = C.scopeById(t.scope), st = C.getState(t, sel);
+      var top = ev.s / 60 * HH, ht = Math.max((ev.e - ev.s) / 60 * HH - 2, 28);
+      h += '<div class="ev ' + esc(st || '') + (ev.e - ev.s <= 30 ? ' short' : '') + '" data-tl="' + esc(t.id) + '" style="--c:' + sc.color + ';--fg:' + fgFor(sc.color) + ';top:' + top + 'px;height:' + ht + 'px;left:calc(54px + (100% - 58px) * ' + ev.c + ' / ' + ev.n +
+        ');width:calc((100% - 58px) / ' + ev.n + ' - 3px)"><button class="evchk" data-a="toggle" data-id="' + esc(t.id) + '" data-date="' + sel + '" aria-label="Completar">' +
+        (st === 'done' ? '✓' : st === 'wontdo' ? '✕' : '') + '</button><div class="evb" data-a="edit" data-id="' + esc(t.id) + '" data-date="' + sel + '"><div class="evt">' + esc(t.title) +
+        '</div><div class="evm">' + esc(t.time + (t.end ? '–' + t.end : '')) + '</div></div></div>';
+    });
+    if (sel === C.today()) {
+      var now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
+      h += '<div class="now" style="top:' + (nm / 60 * HH) + 'px"></div>';
+    }
+    ui.tlFocus = sel === C.today() ? new Date().getHours() * 60 + new Date().getMinutes() : evs.length ? evs[0].s : 7 * 60; // v42: hoy, en la línea de la hora actual
+    return h + '</div>';
+  }
+
+  /* ============ 4. FORMULARIO DE TAREA, NOTAS Y MOVER ============ */
+  // Poner en un día una tarea del buzón, sin abrirla
+  var qsId = null;
+  function openQS(id) {
+    var t = findTask(id), td = C.today(); qsId = id;
+    var opts = [['Hoy', td], ['Mañana', C.addDays(td, 1)], ['Pasado', C.addDays(td, 2)], ['Sig. lunes', nextMonday(td)]];
+    openSheet('<h2>¿Para cuándo?</h2><div class="note" style="margin:-6px 0 12px">' + esc(t.title) + '</div><div class="qd">' +
+      opts.map(function (o) { return '<button data-a="qsday" data-date="' + o[1] + '">' + o[0] + '<small>' + esc(dayWordAbs(o[1])) + '</small></button>'; }).join('') + '</div>' +
+      '<div class="row" style="margin-top:6px"><div style="flex:1.4"><div class="lbl">Otro día</div><input type="date" id="qs-d" min="' + td + '"></div><div style="flex:1"><div class="lbl">Hora (opcional)</div><input type="time" id="qs-t"></div></div>' +
+      '<div class="actions"><button class="btn primary" data-a="qsgo">Poner en ese día</button><button class="btn" data-a="close">Cancelar</button></div>');
+  }
+  function setQS(d, time) {
+    var t = findTask(qsId); if (!t || !d) return;
+    t.date = d; if (time) t.time = time;
+    delete t.order; ui.lastScope = t.scope;
+    save(); closeSheet(); render();
+  }
+  function defaultDate() {
+    if (ui.view === 'hoy') return C.today();
+    return null;
+  }
+  /* ---------- Formulario de tarea (compacto, con desplegables) ---------- */
+  var IC = {
+    cal: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+    flag: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
+    note: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h3"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
+  };
+  // Toma lo que muestran los campos de hora y de «cada N …» si están a la vista
+  function readTime() { if ($('q-time')) { form.time = $('q-time').value || null; form.end = form.time ? ($('q-end').value || null) : null; } }
+  function readEvery() { if ($('f-n')) form.n = Math.max(1, parseInt($('f-n').value, 10) || 1); if ($('f-unit')) form.unit = $('f-unit').value; }
+  function formRec() { return form.recType ? { type: form.recType, days: form.days, n: form.n, unit: form.unit } : null; }
+  function timeText() { return form.time ? (form.end ? form.time + '–' + form.end : form.time) : ''; }
+
+  // Hora de inicio y fin junto a la fecha: al tocar se abre directamente el selector de hora del iPhone
+  function drawTimeBox() {
+    var el = $('tk-timebox'); if (!el) return;
+    if (!el.firstChild) {
+      el.innerHTML = '<label class="tchip" id="tc-s">' + IC.clock + '<span class="tv"></span><input type="time" id="q-time" aria-label="Hora de inicio"></label>' +
+        '<label class="tchip" id="tc-e"><span class="tv"></span><input type="time" id="q-end" aria-label="Hora de fin"></label>' +
+        '<button class="tclr" id="tc-x" data-a="ftimeclear" aria-label="Quitar hora">✕</button>';
+    }
+    var qs = $('q-time'), qe = $('q-end');
+    if (document.activeElement !== qs) qs.value = form.time || '';
+    if (document.activeElement !== qe) qe.value = form.end || '';
+    $('tc-s').querySelector('.tv').textContent = form.time || 'Añadir';
+    $('tc-s').classList.toggle('dim', !form.time);
+    $('tc-e').querySelector('.tv').textContent = form.end ? '– ' + form.end : '– Fin';
+    $('tc-e').classList.toggle('dim', !form.end);
+    $('tc-e').classList.toggle('bad', !!(form.end && form.time && form.end <= form.time));
+    $('tc-e').classList.toggle('hidden', !form.time);
+    $('tc-x').classList.toggle('hidden', !form.time);
+  }
+
+  // Formulario de tarea: cabecera (Cancelar · Guardar), título, notas y una lista de filas «nombre → valor».
+  // Cada fila se despliega debajo al tocarla (solo una abierta a la vez). Referencias: Recordatorios de iOS, Todoist (Proyecto › Sección) y Things.
+  var FI = {
+    where: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+    date: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+    time: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    rec: '<svg viewBox="0 0 24 24"><path d="M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4"/></svg>',
+    rem: '<svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0"/></svg>',
+    prio: '<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
+    tag: '<svg viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/></svg>',
+    play: '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>',
+    x: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg>',
+    move: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M10 15h6M13 12l3 3-3 3"/></svg>',
+    trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+    edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+    eye: '<svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    eyeoff: '<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6C3.9 8.4 2 12 2 12s4 7 10 7c1.8 0 3.4-.5 4.8-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>'
+  };
+  var PRIOS = [[0, 'Ninguna', '#8d8d96'], [1, 'Baja', '#4a9bff'], [2, 'Media', '#f5c518'], [3, 'Alta', '#ff4d4d']];
+  function frow(k, label, valueHtml, open, extraCls) {
+    return '<button class="frw' + (open ? ' open' : '') + (extraCls ? ' ' + extraCls : '') + '" data-a="frow" data-v="' + k + '"><span class="fic">' + FI[k] + '</span><span class="fl">' + label + '</span>' +
+      '<span class="fv" id="fv-' + k + '">' + valueHtml + '</span><span class="fch">›</span></button>';
+  }
+  // v47: el valor de Ámbito y Fecha va en una «píldora» grande con el color del ámbito
+  function scopePill(sc, sb) {
+    return '<span class="fpill" style="--c:' + sc.color + '"><i class="sw"></i>' + esc(sc.name) + (sb ? '<span class="fsep">›</span>' + esc(sb.name) : '') + '</span>';
+  }
+  function whereText() { return scopePill(C.scopeById(form.scope), subById(form.sub)); }
+  function dateText() {
+    if (!form.date) return '<span class="dim">Sin fecha · buzón</span>';
+    var late = form.date < C.today() && !form.recType;
+    return '<span' + (late ? ' class="late"' : '') + '>' + esc(dayWord(form.date)) + (['Hoy', 'Mañana', 'Ayer'].indexOf(dayWord(form.date)) >= 0 ? ' · ' + esc(dayWordAbs(form.date)) : '') + '</span>';
+  }
+  // Pinta (o actualiza) todas las filas. La de la hora no se rehace para no cerrar el selector del iPhone.
+  function refreshTop() {
+    if (!form || !$('tk-rows')) return;
+    var r = document.querySelector('.frw[data-v="where"]'); if (r) r.classList.toggle('open', form.open === 'where');
+    $('fv-where').innerHTML = whereText();
+    $('fv-date').innerHTML = dateSummary();
+    [].forEach.call(document.querySelectorAll('.fprio button'), function (b) { b.classList.toggle('on', +b.dataset.v === form.priority); });
+    drawPanels();
+    if (form.dt) drawDT();
+    drawNotesBtn();
+  }
+  function drawNotesBtn() {
+    var nb = $('tk-notesbtn'); if (!nb) return;
+    var nh = notesHtml(form.notes), empty = 'goalId' in form ? 'Escribe notas o una lista de pasos (☐ Casillas)' : 'Añadir notas';
+    nb.classList.toggle('has', !!nh);
+    var keep = nb.querySelector('.npv'), sc0 = keep ? keep.scrollTop : 0;
+    nb.innerHTML = nh ? '<div class="np"><div class="nrich npv">' + nh + '</div></div>' : '<span class="nt">' + empty + '</span>';
+    if (nb.querySelector('.npv')) nb.querySelector('.npv').scrollTop = sc0;
+  }
+  // Resumen de la fila «Fecha»: día, hora, repetición y avisos juntos
+  function dateSummary() {
+    if (!form.date && !form.recType) return '<span class="fpill nd dim">Sin fecha · buzón</span>';
+    var p = [dateText()];
+    if (form.time) p.push(esc(timeText()));
+    if (form.recType) p.push('↻');
+    var nr = remsOf(form.rem, !!form.time).length;
+    if (nr) p.push('🔔' + (nr > 1 ? nr : ''));
+    return '<span class="fpill nd">' + p.join(' <span class="fsep">·</span> ') + '</span>';
+  }
+
+  /* Panel «Fecha y hora» (como TickTick): calendario y, debajo, Hora, Recordar y Repetir en una sola tarjeta.
+     ✕ deshace lo cambiado aquí, ✓ lo acepta y «Limpiar» deja la tarea sin fecha. */
+  function openDT() {
+    form.snap = { date: form.date, time: form.time, end: form.end, recType: form.recType, days: form.days.slice(), n: form.n, unit: form.unit, rem: form.rem ? form.rem.slice() : null };
+    form.dt = true; form.dtOpen = null; form.open = null; form.calMonth = null;
+    var v = $('dt-view');
+    v.innerHTML = '<div class="dth"><button class="dtb" data-a="dtcancel" aria-label="Cancelar">✕</button><b>Fecha</b><button class="dtb ok" data-a="dtok" aria-label="Aceptar">✓</button></div>' +
+      '<div id="dt-q"></div><div id="dt-cal" class="mini"></div>' +
+      '<div class="fcard dtcard">' +
+      '<button class="frw" data-a="dtrow" data-v="time"><span class="fic">' + FI.time + '</span><span class="fl">Hora</span><span class="fv" id="dtv-time"></span><span class="fch">›</span></button>' +
+      '<div class="fpan hidden" id="dtp-time"><div class="tk-timebox dtbox" id="tk-timebox"></div><div class="note" style="margin:8px 2px 2px">Inicio y, si quieres, fin. Sin fin, en el «Horario» ocupa 30 min.</div></div>' +
+      '<button class="frw" data-a="dtrow" data-v="rem"><span class="fic">' + FI.rem + '</span><span class="fl">Recordar</span><span class="fv" id="dtv-rem"></span><span class="fch">›</span></button>' +
+      '<div class="fpan hidden" id="dtp-rem"></div>' +
+      '<button class="frw" data-a="dtrow" data-v="rec"><span class="fic">' + FI.rec + '</span><span class="fl">Repetir</span><span class="fv" id="dtv-rec"></span><span class="fch">›</span></button>' +
+      '<div class="fpan hidden" id="dtp-rec"></div></div>' +
+      '<button class="dtclear" data-a="dtclear">Limpiar</button>';
+    v.classList.remove('hidden');
+    v.closest('.panel').classList.add('dtmode');
+    v.closest('.panel').scrollTop = 0;
+    refreshTop();
+  }
+  function closeDT() {
+    form.dt = false; form.dtOpen = null;
+    var v = $('dt-view'); if (!v) return;
+    v.closest('.panel').classList.remove('dtmode');
+    v.innerHTML = ''; v.classList.add('hidden');
+    refreshTop();
+  }
+  function drawDT() {
+    var td = C.today(), mon = nextMonday(td), o = form.dtOpen;
+    $('dt-q').innerHTML = '<div class="qd">' + [['today', 'Hoy', td], ['tomorrow', 'Mañana', C.addDays(td, 1)], ['monday', 'Sig. lunes', mon], ['none', 'Sin fecha', null]].map(function (x) {
+      return '<button class="' + ((x[2] ? form.date === x[2] : !form.date) ? 'on' : '') + '" data-a="fdate" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
+    var month = form.calMonth || (form.date || td).slice(0, 7), p = month.split('-'), start = C.mondayOf(month + '-01'), cells = '';
+    for (var i = 0; i < 42; i++) {
+      var d = C.addDays(start, i); if (i >= 35 && d.slice(0, 7) !== month) break;
+      cells += d.slice(0, 7) !== month ? '<span class="day out"></span>' :
+        '<button class="day' + (d === td ? ' today' : '') + (d === form.date ? ' sel' : '') + '" data-a="fdpick" data-date="' + d + '"><span>' + C.parse(d).getDate() + '</span></button>';
+    }
+    $('dt-cal').innerHTML = '<div class="calhead"><button class="ar" data-a="fcalmove" data-n="-1" aria-label="Mes anterior">‹</button><span class="name">' + MESES[+p[1] - 1] + (p[0] !== td.slice(0, 4) ? ' ' + p[0] : '') +
+      '</span><button class="ar" data-a="fcalmove" data-n="1" aria-label="Mes siguiente">›</button></div><div class="calgrid">' + DL.map(function (l) { return '<span class="wd">' + l + '</span>'; }).join('') + cells + '</div>';
+    var nr = remsOf(form.rem, !!form.time);
+    $('dtv-time').textContent = form.time ? timeText() : 'Ninguna';
+    $('dtv-time').classList.toggle('dim', !form.time);
+    $('dtv-rem').textContent = form.date || form.recType ? (nr.length ? remLabel(form.rem, !!form.time) : 'Ninguno') : 'Pon una fecha';
+    $('dtv-rem').classList.toggle('dim', !nr.length);
+    $('dtv-rec').textContent = recLabel(formRec()) || 'No se repite';
+    $('dtv-rec').classList.toggle('dim', !form.recType);
+    ['time', 'rem', 'rec'].forEach(function (k) {
+      document.querySelector('.dtcard .frw[data-v="' + k + '"]').classList.toggle('open', o === k);
+      var el = $('dtp-' + k); el.classList.toggle('hidden', o !== k);
+      if (k === 'rem') el.innerHTML = o === k ? panelRem() : '';
+      if (k === 'rec') { el.innerHTML = o === k ? panelRec() : ''; if (o === k) drawRecExtra(); }
+    });
+    drawTimeBox();
+  }
+  // Paneles que se despliegan debajo de cada fila
+  function drawPanels() {
+    ['where'].forEach(function (k) {
+      var el = $('fp-' + k); if (!el) return;
+      if (form.open !== k) { el.innerHTML = ''; el.classList.add('hidden'); return; }
+      el.innerHTML = panelWhere();
+      el.classList.remove('hidden');
+      if (k === 'rec') drawRecExtra();
+    });
+  }
+  // Ámbito › Subcategoría en un solo selector, como «Proyecto › Sección» en Todoist
+  function panelWhere() {
+    var h = '<div class="wtree">';
+    C.SCOPES.forEach(function (s) {
+      var on = form.scope === s.id && !form.sub;
+      h += '<button class="wsc' + (on ? ' on' : '') + '" data-a="fwhere" data-v="' + s.id + '|"><i class="sw" style="background:' + s.color + '"></i><span>' + esc(s.name) + '</span>' + (on ? '<span class="ck">✓</span>' : '') + '</button>';
+      subsOf(s.id).filter(function (x) { return !x.archived || x.id === form.sub; }).forEach(function (x) {
+        var on2 = form.sub === x.id;
+        h += '<button class="wsb' + (on2 ? ' on' : '') + '" style="--c:' + s.color + '" data-a="fwhere" data-v="' + s.id + '|' + esc(x.id) + '"><span class="wtg">' + FI.tag + '</span><span>' + esc(x.name) + '</span>' + (on2 ? '<span class="ck">✓</span>' : '') + '</button>';
+      });
+      h += '<button class="wnew" data-a="fsubnew" data-v="' + s.id + '">＋ Nueva subcategoría en ' + esc(s.name) + '</button>';
+    });
+    return h + '</div><button class="wedit" data-a="subman" data-v="' + esc(form.scope) + '">' + FI.edit + 'Renombrar, ocultar o borrar subcategorías</button>';
+  }
+  // v47: repetición con botones; «Días de la semana» deja elegir lunes, miércoles y viernes, etc.
+  function panelRec() {
+    return '<div class="chips recs">' +
+      [['', 'No se repite'], ['daily', 'Cada día'], ['weekly', 'Días de la semana'], ['monthly', 'Cada mes'], ['yearly', 'Cada año'], ['every', 'Personalizado']]
+        .map(function (o) { return '<button class="chip' + (o[0] === (form.recType || '') ? ' on' : '') + '" data-a="frec" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') +
+      '</div><div id="f-rec-extra"></div>';
+  }
+  function dayChips() {
+    return '<div class="dpick">' + DL.map(function (l, i) {
+      return '<button class="dchip2' + (form.days.indexOf(i) >= 0 ? ' on' : '') + '" data-a="frday" data-v="' + i + '" aria-label="' + DIAS[i] + '">' + l + '</button>';
+    }).join('') + '</div>';
+  }
+  function panelRem() {
+    if (!form.date && !form.recType) return '<div class="note" style="margin:2px">Primero pon una fecha: sin fecha no hay cuándo avisarte.</div>';
+    var timed = !!form.time, cur = remsOf(form.rem, timed);
+    return '<div class="chips rems">' + (timed ? REM_T : REM_D).map(function (o) {
+      return '<button class="chip ' + (cur.indexOf(o[0]) >= 0 ? 'on' : '') + '" data-a="frem" data-v="' + o[0] + '">' + o[1] + '</button>';
+    }).join('') + '</div><div class="note" style="margin:8px 2px 2px">Puedes marcar varios. ' +
+      (timed ? 'Se cuentan desde la hora de inicio.' : 'Como no tiene hora, llegan a las ' + remHour() + '.') +
+      (D.meta.avisosOn ? '' : ' Ojo: los avisos están apagados en este dispositivo (Ajustes).') + '</div>';
+  }
+
+  function openTask(id, ctxDate, preset) {
+    var t = id ? findTask(id) : null;
+    var date = t ? t.date : (preset && preset.nodate ? null : defaultDate());
+    form = {
+      id: id, ctx: ctxDate || (t && t.date) || null,
+      scope: t ? t.scope : (preset && preset.scope) || (ui.view === 'ambito' ? ui.scope : ui.lastScope),
+      sub: t ? (subById(t.sub) ? t.sub : '') : (preset && preset.sub) || '',
+      priority: t ? (t.priority || 0) : 0,
+      date: date || null, time: t && t.time ? t.time : ((preset && preset.time) || null), end: t && t.end ? t.end : null,
+      notes: t && t.notes ? t.notes : '',
+      recType: t && t.rec ? t.rec.type : '',
+      days: t && t.rec && t.rec.days ? t.rec.days.slice() : [],
+      n: t && t.rec && t.rec.n ? t.rec.n : 2, unit: t && t.rec && t.rec.unit ? t.rec.unit : 'd',
+      rem: t && t.rem ? t.rem.slice() : null,
+      open: null, calMonth: null, title: t ? t.title : ''
+    };
+    if (form.time && !form.date) form.date = C.today();
+    drawForm();
+    if (!t) setTimeout(function () { var el = $('f-title'); if (el) el.focus(); }, 250);
+  }
+  function drawForm() {
+    var t = form.id ? findTask(form.id) : null;
+    var h = '<div id="tk-main"><div class="tkh"><button class="tkx" data-a="close">Cancelar</button><b>' + (t ? 'Tarea' : 'Nueva tarea') + '</b>' +
+      '<button class="tks" data-a="savetask">' + (t ? 'Guardar' : 'Añadir') + '</button></div>' +
+      '<input id="f-title" placeholder="¿Qué necesitas hacer?" value="' + esc(form.title || '') + '" autocomplete="off" enterkeyhint="done">' +
+      '<div class="tk-notesbtn" id="tk-notesbtn" data-a="tknotes" role="button" tabindex="0"></div>' +
+      '<div class="fcard" id="tk-rows">' +
+      frow('where', 'Ámbito', '', false) + '<div class="fpan hidden" id="fp-where"></div>' +
+      frow('date', 'Fecha', '', false) +
+      '<div class="frw static"><span class="fic">' + FI.prio + '</span><span class="fl">Prioridad</span><div class="fprio">' +
+      PRIOS.map(function (p) { return '<button data-a="fprio" data-v="' + p[0] + '" style="--pc:' + p[2] + '">' + p[1] + '</button>'; }).join('') + '</div></div>' +
+      '</div>';
+    if (t) {
+      var st = C.getState(t, form.ctx || t.date), fm = focusOfTask(t.id);
+      h += '<div class="fcard facts">' +
+        (secOn('enfoque') ? '<button class="frw act" data-a="tkfocus"><span class="fic acc">' + FI.play + '</span><span class="fl">Empezar enfoque</span><span class="fv">' + (fm ? 'llevas ' + fmtDur(fm) : '') + '</span></button>' : '') +
+        (t.rec && form.ctx && !st ? '<button class="frw act" data-a="mvopen"><span class="fic">' + FI.move + '</span><span class="fl">Mover solo esta vez…</span></button>' : '') +
+        '<button class="frw act" data-a="wontdo"><span class="fic">' + FI.x + '</span><span class="fl">' + (st === 'wontdo' ? 'Quitar «No lo haré»' : 'No lo haré') + '</span></button>' +
+        (t.rec && form.ctx ? '<button class="frw act danger" data-a="delone"><span class="fic">' + FI.trash + '</span><span class="fl">Eliminar solo el ' + esc(shortDate(form.ctx)) + '</span></button>' : '') +
+        '<button class="frw act danger" data-a="deltask"><span class="fic">' + FI.trash + '</span><span class="fl">' + (t.rec ? 'Eliminar toda la serie' : 'Eliminar tarea') + '</span></button></div>';
+    }
+    h += '</div><div id="dt-view" class="dtv hidden"></div>';
+    openSheet(h, 'tall form2');
+    refreshTop();
+  }
+  // Abrir/cerrar una fila (solo una a la vez)
+  function toggleRow(k) {
+    if (k === 'date') { openDT(); return; }
+    form.open = form.open === k ? null : k;
+    if (k === 'date' && form.open) form.calMonth = null;
+    refreshTop();
+    var r = document.querySelector('.frw[data-v="' + k + '"]');
+    if (r && form.open) try { r.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {}
+  }
+  function drawRecExtra() {
+    var el = $('f-rec-extra'); if (!el) return;
+    var ty = form.recType, h = '';
+    if (ty === 'weekly') {
+      h = '<div class="lbl">¿Qué días?</div>' + dayChips() +
+        '<div class="chips dpre"><button class="chip" data-a="frdays" data-v="01234">Lunes a viernes</button><button class="chip" data-a="frdays" data-v="56">Fin de semana</button><button class="chip" data-a="frdays" data-v="0123456">Todos</button></div>';
+    } else if (ty === 'every') {
+      h = '<div class="row" style="margin-top:10px"><span>Cada</span><input type="number" id="f-n" min="1" max="999" inputmode="numeric" value="' + (+form.n || 1) + '" style="width:76px">' +
+        '<select id="f-unit"><option value="d"' + (form.unit === 'd' ? ' selected' : '') + '>días</option><option value="w"' + (form.unit === 'w' ? ' selected' : '') +
+        '>semanas</option><option value="m"' + (form.unit === 'm' ? ' selected' : '') + '>meses</option></select></div>' +
+        (form.unit === 'w' ? '<div class="lbl">¿Qué días de esas semanas? (si no eliges, el de la fecha)</div>' + dayChips() : '');
+    }
+    el.innerHTML = h;
+  }
+  /* ---------- Mover solo esta vez una tarea repetida (y empujar el resto si choca) ---------- */
+  var mvs = null; // { id, from, plan }
+  function openMove() {
+    var t = findTask(mvs.id), td = C.today();
+    openSheet('<h2>Mover solo esta vez</h2><div class="note" style="margin:0 0 10px">«' + esc(t.title) + '» · ahora el ' + esc(longDate(mvs.from)) + '. El resto de la serie no cambia.</div>' +
+      '<div class="lbl">Nuevo día</div><input id="m-date" type="date" value="' + (mvs.from < td ? td : C.addDays(mvs.from, 1)) + '">' +
+      '<div class="chips" style="margin-top:8px"><button class="chip" data-a="mvquick" data-v="0">Hoy</button><button class="chip" data-a="mvquick" data-v="1">Mañana</button></div>' +
+      '<div class="note" id="m-msg" style="color:#ff6b6b"></div>' +
+      '<div class="actions"><button class="btn primary" data-a="mvgo">Mover</button><button class="btn" data-a="close">Cancelar</button></div>');
+  }
+  function openMovePreview(t) {
+    var mv = mvs.plan;
+    openSheet('<h2>Ese día ya hay otra</h2><div class="note" style="margin:0 0 10px">«' + esc(t.title) + '» ya está el ' + esc(longDate(mv[0].to)) +
+      '. Para no juntarlas, se empujan las siguientes un día hasta encontrar un día libre:</div><div class="card">' +
+      mv.map(function (m) { return '<div class="mvrow"><span>' + esc(longDate(m.from)) + '</span><b>→</b><span>' + esc(longDate(m.to)) + '</span></div>'; }).join('') + '</div>' +
+      '<div class="note">Las demás veces de la serie no se tocan. Si prefieres no empujar, las dos se verán como una sola tarea ese día.</div>' +
+      '<div class="actions"><button class="btn primary" data-a="mvpush">Empujar el resto</button><button class="btn" data-a="mvmerge">Mover y juntarlas ese día</button><button class="btn" data-a="close">Cancelar</button></div>');
+  }
+  function doMove(moves) {
+    C.applyMoves(findTask(mvs.id), moves);
+    save(); closeSheet(); render();
+  }
+  // v47: si falta el título, se cierra lo desplegado, se sube arriba y se avisa en rojo (antes solo saltaba el teclado)
+  function needTitle(fid) {
+    var el = $(fid); if (!el) return;
+    if (form && form.open) { form.open = null; if (fid === 'f-title') refreshTop(); }
+    var gp = $('gp-where'); if (gp) gp.classList.add('hidden');
+    var pn = el.closest('.panel'); if (pn) pn.scrollTop = 0;
+    el.classList.remove('need'); void el.offsetWidth; el.classList.add('need');
+    el.placeholder = 'Escribe primero un título';
+    el.focus();
+  }
+  function saveTask() {
+    var title = $('f-title').value.trim();
+    if (!title) { needTitle('f-title'); return; }
+    readTime(); readEvery(); // si los campos desplegables están abiertos, se toma lo que muestran
+    var date = form.date || null, time = form.time || null, end = form.end || null;
+    if (end && !time) { alert('Pon también la hora de inicio, o quita la de fin.'); return; }
+    if (end && end <= time) { alert('La hora de fin debe ser posterior a la de inicio.'); return; }
+    var ty = form.recType, rec = null;
+    if ((ty || time) && !date) date = C.today();
+    if (ty === 'weekly') rec = { type: 'weekly', days: form.days.slice().sort() };
+    else if (ty === 'every') { rec = { type: 'every', n: Math.max(1, +form.n || 1), unit: form.unit }; if (form.unit === 'w' && form.days.length) rec.days = form.days.slice().sort(); }
+    else if (ty) rec = { type: ty };
+    var t = form.id ? findTask(form.id) : null;
+    if (!t) { t = { id: C.uid(), created: Date.now() }; D.tasks.push(t); }
+    var wasRec = !!t.rec;
+    t.title = title; t.scope = form.scope; t.sub = (subById(form.sub) && subById(form.sub).scope === form.scope) ? form.sub : null; t.priority = form.priority; t.date = date; t.time = time; t.end = end; t.rec = rec;
+    if (form.rem) t.rem = remsOf(form.rem, !!time); else delete t.rem;
+    if (form.notes && form.notes.trim()) t.notes = form.notes; else delete t.notes;
+    // Al cambiar entre repetitiva y única, los estados anteriores ya no valen.
+    if (wasRec !== !!rec) { t.states = {}; t.state = null; t.ex = []; }
+    ui.lastScope = form.scope;
+    save(); closeSheet(); render();
+  }
+  // Marcar / desmarcar una casilla de las notas desde la vista previa del formulario, sin abrir el editor.
+  function togglePreviewCheck(li) {
+    var all = [].slice.call($('tk-notesbtn').querySelectorAll('ul.cl > li')), i = all.indexOf(li);
+    if (i < 0) return;
+    var box = document.createElement('div'); box.innerHTML = notesHtml(form.notes);
+    var tgt = box.querySelectorAll('ul.cl > li')[i]; if (!tgt) return;
+    tgt.classList.toggle('done'); li.classList.toggle('done');
+    form.notes = notesHtml(box.innerHTML);
+    saveFormNotes();
+  }
+  /* ---------- Notas de la tarea (mini editor de texto) ---------- */
+  // Guardado: HTML limpio (solo negrita, cursiva, subrayado, título, listas). Las notas antiguas en texto plano se convierten.
+  function cleanNode(n) {
+    var out = '';
+    for (var c = n.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType === 3) { out += esc(c.nodeValue); continue; }
+      if (c.nodeType !== 1) continue;
+      var tg = c.tagName.toLowerCase(), inner = cleanNode(c);
+      if (tg === 'b' || tg === 'strong') out += '<b>' + inner + '</b>';
+      else if (tg === 'i' || tg === 'em') out += '<i>' + inner + '</i>';
+      else if (tg === 'u') out += '<u>' + inner + '</u>';
+      else if (tg === 'ul') out += '<ul' + (c.classList.contains('cl') ? ' class="cl"' : '') + '>' + inner + '</ul>';
+      else if (tg === 'li') out += '<li' + (c.classList.contains('done') && c.parentNode && c.parentNode.classList && c.parentNode.classList.contains('cl') ? ' class="done"' : '') + '>' + inner + '</li>';
+      else if (tg === 'ol') out += '<ol>' + inner + '</ol>';
+      else if (tg === 'h1' || tg === 'h2' || tg === 'h3') out += '<h3>' + inner + '</h3>';
+      else if (tg === 'br') out += '<br>';
+      else if (tg === 'div' || tg === 'p') out += '<div>' + inner + '</div>';
+      else out += inner;
+    }
+    return out;
+  }
+  function notesHtml(raw) {
+    if (!raw || !String(raw).trim()) return '';
+    raw = String(raw);
+    if (!/<[a-z][\s\S]*>/i.test(raw)) return esc(raw).replace(/\n/g, '<br>');
+    var doc = new DOMParser().parseFromString('<body>' + raw + '</body>', 'text/html');
+    var h = cleanNode(doc.body);
+    var chk = document.createElement('div'); chk.innerHTML = h;
+    return chk.textContent.trim() ? h : '';
+  }
+
+  var notesVV = null;
+  function positionNotes() {
+    var p = $('notespage'); if (!p) return;
+    var vv = window.visualViewport;
+    p.style.top = (vv ? vv.offsetTop : 0) + 'px';
+    p.style.height = (vv ? vv.height : window.innerHeight) + 'px';
+    if (window.scrollY) window.scrollTo(0, 0);
+  }
+  function openNotes() {
+    if (!form || $('notespage')) return;
+    var p = document.createElement('div'); p.id = 'notespage';
+    p.innerHTML = '<div class="nhead"><button class="pill sq" data-a="nback">‹ Volver</button><span>Notas</span></div>' +
+      '<div class="ntool">' +
+      '<button data-cmd="bold" aria-label="Negrita"><b>B</b></button>' +
+      '<button data-cmd="italic" aria-label="Cursiva"><i>I</i></button>' +
+      '<button data-cmd="underline" aria-label="Subrayado"><u>U</u></button>' +
+      '<button data-cmd="title" aria-label="Título">T</button>' +
+      '<button data-cmd="insertUnorderedList" aria-label="Lista con viñetas">• Lista</button>' +
+      '<button data-cmd="insertOrderedList" aria-label="Lista numerada">1. Lista</button>' +
+      '<button data-cmd="check" aria-label="Lista de casillas">☐ Casillas</button></div>' +
+      '<div id="f-notes" class="nrich" contenteditable="true" data-ph="Escribe aquí tus anotaciones…"></div>';
+    document.body.appendChild(p);
+    document.body.classList.add('noscroll');
+    var ed = $('f-notes');
+    ed.innerHTML = notesHtml(form.notes);
+    positionNotes();
+    notesVV = positionNotes;
+    if (window.visualViewport) { window.visualViewport.addEventListener('resize', notesVV); window.visualViewport.addEventListener('scroll', notesVV); }
+    window.addEventListener('scroll', notesVV);
+    p.addEventListener('pointerdown', function (e) {
+      var b = e.target.closest('[data-cmd]'); if (!b) return;
+      e.preventDefault();
+      var cmd = b.getAttribute('data-cmd');
+      ed.focus();
+      if (cmd === 'title') document.execCommand('formatBlock', false, String(document.queryCommandValue('formatBlock')).toLowerCase() === 'h3' ? 'div' : 'h3');
+      else if (cmd === 'check') toggleChecklist();
+      else document.execCommand(cmd, false, null);
+      notesChanged();
+    });
+    // Tocar el cuadrado de una casilla la marca / desmarca.
+    ed.addEventListener('click', function (e) {
+      var li = e.target.closest && e.target.closest('li');
+      if (!li || !li.parentNode.classList.contains('cl')) return;
+      if (e.clientX - li.getBoundingClientRect().left > 32) return;
+      li.classList.toggle('done'); notesChanged();
+    });
+    // Una casilla nueva (Enter) empieza sin marcar.
+    ed.addEventListener('input', function (e) {
+      if (e.inputType === 'insertParagraph') {
+        var sel = window.getSelection(), n = sel && sel.anchorNode, li = n && (n.nodeType === 1 ? n : n.parentNode).closest('li');
+        if (li) li.classList.remove('done');
+      }
+      unstrike(ed);
+    });
+    // v47: mantener pulsada la casilla y arrastrar cambia el elemento de sitio; un toque la marca
+    var cd = null;
+    ed.addEventListener('touchstart', function (e) {
+      var li = e.target.closest && e.target.closest('li');
+      if (!li || !li.parentNode.classList.contains('cl') || e.touches.length !== 1) return;
+      var tc = e.touches[0];
+      if (tc.clientX - li.getBoundingClientRect().left > 32) return;
+      e.preventDefault(); // ni teclado ni lupa: la casilla es solo para marcar o mover
+      cd = { li: li, y: tc.clientY, on: false };
+      cd.t = setTimeout(function () { if (!cd) return; cd.on = true; li.classList.add('lift'); if (navigator.vibrate) navigator.vibrate(15); }, 350);
+    }, { passive: false });
+    ed.addEventListener('touchmove', function (e) {
+      if (!cd) return;
+      e.preventDefault();
+      var y = e.touches[0].clientY;
+      if (!cd.on) { if (Math.abs(y - cd.y) > 10) { clearTimeout(cd.t); cd = null; } return; }
+      var ul = cd.li.parentNode, sibs = [].filter.call(ul.children, function (x) { return x !== cd.li; }), tg = null;
+      for (var i = 0; i < sibs.length; i++) { var rc = sibs[i].getBoundingClientRect(); if (y < rc.top + rc.height / 2) { tg = sibs[i]; break; } }
+      if (tg) { if (cd.li.nextElementSibling !== tg) ul.insertBefore(cd.li, tg); } else if (ul.lastElementChild !== cd.li) ul.appendChild(cd.li);
+    }, { passive: false });
+    function cdEnd() {
+      if (!cd) return;
+      var c = cd; cd = null; clearTimeout(c.t);
+      if (c.on) c.li.classList.remove('lift'); else c.li.classList.toggle('done');
+      notesChanged();
+    }
+    ed.addEventListener('touchend', cdEnd);
+    ed.addEventListener('touchcancel', function () { if (cd) { clearTimeout(cd.t); cd.li.classList.remove('lift'); cd = null; } });
+    setTimeout(function () { ed.focus(); }, 120);
+  }
+  // v47: quita el tachado que se queda pegado al borrar la casilla de un elemento marcado (Safari lo copia en línea)
+  function unstrike(ed) {
+    [].forEach.call(ed.querySelectorAll('s, strike, del'), function (x) { while (x.firstChild) x.parentNode.insertBefore(x.firstChild, x); x.remove(); });
+    [].forEach.call(ed.querySelectorAll('[style]'), function (x) {
+      if (/line-through/.test(x.getAttribute('style'))) { x.style.textDecoration = ''; x.style.textDecorationLine = ''; x.style.webkitTextDecorationsInEffect = ''; }
+      if (/^(\s*color:[^;]*;?\s*)?$/.test(x.getAttribute('style') || '')) x.removeAttribute('style'); // también el gris de «hecho»
+    });
+    [].forEach.call(ed.querySelectorAll('li.done'), function (li) { if (!li.parentNode.classList.contains('cl')) li.classList.remove('done'); });
+    try {
+      var sel = window.getSelection(), n = sel && sel.anchorNode, el = n && (n.nodeType === 1 ? n : n.parentNode);
+      var inDone = el && el.closest && el.closest('ul.cl > li.done');
+      if (sel && sel.isCollapsed && !inDone && document.queryCommandState('strikeThrough')) document.execCommand('strikeThrough', false, null);
+    } catch (x) {}
+  }
+  function toggleChecklist() {
+    function curUl() {
+      var sel = window.getSelection(), n = sel && sel.anchorNode;
+      if (!n) return null;
+      if (n.nodeType === 1) { var ch = n.childNodes[sel.anchorOffset] || n.childNodes[sel.anchorOffset - 1]; if (ch && ch.nodeType === 1) n = ch; }
+      else n = n.parentNode;
+      return (n.closest && n.closest('ul')) || (n.querySelector ? n.querySelector('ul') : null);
+    }
+    var ul = curUl();
+    if (!ul) { document.execCommand('insertUnorderedList'); ul = curUl(); if (ul) ul.classList.add('cl'); return; }
+    if (ul.classList.contains('cl')) { ul.classList.remove('cl'); [].forEach.call(ul.querySelectorAll('li.done'), function (l) { l.classList.remove('done'); }); }
+    else ul.classList.add('cl');
+    unstrike($('f-notes'));
+  }
+  function closeNotes(silent) {
+    var p = $('notespage'); if (!p) return;
+    if (!silent) flushNotes();
+    if (notesVV) {
+      if (window.visualViewport) { window.visualViewport.removeEventListener('resize', notesVV); window.visualViewport.removeEventListener('scroll', notesVV); }
+      window.removeEventListener('scroll', notesVV); notesVV = null;
+    }
+    p.remove(); document.body.classList.remove('noscroll');
+  }
+  // En una tarea que ya existe, las notas se guardan solas al escribir.
+  var notesT = null;
+  function flushNotes() {
+    clearTimeout(notesT); notesT = null;
+    var x = $('f-notes'); if (!x || !form) return;
+    var h = notesHtml(x.innerHTML);
+    form.notes = h;
+    saveFormNotes();
+  }
+  function saveFormNotes() {
+    var h = form.notes, t = 'goalId' in form ? (form.goalId ? goalById(form.goalId) : null) : form.id ? findTask(form.id) : null;
+    if (t) { if (h) t.notes = h; else delete t.notes; save(); }
+  }
+  function notesChanged() {
+    var x = $('f-notes'); if (!x || !form) return;
+    clearTimeout(notesT); notesT = setTimeout(flushNotes, 600);
+  }
+
+  /* ============ 5. OBJETIVOS E IDEAS ============ */
+  function goalRow(g, td) {
+    var s = C.scopeById(g.scope), end = C.goalEnd(g), start = C.goalStart(g);
+    var meta = s.name + (end ? ' · hasta el ' + shortDate(end) : ' · sin fecha límite') + (start && start > td ? ' · empieza el ' + shortDate(start) : '');
+    var its = clItems(g), nd = its.filter(function (x) { return x.done; }).length, gl = '';
+    if (its.length) {
+      meta += ' · ' + nd + '/' + its.length + ' pasos';
+      if (g.status !== 'cumplido') gl = '<div class="tcl gcl">' + its.map(function (x, i) {
+        return '<button class="tcli' + (x.done ? ' on' : '') + '" data-a="gcltog" data-id="' + esc(g.id) + '" data-v="' + i + '"><i></i><span>' + esc(x.txt || '·') + '</span></button>';
+      }).join('') + '</div>';
+    }
+    // v43/v45: lo principal es el nombre y los días que quedan; se marca como cumplido desde dentro del objetivo
+    var done = g.status === 'cumplido', n = end ? C.diffDays(td, end) : null, dd = '';
+    if (!done && n != null) dd = '<div class="gdays' + (n < 0 ? ' late' : n <= 7 ? ' soon' : '') + '"><b>' + (n < 0 ? -n : n === 0 ? 'Hoy' : n) + '</b><small>' + (n < 0 ? (n === -1 ? 'día tarde' : 'días tarde') : n === 0 ? 'último día' : n === 1 ? 'día' : 'días') + '</small></div>';
+    return '<div class="goal ' + esc(g.status) + (gl ? ' hascl' : '') + '" style="--c:' + s.color + '"><span class="bar"></span>' +
+      '<div class="t" data-a="goaledit" data-id="' + esc(g.id) + '"><span class="tt">' + esc(g.title) + '</span><div class="m">' + esc(meta) + '</div></div>' + dd + gl + '</div>';
+  }
+  function quarterCard(td) {
+    var q = ui.quarter, st = C.quarterStats(D, q, td);
+    var h = '<div class="card"><div class="calhead" style="margin:0 0 6px"><button class="ar" data-a="qmove" data-n="-1" aria-label="Trimestre anterior">‹</button><span class="name">' + qName(q) +
+      (q === C.quarterOf(td) ? ' (actual)' : '') + '</span><button class="ar" data-a="qmove" data-n="1" aria-label="Trimestre siguiente">›</button></div>';
+    if (!st.days) return h + '<div class="note" style="text-align:center;margin:4px 0 10px">Aún no hay días registrados en este trimestre.</div></div>';
+    C.SCOPES.forEach(function (s) {
+      var n = st.scopes[s.id], p = Math.round(100 * n / st.days);
+      h += '<div class="qrow" style="--c:' + s.color + '"><span class="qn"><i></i>' + s.name + '</span><span class="qbar"><b style="width:' + p + '%"></b></span><span class="qp">' + p + ' %<small>' + n + '/' + st.days + '</small></span></div>';
+    });
+    var hasta = st.to === td ? 'hoy' : 'el ' + shortDate(st.to);
+    return h + '<div class="note">' + (st.from > st.qs ? 'Cuenta desde tu primer día registrado, el ' + shortDate(st.from) + ', hasta ' + hasta : 'Del ' + shortDate(st.from) + ' hasta ' + hasta) +
+      '. Sale del registro de cumplimiento de arriba.</div></div>';
+  }
+  function viewObj() {
+    var td = C.today();
+    var act = D.goals.filter(function (g) { return g.status !== 'cumplido'; });
+    var done = D.goals.filter(function (g) { return g.status === 'cumplido'; });
+    var k1 = function (g) { return C.goalEnd(g) || '9999-99-99'; }, k2 = function (g) { return C.goalEnd(g) || '0000-00-00'; };
+    act.sort(function (a, b) { return k1(a) < k1(b) ? -1 : k1(a) > k1(b) ? 1 : a.title.localeCompare(b.title, 'es'); });
+    done.sort(function (a, b) { return k2(a) < k2(b) ? 1 : k2(a) > k2(b) ? -1 : 0; });
+    setTop('Objetivos', act.length === 1 ? '1 objetivo activo' : act.length + ' objetivos activos');
+    var ni = (D.ideas || []).length;
+    var h = '<button class="linkrow" data-a="dnav" data-view="buzon" data-tab="obj"><span>Buzón de objetivos</span><span class="mv">' + (ni === 1 ? '1 idea' : ni + ' ideas') + ' ›</span></button>';
+    h += '<div class="sec">Activos</div>';
+    h += act.length ? act.map(function (g) { return goalRow(g, td); }).join('') : '<div class="empty">No hay objetivos activos. Pulsa + para añadir uno.</div>';
+    h += '<div class="sec">Registro de cumplimiento</div>' + weekGrid() +
+      '<div class="note">Toca una casilla para marcar si cumpliste el objetivo del día en ese ámbito. Es independiente de las tareas.</div>';
+    h += '<div class="sec">Cumplimiento del trimestre</div>' + quarterCard(td);
+    if (done.length) h += '<div class="sec">Cumplidos</div>' + done.map(function (g) { return goalRow(g, td); }).join('');
+    return h;
+  }
+
+  function viewPapelera() {
+    var items = D.tasks.filter(function (t) { return t.deleted; });
+    setTop('Papelera', items.length + ' tareas');
+    if (!items.length) return '<div class="empty">La papelera está vacía.</div>';
+    var h = '';
+    items.forEach(function (t) {
+      var sc = C.scopeById(t.scope);
+      h += '<div class="card" style="border-left:5px solid ' + sc.color + '"><div>' + esc(t.title) + '</div><div class="note" style="margin:2px 0 10px">' +
+        sc.name + (t.date ? ' · ' + shortDate(t.date) : '') + '</div><div class="row"><button class="btn" data-a="restore" data-id="' + esc(t.id) +
+        '">Recuperar</button><button class="btn danger" data-a="purge" data-id="' + esc(t.id) + '">Borrar para siempre</button></div></div>';
+    });
+    return h + '<button class="btn danger block" data-a="emptytrash">Vaciar papelera</button>';
+  }
+  function openIdea(id) {
+    var x = id ? byId(D.ideas, id) : null;
+    form = { ideaId: id, scope: x ? x.scope : (ui.view === 'ambito' ? ui.scope : ui.lastScope) };
+    openSheet('<h2>' + (x ? 'Idea de objetivo' : 'Nueva idea de objetivo') + '</h2>' +
+      '<input id="i-title" placeholder="¿Qué objetivo se te ha ocurrido?" value="' + (x ? esc(x.title) : '') + '" autocomplete="off">' +
+      '<div class="lbl">Ámbito</div><div class="chips" id="f-scope">' + chipsScope(form.scope) + '</div>' +
+      '<div class="note">Se queda en el buzón sin fechas. Cuando lo tengas claro, conviértelo en objetivo.</div>' +
+      '<div class="actions">' + (x ? '<button class="btn primary" data-a="ideaconv">Convertir en objetivo</button><button class="btn" data-a="ideasave">Guardar</button>' : '<button class="btn primary" data-a="ideasave">Añadir al buzón</button>') +
+      (x ? '<button class="btn danger" data-a="ideadel">Eliminar idea</button>' : '') + '<button class="btn" data-a="close">Cancelar</button></div>');
+    if (!x) setTimeout(function () { var el = $('i-title'); if (el) el.focus(); }, 250);
+  }
+  function saveIdea() {
+    var title = $('i-title').value.trim();
+    if (!title) { $('i-title').focus(); return null; }
+    D.ideas = D.ideas || [];
+    var x = form.ideaId ? byId(D.ideas, form.ideaId) : null;
+    if (!x) { x = { id: C.uid(), created: Date.now() }; D.ideas.push(x); }
+    x.title = title; x.scope = form.scope; ui.lastScope = form.scope;
+    save(); return x;
+  }
+  function openGoal(id, preset) {
+    var g = id ? goalById(id) : null;
+    form = { goalId: id, scope: g ? g.scope : preset ? preset.scope : (ui.view === 'ambito' ? ui.scope : ui.lastScope), status: g ? g.status : 'pendiente', ideaId: preset ? preset.ideaId : null, notes: g && g.notes || '' };
+    var start = g ? (C.goalStart(g) || C.today()) : C.today(), end = g ? (C.goalEnd(g) || '') : '';
+    // v46: mismo formato que el formulario de tareas (cabecera Cancelar / Añadir, título, notas y filas con icono)
+    var sc0 = C.scopeById(form.scope);
+    var h = '<div id="tk-main"><div class="tkh"><button class="tkx" data-a="close">Cancelar</button><b>' + (g ? 'Objetivo' : 'Nuevo objetivo') + '</b>' +
+      '<button class="tks" data-a="savegoal">' + (g ? 'Guardar' : 'Añadir') + '</button></div>' +
+      '<input id="g-title" placeholder="¿Qué quieres lograr?" value="' + (g ? esc(g.title) : preset ? esc(preset.title) : '') + '" autocomplete="off" enterkeyhint="done">' +
+      '<div class="tk-notesbtn" id="tk-notesbtn" data-a="tknotes" role="button" tabindex="0"></div>' +
+      '<div class="fcard">' +
+      '<button class="frw" data-a="gwhere"><span class="fic">' + FI.where + '</span><span class="fl">Ámbito</span><span class="fv" id="gv-where">' + scopePill(sc0) + '</span><span class="fch">›</span></button>' +
+      '<div class="fpan hidden" id="gp-where"><div class="chips" id="f-scope">' + chipsScope(form.scope) + '</div></div>' +
+      '<label class="frw static"><span class="fic">' + FI.date + '</span><span class="fl">Empieza</span><input id="g-start" class="gdate" type="date" value="' + esc(start) + '"></label>' +
+      '<label class="frw static"><span class="fic">' + FI.rem + '</span><span class="fl">Fecha límite</span><input id="g-end" class="gdate" type="date" value="' + esc(end) + '"></label>' +
+      '<div class="frw static gendq"><button class="chip" data-a="gend" data-v="q">Fin de este trimestre</button><button class="chip" data-a="gend" data-v="">Sin fecha límite</button></div>' +
+      '</div><div class="note" id="g-msg" style="color:#ff6b6b"></div>';
+    if (g) h += '<div class="fcard facts">' +
+      '<button class="frw act gdone' + (form.status === 'cumplido' ? ' undo' : '') + '" data-a="goaldoneform"><span class="fic">' + (form.status === 'cumplido' ? FI.rec : '✓') + '</span><span class="fl">' + (form.status === 'cumplido' ? 'Quitar «cumplido»' : 'Marcar como cumplido') + '</span></button>' +
+      '<button class="frw act danger" data-a="delgoal"><span class="fic">' + FI.trash + '</span><span class="fl">Eliminar objetivo</span></button></div>';
+    h += '</div>';
+    openSheet(h, 'tall form2'); drawNotesBtn();
+    if (!g && !preset) setTimeout(function () { var el = $('g-title'); if (el) el.focus(); }, 250);
+  }
+  function saveGoal() {
+    var title = $('g-title').value.trim();
+    if (!title) { needTitle('g-title'); return; }
+    var start = $('g-start').value || C.today(), end = $('g-end').value || '';
+    if (end && end < start) { $('g-msg').textContent = 'La fecha límite no puede ser anterior al inicio.'; return; }
+    var g = form.goalId ? goalById(form.goalId) : null;
+    if (!g) { g = { id: C.uid() }; D.goals.push(g); }
+    if (form.notes) g.notes = form.notes; else delete g.notes;
+    g.title = title; g.scope = form.scope; g.start = start; g.end = end; g.quarter = C.quarterOf(start); g.status = form.status;
+    ui.lastScope = form.scope;
+    if (form.ideaId) { D.ideas = (D.ideas || []).filter(function (i) { return i.id !== form.ideaId; }); ui.view = 'objetivos'; }
+    save(); closeSheet(); render();
+  }
+  function chipsScope(sel) {
+    return C.SCOPES.map(function (s) {
+      return '<button class="chip sc ' + (s.id === sel ? 'on' : '') + '" style="--c:' + s.color + '" data-a="gscope" data-v="' + s.id + '"><span class="sw"></span>' + s.name + '</button>';
+    }).join('');
+  }
+
+  /* ============ 6. AJUSTES: CUENTA, CALENDARIOS, AVISOS, ZONAS, COPIA, PERSONALIZACIÓN Y BIENVENIDA ============ */
+  /* ---------- Más: listas, cuenta, calendarios y avisos, copia de seguridad ---------- */
+  var MI = {
+    next: 'M5 12h14M13 6l6 6-6 6', list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+    folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+    cal: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5', sync: 'M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5', bell: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
+    down: 'M12 4v11M7 10l5 5 5-5M5 20h14', up: 'M12 15V4M7 9l5-5 5 5M5 20h14', out: 'M10 5H5v14h5M15 8l4 4-4 4M19 12H9', bank: 'M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18', sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', wallet: 'M4 7a2 2 0 0 1 2-2h11v4M4 7v11a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1-2-2zM16 14h.01', cloud: 'M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z'
+  };
+  // Una fila de «Más»: icono de color, título, texto pequeño opcional, valor y flecha (o interruptor).
+  function mrow(o) {
+    var d = o.view ? ' data-view="' + o.view + '"' : '', sw = o.tog != null ? ' role="switch" aria-checked="' + !!o.tog + '"' : '';
+    return '<button class="mr' + (o.danger ? ' danger' : '') + '" data-a="' + o.a + '"' + d + sw + '><span class="mic" style="--c:' + (o.c || '#8d8d96') + '"><svg class="i" viewBox="0 0 24 24"><path d="' + MI[o.i] + '"/></svg></span>' +
+      '<span class="mt"><b>' + o.t + '</b>' + (o.sub ? '<small>' + o.sub + '</small>' : '') + '</span>' + (o.val != null ? '<span class="mv">' + o.val + '</span>' : '') +
+      (o.tog != null ? '<span class="tog' + (o.tog ? ' on' : '') + '"><i></i></span>' : o.danger || o.act ? '' : '<span class="chev">›</span>') + '</button>';
+  }
+  function syncTone(t) { return /No se pudo|caducó/.test(t) ? 'err' : /Sin conexión|pendientes|Pendiente|Sincronizando/.test(t) ? 'wait' : 'ok'; }
+  function profileCard() {
+    var s = Sync.info();
+    if (!s.email) {
+      return '<div class="card prof col"><div class="prof"><span class="av">' + '<svg class="i" viewBox="0 0 24 24" width="22" height="22"><path d="' + MI.cloud + '"/></svg></span><div class="who"><b>Sin cuenta</b>' +
+        '<div class="stt wait"><i></i>Solo en este dispositivo</div></div></div><div class="note" style="margin:12px 0">Crea una cuenta o inicia sesión para guardar tus datos en la nube y verlos igual en el móvil y en el ordenador.</div>' +
+        '<div class="row"><button class="btn primary" style="flex:1;margin:0" data-a="login" data-v="up">Crear cuenta</button><button class="btn" style="flex:1;margin:0" data-a="login" data-v="in">Iniciar sesión</button></div></div>';
+    }
+    return '<div class="card prof"><span class="av">' + esc(s.email.charAt(0)) + '</span><div class="who"><b>' + esc(s.email) + '</b><div class="stt ' + syncTone(s.text) + '"><i></i>' + esc(s.text) + '</div></div>' +
+      '<button class="ibtn" data-a="syncnow" aria-label="Sincronizar ahora"><svg class="i" viewBox="0 0 24 24"><path d="' + MI.sync + '"/></svg></button></div>';
+  }
+  function viewMas() {
+    setTop('Ajustes', '');
+    var email = !!(window.Sync && Sync.info().email);
+    var h = (window.Sync ? profileCard() : '');
+    var nz = (D.meta.zones || []).length;
+    // v48: Personalización
+    var acc = accent(), nav = navList().map(function (x) { return NAVV[x].t; }).join(' · ');
+    h += '<div class="sec">Personalización</div><div class="card set">' +
+      mrow({ a: 'pscopes', i: 'tag', c: C.SCOPES[0].color, t: 'Ámbitos', sub: C.SCOPES.map(function (x) { return esc(x.name); }).join(', '), val: C.SCOPES.length }) +
+      mrow({ a: 'plook', i: 'palette', c: acc, t: 'Color y fondo', sub: (D.meta.theme === 'negro' ? 'Fondo negro' : 'Fondo gris oscuro'), val: '<i class="sw" style="background:' + acc + ';width:14px;height:14px"></i>' }) +
+      mrow({ a: 'psecs', i: 'grid', c: '#4a9bff', t: 'Secciones y barra', sub: 'Barra: ' + nav + (homeView() !== 'hoy' ? ' · se abre en ' + NAVV[homeView()].t : '') }) +
+      (secOn('enfoque') ? mrow({ a: 'pfocus', i: 'timer', c: '#ff7a21', t: 'Enfoque', sub: 'Duraciones ' + pomoPre().join(' · ') + ' min · descanso ' + FD().brk + ' min' }) : '') +
+      (secOn('objetivos') ? mrow({ a: 'preg', i: 'flag', c: '#ff4d4d', t: 'Registro de cumplimiento', sub: 'Cuenta desde el ' + longDate(C.regStart(D)).replace(/^\S+ /, '') + ' de ' + C.regStart(D).slice(0, 4) }) : '') +
+      (secOn('gestor') ? mrow({ a: 'moset', i: 'wallet', c: '#2ec4b6', t: 'Gestor', sub: 'Día de cobro, reparto y subcategorías' }) : '') + '</div>';
+    h += '<div class="sec">Tu día</div><div class="card set">' + mrow({ a: 'zones', i: 'sliders', c: '#34c759', t: 'Zonas del día', sub: !nz && zoneBackup() ? 'Hay una copia con tus zonas: toca para recuperarlas' : 'Franjas de color en el «Horario»', val: nz || '' }) + '</div>';
+    if (email) {
+      var gev = G.err ? esc(G.err) : G.at ? G.events.length + ' eventos · ' + hm(new Date(G.at).getHours() * 60 + new Date(G.at).getMinutes()) : 'Pendiente de cargar';
+      h += '<div class="sec">Calendarios y avisos</div><div class="card set">' +
+        mrow({ a: 'cals', i: 'cal', c: '#a56bff', t: 'Calendarios', sub: 'Solo lectura, en el «Horario»', val: calUrls().length + (D.meta.uniUrl ? 1 : 0) }) +
+        mrow({ a: 'gcalnow', act: 1, i: 'sync', c: '#4a9bff', t: 'Actualizar eventos', sub: gev + (G.warn && G.warn.length ? ' · ' + esc(G.warn.join(' · ')) : '') }) +
+        mrow({ a: D.meta.avisosOn ? 'avisosoff' : 'avisoson', i: 'bell', c: '#ff7a21', t: 'Avisos', sub: 'Los que elijas en cada tarea', tog: !!D.meta.avisosOn }) +
+        (D.meta.avisosOn ? '<label class="mr"><span class="mic" style="--c:#ff7a21"><svg class="i" viewBox="0 0 24 24"><path d="' + MI.bell + '"/></svg></span><span class="mt"><b>Hora para tareas sin hora</b><small>A qué hora llegan sus avisos</small></span>' +
+          '<input type="time" id="s-remhour" class="mtime" value="' + remHour() + '"></label>' +
+          mrow({ a: 'avisostest', act: 1, i: 'bell', c: '#ff7a21', t: 'Probar aviso ahora', sub: 'Llega en menos de un minuto' }) : '') + '</div>';
+    }
+    h += '<div class="sec">Copia de seguridad</div><div class="card set">' +
+      mrow({ a: 'export', act: 1, i: 'down', c: '#34c759', t: 'Exportar copia', sub: D.meta.lastBackup ? 'Última copia: ' + longDate(D.meta.lastBackup) : 'Aún no has hecho ninguna copia' }) +
+      mrow({ a: 'import', act: 1, i: 'up', c: '#4a9bff', t: 'Importar copia', sub: 'Sustituye los datos actuales' }) + '</div>' +
+      '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
+    h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
+    if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
+    return h + '<div class="ver">Versión 49</div>';
+  }
+
+  /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
+  function calUrls() { return String(D.meta.gUrls || '').split(' ').filter(Boolean); }
+  function calLabel(u) {
+    var m = u.match(/ical\/([^/]+)\//);
+    if (m) { try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; } }
+    var h = u.match(/^https:\/\/([^/]+)/i); return h ? h[1] : u;
+  }
+  function openCals() {
+    var us = calUrls();
+    var h = '<h2>Calendarios</h2>' +
+      '<button class="btn primary block" data-a="calnew" style="margin-bottom:12px">＋ Nuevo calendario</button>' +
+      '<div class="note" style="margin:0 0 10px">Los calendarios son solo de lectura: se ven en el «Horario» (Hoy > Horario). Cada enlace es el «enlace secreto en formato iCal» de Google Calendar (o el del horario de la universidad).</div>';
+    us.forEach(function (u, i) {
+      h += '<div class="card"><div>Calendario de Google ' + (i + 1) + '</div><div class="note" style="margin:2px 0 10px">' + esc(calLabel(u)) + '</div>' +
+        '<div class="row"><button class="btn" data-a="calchg" data-id="' + i + '">Cambiar enlace</button><button class="btn danger" data-a="caldel" data-id="' + i + '">Quitar</button></div></div>';
+    });
+    if (D.meta.uniUrl) {
+      h += '<div class="card"><div>Horario de la universidad</div><div class="note" style="margin:2px 0 10px">' + esc(calLabel(D.meta.uniUrl)) + '</div>' +
+        '<div class="row"><button class="btn" data-a="calchg" data-id="uni">Cambiar enlace</button><button class="btn danger" data-a="caldel" data-id="uni">Quitar</button></div></div>';
+    }
+    if (!us.length && !D.meta.uniUrl) h += '<div class="empty" style="padding:14px 10px">Aún no hay calendarios. Pulsa «Nuevo calendario».</div>';
+    h += '<div class="card">' + (gColorRows() || '<div class="note" style="margin:0">Cuando se carguen los eventos, aquí podrás elegir el color de cada calendario.</div>') + '</div>';
+    h += '<div class="actions"><button class="btn" data-a="gcalnow">Actualizar ahora</button><button class="btn" data-a="close">Cerrar</button></div>';
+    openSheet(h);
+  }
+  function calSave() { save(); G.fail = 0; ensureG(true); render(); openCals(); }
+  function calAction(a, id) {
+    var us = calUrls();
+    if (a === 'calnew') {
+      var nv = prompt('Pega el enlace secreto iCal del calendario nuevo (si es el horario de la universidad, también vale):', '');
+      if (nv === null) return;
+      nv = nv.trim();
+      if (!nv) return;
+      if (!/^https:\/\/\S+$/i.test(nv)) { alert('El enlace debe empezar por https:// y no llevar espacios'); return; }
+      if (/^https:\/\/app\.ual\.es\//i.test(nv)) {
+        if (D.meta.uniUrl && !confirm('Ya hay un horario de la universidad. ¿Lo cambias por este?')) return;
+        D.meta.uniUrl = nv;
+      } else if (us.indexOf(nv) < 0) { us.push(nv); D.meta.gUrls = us.join(' '); }
+      calSave();
+    } else if (a === 'calchg') {
+      var cur = id === 'uni' ? D.meta.uniUrl : us[+id];
+      var cv = prompt('Pega el enlace nuevo de este calendario:', cur || '');
+      if (cv === null) return;
+      cv = cv.trim();
+      if (!/^https:\/\/\S+$/i.test(cv)) { alert('El enlace debe empezar por https:// y no llevar espacios'); return; }
+      if (id === 'uni') D.meta.uniUrl = cv; else { us[+id] = cv; D.meta.gUrls = us.join(' '); }
+      calSave();
+    } else if (a === 'caldel') {
+      if (!confirm('¿Quitar este calendario de la app? (No se borra nada en Google.)')) return;
+      if (id === 'uni') D.meta.uniUrl = ''; else { us.splice(+id, 1); D.meta.gUrls = us.join(' '); }
+      calSave();
+    }
+  }
+  // v48: entrar, crear cuenta (registro abierto) y «He olvidado la contraseña»
+  function openLogin(mode) {
+    var up = mode === 'up', mail = $('l-mail') ? $('l-mail').value : '';
+    openSheet('<h2>' + (up ? 'Crear cuenta' : 'Iniciar sesión') + '</h2>' +
+      '<div class="seg sm"><button class="' + (!up ? 'on' : '') + '" data-a="login" data-v="in">Entrar</button><button class="' + (up ? 'on' : '') + '" data-a="login" data-v="up">Crear cuenta</button></div>' +
+      '<input id="l-mail" type="email" placeholder="Correo" autocomplete="username" autocapitalize="none" autocorrect="off" value="' + esc(mail) + '">' +
+      '<input id="l-pass" type="password" placeholder="' + (up ? 'Contraseña (mínimo 8 caracteres)' : 'Contraseña') + '" autocomplete="' + (up ? 'new-password' : 'current-password') + '" style="margin-top:10px">' +
+      '<div class="note" id="l-msg">' + (up ? 'Lo que ya tengas en este dispositivo se guardará en tu cuenta nueva.' : '') + '</div>' +
+      '<div class="actions"><button class="btn primary" data-a="' + (up ? 'dosignup' : 'dologin') + '">' + (up ? 'Crear cuenta' : 'Entrar') + '</button>' +
+      (!up ? '<button class="btn" data-a="doforgot">He olvidado la contraseña</button>' : '') + '<button class="btn" data-a="close">Cancelar</button></div>');
+  }
+  var recov = null; // sesión temporal que llega con el enlace del correo para poner otra contraseña
+  function openNewPass() {
+    openSheet('<h2>Nueva contraseña</h2><div class="note" style="margin:0 0 10px">Escribe la contraseña nueva de tu cuenta.</div>' +
+      '<input id="np-pass" type="password" placeholder="Contraseña nueva (mínimo 8 caracteres)" autocomplete="new-password">' +
+      '<div class="note" id="np-msg"></div><div class="actions"><button class="btn primary" data-a="donewpass">Guardar contraseña</button><button class="btn" data-a="close">Cancelar</button></div>');
+  }
   /* ---------- Google Calendar (solo lectura, vía función de Supabase) ---------- */
   var GK = 'seguimiento.gcal', GPAL = ['#6f7c99', '#c46fa8', '#3fa7b5', '#a9805a', '#8c9f4f', '#d0796a'];
   // Regla fija por NOMBRE del calendario de Google (vale para cualquier evento nuevo, sin tocar nada):
@@ -71,7 +1531,6 @@
     if (e <= s) e = Math.min(1440, s + 30);
     return [s, e];
   }
-  function hm(m) { return C.pad(Math.floor(m / 60)) + ':' + C.pad(m % 60); }
   function gTime(ev, d) { if (ev.allDay) return 'Todo el día'; var m = gMins(ev, d); return hm(m[0]) + '–' + hm(m[1]); }
   function gRow(ev, d) {
     var m = [gTime(ev, d)]; if (ev.location) m.push(ev.location); m.push(ev.calName || 'Google Calendar');
@@ -98,7 +1557,6 @@
       if (ui.view === 'mas' && $('sheet').classList.contains('hidden')) render();
     });
   }
-
   /* ---------- Avisos (notificaciones a la hora de las tareas con hora) ---------- */
   var planT = null;
   function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
@@ -223,848 +1681,90 @@
       return Sync.rest('/rest/v1/suscripciones?endpoint=eq.' + encodeURIComponent(ep), { method: 'DELETE', prefer: 'return=minimal' });
     }).then(done, done);
   }
-  var saveWarned = false;
-  function save() {
-    if (!C.save(localStorage, D) && !saveWarned) {
-      saveWarned = true;
-      alert('No se han podido guardar los cambios en este dispositivo (almacenamiento lleno o bloqueado). Haz una copia de seguridad desde «Más» y libera espacio.');
-    }
-    if (window.Sync) Sync.changed();
+  /* ---------- v38: Zonas del día ---------- */
+  function zkList() { return C.SCOPES.map(function (x) { return x.id; }).concat(['sueno']); } // v48: según los ámbitos de cada persona
+  function zoneName(k) { return k === 'sueno' ? 'Sueño' : C.scopeById(k).name; }
+  function zoneColor(k) { return k === 'sueno' ? '#8d8d96' : C.scopeById(k).color; }
+  function daysLabel(ds) {
+    ds = (ds || []).slice().sort();
+    if (ds.length === 7) return 'Todos los días';
+    if (ds.join() === '0,1,2,3,4') return 'De lunes a viernes';
+    if (ds.join() === '5,6') return 'Fin de semana';
+    return ds.map(function (i) { return DL[i]; }).join(' ');
   }
-  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
-  function dayWordAbs(s) { var d = C.parse(s); return DIAS[C.weekday(d)].slice(0, 3) + ' ' + d.getDate() + ' ' + MESES[d.getMonth()].slice(0, 3); }
-  function longDate(s) { var d = C.parse(s); return DIAS[C.weekday(d)] + ' ' + d.getDate() + ' de ' + MESES[d.getMonth()]; }
-  function findTask(id) { return D.tasks.filter(function (t) { return t.id === id; })[0]; }
-
-  /* ---------- Subcategorías (dentro de cada ámbito; las crea el usuario; D.meta.subs) ---------- */
-  function subsOf(scope) { return (D.meta.subs || []).filter(function (x) { return x.scope === scope; }); }
-  function subById(id) { return id ? (D.meta.subs || []).filter(function (x) { return x.id === id; })[0] || null : null; }
-  function addSub(scope, name) {
-    name = String(name || '').trim().slice(0, 40);
-    if (!name) return null;
-    var ex = subsOf(scope).filter(function (x) { return x.name.toLowerCase() === name.toLowerCase(); })[0];
-    if (ex) { if (ex.archived) { ex.archived = false; save(); } return ex; }
-    D.meta.subs = D.meta.subs || [];
-    var n = { id: C.uid(), scope: scope, name: name };
-    D.meta.subs.push(n); save();
-    return n;
-  }
-  /* ---------- Filas ---------- */
-  // «L, X, V», «De lunes a viernes», «Fines de semana», «Todos los días»
-  function daysText(ds) {
-    if (!ds || !ds.length) return '';
-    var k = ds.slice().sort().join('');
-    if (k === '01234') return 'De lunes a viernes';
-    if (k === '56') return 'Fines de semana';
-    if (k === '0123456') return 'Todos los días';
-    return 'Cada ' + ds.slice().sort().map(function (i) { return DL[i]; }).join(', ');
-  }
-  function recLabel(r) {
-    if (!r) return '';
-    if (r.type === 'daily') return 'Cada día';
-    if (r.type === 'weekly') return daysText(r.days) || 'Cada semana';
-    if (r.type === 'monthly') return 'Cada mes';
-    if (r.type === 'yearly') return 'Cada año';
-    var n = +r.n || 1, u = r.unit || 'd';
-    var base = n === 1 ? ({ d: 'Cada día', w: 'Cada semana', m: 'Cada mes' }[u]) : 'Cada ' + n + ' ' + ({ d: 'días', w: 'semanas', m: 'meses' }[u] || 'días');
-    return base + (u === 'w' && r.days && r.days.length ? ': ' + r.days.slice().sort().map(function (i) { return DL[i]; }).join(', ') : '');
-  }
-
-  // v36: casillas de la checklist (dentro de las notas) que se ven en «Hoy»
-  var CL_ON = false;
-  function clItems(t) {
-    if (!t.notes || String(t.notes).indexOf('cl') < 0) return [];
-    var box = document.createElement('div'); box.innerHTML = notesHtml(t.notes);
-    return [].map.call(box.querySelectorAll('ul.cl > li'), function (li) { return { txt: li.textContent.trim(), done: li.classList.contains('done') }; });
-  }
-  // En las repetidas cada día tiene sus casillas (t.cl[día] = posiciones marcadas); en las demás se guardan en las notas.
-  function clDone(t, d, i, items) { return t.rec ? !!(t.cl && t.cl[d] && t.cl[d].indexOf(i) >= 0) : items[i].done; }
-  function clHtml(t, d) {
-    var items = clItems(t); if (!items.length) return '';
-    var n = 0, rows = items.map(function (x, i) {
-      var on = clDone(t, d, i, items); if (on) n++;
-      return '<button class="tcli' + (on ? ' on' : '') + '" data-a="cltog" data-id="' + esc(t.id) + '" data-date="' + esc(d || '') + '" data-v="' + i + '"><i></i><span>' + esc(x.txt || '·') + '</span></button>';
-    }).join('');
-    return '<div class="tcl">' + rows + '</div>';
-  }
-  function clToggle(t, d, i) {
-    var items = clItems(t); if (!items[i]) return;
-    if (t.rec) {
-      t.cl = t.cl || {}; var a = t.cl[d] = t.cl[d] || [], k = a.indexOf(i);
-      if (k >= 0) a.splice(k, 1); else a.push(i);
-      if (!a.length) delete t.cl[d];
-      // limpiar días viejos (más de 60 días)
-      var lim = C.addDays(C.today(), -60); Object.keys(t.cl).forEach(function (x) { if (x < lim) delete t.cl[x]; });
-      if (!Object.keys(t.cl).length) delete t.cl;
-    } else {
-      var box = document.createElement('div'); box.innerHTML = notesHtml(t.notes);
-      var li = box.querySelectorAll('ul.cl > li')[i]; if (!li) return;
-      li.classList.toggle('done'); t.notes = notesHtml(box.innerHTML);
-    }
-    var all = clItems(t).every(function (x, j, arr) { return clDone(t, d, j, arr); }), st = C.getState(t, d);
-    if (all && !st) markDone(t, d);
-    else if (!all && st === 'done') C.setState(t, d, null);
-    save(); render();
-  }
-  // v47: cambiar el orden de las casillas (mantener pulsada la casilla y arrastrar). order = posiciones antiguas en el orden nuevo.
-  function clReorder(t, order) {
-    var box = document.createElement('div'); box.innerHTML = notesHtml(t.notes);
-    var lis = [].slice.call(box.querySelectorAll('ul.cl > li'));
-    if (lis.length !== order.length) return;
-    var clones = order.map(function (i) { return lis[i].cloneNode(true); });
-    lis.forEach(function (li, k) { li.replaceWith(clones[k]); });
-    t.notes = notesHtml(box.innerHTML);
-    if (t.cl) Object.keys(t.cl).forEach(function (d) { t.cl[d] = t.cl[d].map(function (i) { return order.indexOf(i); }).filter(function (i) { return i >= 0; }); });
-  }
-  function taskRow(t, d, showDate, inbox, noSub, noScope, extra) {
-    var sc = C.scopeById(t.scope), st = C.getState(t, d || t.date);
-    var dots = '';
-    for (var i = 0; i < (t.priority || 0); i++) dots += '<i></i>';
-    var meta = [];
-    if (showDate && d) meta.push(extra ? 'desde ' + shortDate(d) + ' · ' + extra : shortDate(d));
-    if (t.time) meta.push(t.end ? t.time + '–' + t.end : t.time);
-    if (!inbox) { var sb = noSub ? null : subById(t.sub); if (!noScope) meta.push(sc.name + (sb ? ' › ' + sb.name : '')); else if (sb) meta.push(sb.name); }
-    if (t.rec) meta.push('↻ ' + recLabel(t.rec));
-    if (t.rec && t.mv && d) { var og = C.origOf(t, d); if (og && og !== d) meta.push('movida del ' + shortDate(og)); }
-    var mark = st === 'done' ? '✓' : st === 'wontdo' ? '✕' : '';
-    var cl = CL_ON && !inbox ? clHtml(t, d || t.date) : '';
-    return '<div class="task ' + esc(st || '') + (!st && d && d < C.today() ? ' late' : '') + (cl ? ' hascl' : '') + '" style="--c:' + sc.color + '" data-group="' + esc(d || '') + '">' +
-      '<span class="bar"></span><span class="dots">' + dots + '</span>' +
-      '<button class="chk" data-a="toggle" data-id="' + esc(t.id) + '" data-date="' + esc(d || '') + '" aria-label="Completar">' + mark + '</button>' +
-      '<div class="body" data-a="edit" data-id="' + esc(t.id) + '" data-date="' + esc(d || '') + '"><div class="t">' + esc(t.title) + '</div>' +
-      (meta.length ? '<div class="m">' + esc(meta.join(' · ')) + '</div>' : '') + '</div>' + (inbox ? '<button class="qs" data-a="qsched" data-id="' + esc(t.id) + '" aria-label="Ponerle día">' + IC_QS + '</button>' : '') + cl + '</div>';
-  }
-  // Hechas y descartadas siempre al final (así la primera tarea es la que toca hacer)
-  function doneLast(items) {
-    var a = [], b = [];
-    items.forEach(function (x) { (C.getState(x.t, x.d || x.t.date) ? b : a).push(x); });
-    return a.concat(b);
-  }
-  var IC_QS = '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></svg>';
-  function doneFold(fk, fin, showDate) {
-    var open = !!(ui.doneOpen && ui.doneOpen[fk]);
-    return '<button class="sec fold' + (open ? ' open' : '') + '" data-a="donefold" data-v="' + esc(fk) + '"><span>Completadas</span><span class="sn">' + fin.length + '</span><span class="fch">›</span></button>' +
-      (open ? '<div class="sg fdone-list">' + fin.map(function (x) { return taskRow(x.t, x.d, showDate); }).join('') + '</div>' : '');
-  }
-  function list(items, showDate, empty) {
-    if (!items.length) return empty ? '<div class="empty">' + empty + '</div>' : '';
-    return doneLast(items).map(function (x) { return taskRow(x.t, x.d, showDate, false, false, false, x.n > 1 ? x.n + ' días' : ''); }).join('');
-  }
-
-  /* ---------- Agrupar y ordenar (cada lista recuerda el suyo; lo que arrastras manda) ---------- */
-  var VS_DEF = { hoy: { g: 'none', o: 'auto' }, proximos: { g: 'fecha', o: 'auto' }, todo: { g: 'fecha', o: 'auto' }, buzon: { o: 'auto' }, ambito: { g: 'sub', o: 'auto' } };
-  var VS_G = { hoy: ['none', 'ambito', 'prioridad'], proximos: ['fecha', 'ambito', 'prioridad', 'none'], todo: ['fecha', 'ambito', 'prioridad', 'none'], ambito: ['sub', 'estado'] };
-  var G_NAME = { none: 'Ninguno', fecha: 'Fecha', ambito: 'Ámbito', prioridad: 'Prioridad', sub: 'Subcategoría', estado: 'Atrasadas / con fecha / sin fecha' };
-  var O_LIST = [['auto', 'Ámbito y prioridad'], ['prioridad', 'Prioridad'], ['hora', 'Fecha y hora'], ['titulo', 'Título'], ['creacion', 'Más nuevas']];
-  function vs(k) {
-    D.meta.vs = D.meta.vs || {};
-    if (!D.meta.ordV47) { // v47: una sola vez, todas las listas vuelven al orden por defecto (ámbito y prioridad)
-      D.meta.ordV47 = 1; Object.keys(D.meta.vs).forEach(function (x) { if (D.meta.vs[x]) delete D.meta.vs[x].o; });
-    }
-    var v = D.meta.vs[k] || {}, d = VS_DEF[k] || { g: 'none', o: 'auto' };
-    return { g: v.g || d.g, o: v.o || d.o, hd: !!v.hd };
-  }
-  function sortWith(o) {
-    return function (a, b) {
-      var ma = a.t.order != null, mb = b.t.order != null; // 1.º lo que has movido a mano
-      if (ma && mb && a.t.order !== b.t.order) return a.t.order - b.t.order;
-      if (ma !== mb) return ma ? -1 : 1;
-      var r = 0;
-      if (o === 'prioridad') r = (b.t.priority || 0) - (a.t.priority || 0);
-      else if (o === 'hora') {
-        var da = a.d || '9999', db = b.d || '9999';
-        r = da < db ? -1 : da > db ? 1 : 0;
-        if (!r) { var ta = a.t.time || '99', tb = b.t.time || '99'; r = ta < tb ? -1 : ta > tb ? 1 : 0; }
-      } else if (o === 'titulo') r = a.t.title.localeCompare(b.t.title, 'es', { sensitivity: 'base' });
-      else if (o === 'creacion') r = (b.t.created || 0) - (a.t.created || 0);
-      return r || C.cmp(a, b);
-    };
-  }
-  function sortList(items, o) { return items.slice().sort(sortWith(o)); }
-  var PRIO_NAME = { 3: 'Prioridad alta', 2: 'Prioridad media', 1: 'Prioridad baja', 0: 'Sin prioridad' };
-  // Pinta una lista según su forma de agrupar y ordenar. Cada grupo va en su caja (arrastrar no mezcla grupos).
-  function renderList(k, items, showDate, empty, dateTitle) {
-    var v = vs(k), td = C.today();
-    if (v.hd) items = items.filter(function (x) { return !C.getState(x.t, x.d || x.t.date); });
-    if (!items.length) return empty ? '<div class="empty">' + empty + '</div>' : '';
-    // v40: las hechas y descartadas van a un desplegable «Completadas» al final, cerrado por defecto
-    var fin = items.filter(function (x) { return C.getState(x.t, x.d || x.t.date); });
-    if (fin.length) {
-      items = items.filter(function (x) { return !C.getState(x.t, x.d || x.t.date); });
-      var fk = k + ':' + (k === 'proximos' && v.g === 'fecha' ? fin[0].d : '');
-      return (items.length ? renderList(k, items, showDate, '', dateTitle) : '<div class="empty">' + (k === 'hoy' ? 'No te quedan tareas pendientes hoy.' : 'No queda nada pendiente.') + '</div>') + doneFold(fk, fin, showDate);
-    }
-    items = sortList(items, v.o);
-    var groups = [], by = {};
-    function put(key, title, x, c) { if (!by[key]) { by[key] = { key: key, title: title, c: c, items: [] }; groups.push(by[key]); } by[key].items.push(x); }
-    if (v.g === 'ambito') {
-      C.SCOPES.forEach(function (s) { items.forEach(function (x) { if (x.t.scope === s.id) put(s.id, s.name, x, s.color); }); });
-      items.forEach(function (x) { if (!C.SCOPES.some(function (s) { return s.id === x.t.scope; })) put('?', 'Otros', x); });
-    } else if (v.g === 'prioridad') {
-      [3, 2, 1, 0].forEach(function (pr) { items.forEach(function (x) { if ((x.t.priority || 0) === pr) put('p' + pr, PRIO_NAME[pr], x); }); });
-    } else if (v.g === 'fecha') {
-      var keys = [];
-      items.forEach(function (x) { var kk = x.d || ''; if (keys.indexOf(kk) < 0) keys.push(kk); });
-      keys.sort(function (a, b) { if (!a) return 1; if (!b) return -1; return a < b ? -1 : 1; });
-      keys.forEach(function (kk) { items.forEach(function (x) { if ((x.d || '') === kk) put('d' + kk, dateTitle ? dateTitle(kk) : (kk ? longDate(kk) : 'Sin fecha'), x); }); });
-    } else groups.push({ key: 'all', title: '', items: items });
-    var showD = showDate && v.g !== 'fecha';
-    return groups.map(function (g) {
-      var rows = doneLast(g.items).map(function (x) { return taskRow(x.t, x.d, showD).replace(/data-group="[^"]*"/, 'data-group="' + esc(g.key) + '"'); }).join('');
-      return (g.title ? '<div class="sec">' + (g.c ? '<span class="gsec"><i style="background:' + g.c + '"></i>' + esc(g.title) + '</span>' : '<span>' + esc(g.title) + '</span>') + '<span class="sn">' + g.items.length + '</span></div>' : '') +
-        '<div class="sg">' + rows + '</div>';
-    }).join('');
-  }
-  function openVs(k) {
-    var v = vs(k), gs = VS_G[k], h = '<h2>Agrupar y ordenar</h2>';
-    if (gs) h += '<div class="lbl">Agrupar por</div><div class="chips">' + gs.map(function (g) { return '<button class="chip ' + (v.g === g ? 'on' : '') + '" data-a="vsset" data-k="g" data-v="' + g + '">' + G_NAME[g] + '</button>'; }).join('') + '</div>';
-    h += '<div class="lbl">Ordenar por</div><div class="chips">' + O_LIST.map(function (o) { return '<button class="chip ' + (v.o === o[0] ? 'on' : '') + '" data-a="vsset" data-k="o" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
-    if (k !== 'buzon' && k !== 'todo' && k !== 'ambito') h += '<button class="mr" data-a="vsset" data-k="hd" data-v="' + (v.hd ? '' : '1') + '" role="switch" aria-checked="' + v.hd + '" style="margin-top:14px"><span class="mt"><b>Ocultar completadas</b><small>Si no, salen al final de la lista</small></span><span class="tog' + (v.hd ? ' on' : '') + '"><i></i></span></button>';
-    h += '<div class="note" style="margin-top:12px">Lo que muevas a mano (mantén pulsada una tarea y arrástrala) va siempre por delante de este orden.</div>' +
-      '<div class="actions"><button class="btn" data-a="vsreset">Quitar mi orden manual de esta lista</button><button class="btn primary" data-a="close">Listo</button></div>';
-    ui.vsk = k; openSheet(h);
-  }
-  // Tareas que se ven ahora en una lista (para «Quitar mi orden manual»)
-  function listTasks(k) {
-    var td = C.today(), arr = [];
-    if (k === 'hoy') arr = C.tasksOn(D, td);
-    else if (k === 'proximos') for (var i = 1; i <= 7; i++) arr = arr.concat(C.tasksOn(D, C.addDays(td, i)));
-    else if (k === 'todo') arr = allPending();
-    else if (k === 'buzon') arr = D.tasks.filter(function (t) { return !t.deleted && !t.date; }).map(function (t) { return { t: t }; });
-    else if (k === 'ambito') arr = D.tasks.filter(function (t) { return t.scope === ui.scope; }).map(function (t) { return { t: t }; });
-    return arr.map(function (x) { return x.t; });
-  }
-
-  /* ---------- Consultas ---------- */
-  // Atrasadas: tareas sin repetir con fecha pasada y, de las repetidas, solo la primera vez que pasó sin hacerse (con cuántos días lleva).
-  function overdue() {
-    var td = C.today(), items = [];
-    D.tasks.forEach(function (t) {
-      if (t.deleted) return;
-      if (t.rec) { var ms = C.missed(t, td); if (ms.length) items.push({ t: t, d: ms[0], n: ms.length }); }
-      else if (t.date && t.date < td && !C.getState(t)) items.push({ t: t, d: t.date });
+  // v45: si las zonas se perdieron (otro dispositivo subió datos sin ellas), buscarlas en las copias que guarda este dispositivo
+  function zoneBackup() {
+    var best = null;
+    ['seguimiento.copia-local', 'seguimiento.copia-nube', 'seguimiento.copia-antes-de-importar'].forEach(function (k) {
+      try { var d = JSON.parse(localStorage.getItem(k) || 'null'), z = d && d.meta && d.meta.zones; if (z && z.length && (!best || z.length > best.length)) best = z; } catch (e) {}
     });
-    return C.sortItems(items).sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
+    return best;
   }
-  function allPending(scope) {
-    var td = C.today(), out = [];
-    D.tasks.forEach(function (t) {
-      if (t.deleted || (scope && t.scope !== scope)) return;
-      if (t.rec) { var n = C.nextOccurrence(t, td); if (n) out.push({ t: t, d: n }); }
-      else if (!C.getState(t)) out.push({ t: t, d: t.date });
+  function openZones() {
+    var zs = (D.meta.zones || []).slice().sort(function (a, b) { return a.s < b.s ? -1 : a.s > b.s ? 1 : 0; });
+    var h = '<h2>Zonas del día</h2><div class="note" style="margin:0 0 10px">Franjas de color en el «Horario» de cada lista. Cada una tiene sus días. El sueño no se marca.</div>';
+    var zb = !zs.length && zoneBackup();
+    if (zb) h += '<button class="btn primary block" data-a="zrestore" style="margin:0 0 12px">↺ Recuperar mis zonas (' + zb.length + ')</button><div class="note" style="margin:-6px 0 12px">Están en una copia que guardó este iPhone antes de que se sustituyeran sus datos.</div>';
+    else if (!zs.length) h += '<div class="empty" style="margin:6px 0 12px">Aún no tienes zonas.</div>';
+    zs.forEach(function (z) {
+      h += '<button class="zrow" data-a="zedit" data-id="' + esc(z.id) + '" style="--c:' + zoneColor(z.k) + '"><i></i><span class="zt"><b>' + esc(zoneName(z.k)) + '</b><small>' + esc(daysLabel(z.days)) + '</small></span><span class="zh">' + esc(z.s + '–' + z.e) + '</span><span class="chev">›</span></button>';
     });
-    return out.sort(function (a, b) {
-      if (a.d !== b.d) { if (!a.d) return 1; if (!b.d) return -1; return a.d < b.d ? -1 : 1; }
-      return C.cmp(a, b);
-    });
-  }
-
-  /* ---------- Vistas ---------- */
-  function weekGrid() {
-    var monday = C.addDays(C.mondayOf(C.today()), ui.weekOff * 7), td = C.today();
-    var h = '<div class="card"><div class="wkhead"><button data-a="wk" data-n="-1" aria-label="Semana anterior">‹</button><span>' +
-      (ui.weekOff === 0 ? 'Esta semana' : shortDate(monday) + ' – ' + shortDate(C.addDays(monday, 6))) +
-      '</span><button data-a="wk" data-n="1" aria-label="Semana siguiente">›</button></div><div class="grid"><span></span>';
-    for (var i = 0; i < 7; i++) {
-      var day = C.addDays(monday, i);
-      h += '<span class="h ' + (day === td ? 'today' : '') + '">' + DL[i] + '<br>' + C.parse(day).getDate() + '</span>';
-    }
-    h += '<span></span>';
-    C.SCOPES.forEach(function (s) {
-      h += '<span class="name" style="--c:' + s.color + '"><i></i>' + s.name + '</span>';
-      for (var j = 0; j < 7; j++) {
-        var dd = C.addDays(monday, j), on = D.log[dd] && D.log[dd][s.id];
-        h += '<button class="cell ' + (on ? 'on' : '') + (dd === td ? ' today' : '') + '" style="--c:' + s.color +
-          '" data-a="cell" data-date="' + dd + '" data-scope="' + s.id + '" aria-label="' + s.name + ' ' + dd + '">' + (on ? '✓' : '') + '</button>';
-      }
-      var rk = C.streak(D, s.id, td);
-      h += '<span class="tot' + (rk ? '' : ' z') + '" style="--c:' + s.color + '" title="Racha: ' + rk + ' días seguidos">' + rk + '</span>';
-    });
-    return h + '</div></div>';
-  }
-
-  function viewHoy() {
-    // v42: al tocar el título se despliega un calendario para ver otro día; «Volver a hoy» regresa
-    var now = C.today(), td = ui.hoyDate && ui.hoyDate !== now ? ui.hoyDate : now, isT = td === now;
-    var items = C.tasksOn(D, td), od = isT ? overdue() : [];
-    var pend = items.filter(function (x) { return !C.getState(x.t, x.d); }).length;
-    var lt = longDate(td);
-    setTop(isT ? 'Hoy' : (lt.charAt(0).toUpperCase() + lt.slice(1)).split(' de ')[0], (isT ? lt : lt.split(' ').slice(1).join(' ')) + (items.length ? ' · ' + pend + ' pendientes' : ''));
-    $('title').classList.add('pick');
-    var h = '';
-    if (ui.hoyCal) { ui.calSel = td; ui.calMonth = ui.calMonth && ui.hoyCal === 2 ? ui.calMonth : td.slice(0, 7); ui.hoyCal = 2; h += '<div class="hoycal">' + monthCal() + '</div>'; }
-    if (!isT) h += '<button class="btn block backtoday" data-a="hoyback">‹ Volver a hoy</button>';
-    h += lvSeg('hoy');
-    if (lvMode('hoy') === 'cal') return h + (od.length ? '<div class="note" style="margin:0 4px 8px">' + (od.length === 1 ? '1 tarea atrasada' : od.length + ' tareas atrasadas') + ': las ves en «Lista».</div>' : '') + timeline(td);
-    CL_ON = true;
-    if (od.length) h += '<div class="sec">Atrasadas</div><div class="sg">' + list(od, true) + '</div>';
-    var hv = vs('hoy');
-    if (hv.g === 'none') h += '<div class="sec"><span>' + (isT ? 'Tareas de hoy' : 'Tareas de este día') + '</span></div>';
-    h += renderList('hoy', items, false, hv.hd && items.length ? 'No te quedan tareas pendientes hoy.' : isT ? 'No hay tareas para hoy.' : 'No hay tareas este día.');
-    CL_ON = false;
-    h += '<div class="note">Mantén pulsada una tarea y arrástrala para ordenarla dentro de su día. Lo que muevas manda; lo que no muevas se ordena solo: primero por ámbito (' + C.SCOPES.map(function (x) { return esc(x.name); }).join(', ') + ') y dentro por prioridad.</div>';
-    return h;
-  }
-
-  function tabsBuzon() {
-    var ni = (D.ideas || []).length, nt = D.tasks.filter(function (t) { return !t.deleted && !t.date && !C.getState(t); }).length;
-    if (!secOn('objetivos')) return '';
-    return '<div class="seg"><button class="' + (ui.inbTab !== 'obj' ? 'on' : '') + '" data-a="inbtab" data-v="tareas">Tareas · ' + nt + '</button>' +
-      '<button class="' + (ui.inbTab === 'obj' ? 'on' : '') + '" data-a="inbtab" data-v="obj">Objetivos · ' + ni + '</button></div>';
-  }
-  // Carpetas y subcategorías plegables; lo que abres o cierras se recuerda en este dispositivo
-  var INBK = 'seguimiento.buzon';
-  // v43: al entrar en el Buzón todo sale plegado; lo que abras se mantiene solo mientras estás dentro
-  var inbOpen = {};
-  function isOpen(key) { return !!inbOpen[key]; }
-  function setOpen(key, on) { inbOpen[key] = on; }
-  var IC_FOLDER = '<svg class="gico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
-  function folder(s, n, key, body, addAttrs) {
-    var open = isOpen(key, n > 0);
-    return '<div class="grp' + (open ? '' : ' shut') + '" style="--c:' + s.color + '"><div class="gh" data-a="grp" data-s="' + key + '" data-def="' + (n > 0 ? 1 : 0) + '">' + IC_FOLDER + '<b>' + esc(s.name) + '</b><span class="gn">' + n + '</span>' +
-      (addAttrs ? '<button class="gadd" data-a="sbadd" ' + addAttrs + ' aria-label="Añadir aquí">＋</button>' : '') +
-      '<span class="gch">⌄</span></div>' + (open ? '<div class="gbody">' + body + '</div>' : '') + '</div>';
-  }
-  function subBlock(scope, sub, items, row) {
-    var key = 's:' + (sub ? sub.id : scope + ':none'), open = isOpen(key, items.length > 0);
-    return '<div class="sbk' + (open ? '' : ' shut') + '"><div class="sbh" data-a="grp" data-s="' + key + '" data-def="' + (items.length ? 1 : 0) + '"><span class="gch">⌄</span>' +
-      '<span class="sbn">' + esc(sub ? sub.name : 'Sin subcategoría') + (sub && sub.archived ? ' (archivada)' : '') + '</span><span class="sbc">' + items.length + '</span>' +
-      '<button class="sbadd" data-a="sbadd" data-scope="' + scope + '" data-sub="' + (sub ? esc(sub.id) : '') + '" aria-label="Añadir tarea aquí">＋</button></div>' +
-      (open ? '<div class="sbb">' + (items.length ? '<div class="sg">' + items.map(row).join('') + '</div>' : '<div class="sbe">Sin tareas. Pulsa ＋ para añadir una.</div>') + '</div>' : '') + '</div>';
-  }
-  // Buzón de objetivos: ideas sin fecha ni estado, agrupadas por ámbito, para convertirlas después en objetivos.
-  function viewIdeas() {
-    var ideas = D.ideas || [];
-    setTop('Buzón', ideas.length === 1 ? '1 idea de objetivo' : ideas.length + ' ideas de objetivos');
-    var h = tabsBuzon();
-    if (!ideas.length) return h + '<div class="empty">Apunta aquí los objetivos que se te ocurran (pulsa +). Luego los conviertes en objetivo con sus fechas.</div>';
-    C.SCOPES.forEach(function (s) {
-      var arr = ideas.filter(function (x) { return x.scope === s.id; });
-      if (!arr.length) return;
-      h += folder(s, arr.length, 'i:' + s.id, arr.map(function (x) {
-        return '<div class="idea" data-a="ideaedit" data-id="' + esc(x.id) + '"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg><span>' + esc(x.title) + '</span><span class="chev">›</span></div>';
-      }).join(''));
-    });
-    return h;
-  }
-  function viewBuzon() {
-    if (ui.inbTab === 'obj' && secOn('objetivos')) return viewIdeas();
-    var items = D.tasks.filter(function (t) { return !t.deleted && !t.date && !C.getState(t); })
-      .map(function (t) { return { t: t, d: null }; });
-    setTop('Buzón', items.length === 1 ? '1 tarea sin fecha' : items.length + ' tareas sin fecha');
-    var h = tabsBuzon() + '<div class="note" style="margin:2px 4px 10px">Toca el calendario de una tarea para ponerla en un día.</div>';
-    var sorted = sortList(items, vs('buzon').o), row = function (x) { return taskRow(x.t, null, false, true); };
-    C.SCOPES.forEach(function (s) {
-      var arr = sorted.filter(function (x) { return x.t.scope === s.id; }), subs = subsOf(s.id), body = '';
-      var loose = arr.filter(function (x) { return !subById(x.t.sub) || subById(x.t.sub).scope !== s.id; });
-      if (!subs.length) body = loose.length ? '<div class="sg">' + loose.map(row).join('') + '</div>' : '<div class="sbe">Sin tareas. Pulsa ＋ para añadir una.</div>';
-      else {
-        subs.forEach(function (sb) {
-          var its = arr.filter(function (x) { return x.t.sub === sb.id; });
-          if (sb.archived && !its.length) return;
-          body += subBlock(s.id, sb, its, row);
-        });
-        if (loose.length) body += subBlock(s.id, null, loose, row);
-      }
-      h += folder(s, arr.length, 'a:' + s.id, body, 'data-scope="' + s.id + '" data-sub=""');
-    });
-    return h;
-  }
-
-  function viewProximos() {
-    var td = C.today(), h = '';
-    setTop('Próximos 7 días', 'Desde mañana');
-    h = lvSeg('proximos');
-    if (lvMode('proximos') === 'cal') return h + p7Cal();
-    var v = vs('proximos'), all = [];
-    for (var i = 1; i <= 7; i++) {
-      var d = C.addDays(td, i), items = C.tasksOn(D, d);
-      if (v.g === 'fecha') {
-        var body = renderList('proximos', items, false, '', function () { return ''; });
-        h += '<div class="sec"><span>' + longDate(d) + '</span>' + (items.length ? '<span class="sn">' + items.length + '</span>' : '') + '</div>' + (body || '<div class="note" style="margin:0 4px 6px">Sin tareas</div>');
-      } else all = all.concat(items);
-    }
-    if (v.g !== 'fecha') h += renderList('proximos', all, true, 'No hay tareas en los próximos 7 días.');
-    return h;
-  }
-
-  function viewTodo() {
-    var items = allPending();
-    setTop('Todo', items.length + ' pendientes');
-    if (lvMode('todo') === 'cal') return lvSeg('todo') + monthCal() + timeline(ui.calSel);
-    return lvSeg('todo') + renderList('todo', items, true, 'No hay tareas pendientes.', function (kk) { return kk ? (kk < C.today() ? 'Atrasada · ' : '') + longDate(kk) : 'Sin fecha'; });
-  }
-
-  /* Vista de un ámbito: TODAS sus tareas (con fecha, sin fecha, hechas…) con buscador y filtros. */
-  function ambF() { ui.af = ui.af || { q: '', st: 'pend', fd: 'all', sub: '' }; return ui.af; }
-  function plain(h) { var x = document.createElement('div'); x.innerHTML = h || ''; return x.textContent || ''; }
-  function ambItems() {
-    var f = ambF(), td = C.today(), q = f.q.trim().toLowerCase(), out = [];
-    D.tasks.forEach(function (t) {
-      if (t.deleted || t.scope !== ui.scope) return;
-      if (f.sub && (f.sub === '-' ? subById(t.sub) : t.sub !== f.sub)) return;
-      if (q && (t.title + ' ' + plain(t.notes)).toLowerCase().indexOf(q) < 0) return;
-      var d = t.date || null, st = '';
-      if (t.rec) { d = C.nextOccurrence(t, td) || t.date; }
-      else st = C.getState(t) || '';
-      if (f.fd === 'dated' && !d) return;
-      if (f.fd === 'undated' && d) return;
-      var done = !!st;
-      if (f.st === 'pend' && done) return;
-      if (f.st === 'done' && !done) return;
-      out.push({ t: t, d: d, done: done });
-    });
-    return out;
-  }
-  function ambResults() {
-    var items = ambItems(), td = C.today(), h = '';
-    var late = [], next = [], none = [], done = [];
-    items.forEach(function (x) { (x.done ? done : !x.d ? none : x.d < td ? late : next).push(x); });
-    var byDate = function (a, b) { return a.d === b.d ? C.cmp(a, b) : a.d < b.d ? -1 : 1; };
-    late.sort(byDate); next.sort(byDate); none = C.sortItems(none);
-    var ao = vs('ambito').o;
-    if (ao !== 'auto') { late = sortList(late, ao); next = sortList(next, ao); none = sortList(none, ao); }
-    done.sort(function (a, b) { return (b.d || '') < (a.d || '') ? -1 : (b.d || '') > (a.d || '') ? 1 : 0; });
-    var row = function (x) { return taskRow(x.t, x.d, true, false, false, true); };
-    // Agrupada por subcategoría (todas, también las vacías), con las hechas al final de cada una
-    var subs = subsOf(ui.scope);
-    if (vs('ambito').g === 'sub' && subs.length && !ambF().sub) {
-      var ordered = late.concat(next, none, done), rowS = function (x) { return taskRow(x.t, x.d, true, false, true, true); }, hs = '';
-      subs.forEach(function (sb) {
-        var its = ordered.filter(function (x) { return x.t.sub === sb.id; });
-        if (sb.archived && !its.length) return;
-        hs += subBlock(ui.scope, sb, its, rowS);
-      });
-      var loose = ordered.filter(function (x) { var sb = subById(x.t.sub); return !sb || sb.scope !== ui.scope; });
-      if (loose.length) hs += subBlock(ui.scope, null, loose, rowS);
-      return '<div class="grp amb" style="--c:' + C.scopeById(ui.scope).color + '"><div class="gbody">' + hs + '</div></div>' +
-        (ambF().q && !items.length ? '<div class="empty">No hay tareas que coincidan con «' + esc(ambF().q) + '».</div>' : '');
-    }
-    if (late.length) h += '<div class="sec">Atrasadas · ' + late.length + '</div>' + late.map(row).join('');
-    if (next.length) h += '<div class="sec">Con fecha · ' + next.length + '</div>' + next.map(row).join('');
-    if (none.length) h += '<div class="sec">Sin fecha · ' + none.length + '</div>' + none.map(row).join('');
-    if (done.length) h += doneFold('ambito:', done, true);
-    return h || '<div class="empty">' + (ambF().q ? 'No hay tareas que coincidan con «' + esc(ambF().q) + '».' : 'No hay tareas con estos filtros.') + '</div>';
-  }
-  function fchip(k, v, label, cur) { return '<button class="chip' + (cur === v ? ' on' : '') + '" data-a="af" data-k="' + k + '" data-v="' + esc(v) + '">' + label + '</button>'; }
-  function viewAmbito() {
-    var sc = C.scopeById(ui.scope), f = ambF(), subs = subsOf(ui.scope);
-    var n = D.tasks.filter(function (t) { return !t.deleted && t.scope === ui.scope; }).length;
-    setTop(sc.name, n === 1 ? '1 tarea en total' : n + ' tareas en total');
-    var h = lvSeg('ambito') + '<div class="chips" style="margin:4px 2px 10px">';
-    C.SCOPES.forEach(function (s) {
-      h += '<button class="chip sc ' + (s.id === ui.scope ? 'on' : '') + '" style="--c:' + s.color + '" data-a="scope" data-scope="' + s.id + '"><span class="sw"></span>' + s.name + '</button>';
-    });
-    if (lvMode('ambito') === 'cal') { CAL_SCOPE = ui.scope; var mc = monthCal(); CAL_SCOPE = null; return h + '</div>' + mc + timeline(ui.calSel, ui.scope); }
-    h += '</div><input id="af-q" type="search" class="search" placeholder="Buscar en ' + esc(sc.name) + ' (título y notas)…" value="' + esc(f.q) + '" autocomplete="off">';
-    h += '<div class="seg sm">' + [['pend', 'Pendientes'], ['done', 'Hechas'], ['all', 'Todas']].map(function (o) {
-      return '<button class="' + (f.st === o[0] ? 'on' : '') + '" data-a="af" data-k="st" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
-    h += '<div class="chips fl">' + fchip('fd', 'all', 'Con y sin fecha', f.fd) + fchip('fd', 'dated', 'Con fecha', f.fd) + fchip('fd', 'undated', 'Sin fecha', f.fd) + '</div>';
-    if (vs('ambito').g === 'sub' && subs.length) f.sub = '';
-    if (vs('ambito').g === 'sub' && subs.length) h += '<div class="chips fl"><button class="chip" data-a="subman" data-v="' + ui.scope + '">✎ Editar subcategorías</button></div>';
-    else h += '<div class="chips fl">' + fchip('sub', '', 'Todas las subcategorías', f.sub) + subs.map(function (x) { return fchip('sub', x.id, esc(x.name), f.sub); }).join('') +
-      (subs.length ? fchip('sub', '-', 'Sin subcategoría', f.sub) : '') + '<button class="chip" data-a="subman" data-v="' + ui.scope + '">✎ Editar subcategorías</button></div>';
-    return h + '<div id="amb-res">' + ambResults() + '</div>';
-  }
-
-  var CAL_SCOPE = null; // v39: en el calendario de un ámbito, solo sus tareas
-  function hasTasks(d) { return D.tasks.some(function (t) { return !t.deleted && !t.rec && (!CAL_SCOPE || t.scope === CAL_SCOPE) && C.occursOn(t, d); }); }
-  /* v39: cada lista se puede ver como «Lista» o «Calendario» (se recuerda por lista en D.meta.lv) */
-  function lvMode(k) { return (D.meta.lv && D.meta.lv[k]) === 'cal' ? 'cal' : 'lista'; }
-  function lvSeg(k) {
-    var m = lvMode(k);
-    return '<div class="seg lvseg"><button class="' + (m === 'lista' ? 'on' : '') + '" data-a="lvmode" data-k="' + k + '" data-v="lista">Lista</button>' +
-      '<button class="' + (m === 'cal' ? 'on' : '') + '" data-a="lvmode" data-k="' + k + '" data-v="cal">Horario</button></div>';
-  }
-  function monthCal() {
-    ui.calOpen = true; ui.calMonth = ui.calMonth || ui.calSel.slice(0, 7);
-    var dh = ''; DL.forEach(function (l) { dh += '<div class="wd">' + l + '</div>'; });
-    var first = ui.calMonth + '-01', p = first.split('-'), start = C.mondayOf(first), cells = '';
-    for (var i = 0; i < 42; i++) { var d = C.addDays(start, i); if (i >= 35 && d.slice(0, 7) !== ui.calMonth) break; cells += dayCell(d, ui.calMonth); }
-    return '<div class="calswipe"><div class="calhead"><button class="ar" data-a="calmove" data-n="-1" aria-label="Mes anterior">‹</button><span class="name">' +
-      MESES[+p[1] - 1] + ' ' + p[0] + '</span><button class="ar" data-a="calmove" data-n="1" aria-label="Mes siguiente">›</button></div><div class="calgrid">' + dh + cells + '</div></div>';
-  }
-  function p7Cal() {
-    var td = C.today(), sel = ui.p7sel && ui.p7sel > td && ui.p7sel <= C.addDays(td, 7) ? ui.p7sel : C.addDays(td, 1), cs = '';
-    ui.p7sel = sel;
-    for (var i = 1; i <= 7; i++) {
-      var d = C.addDays(td, i), n = C.tasksOn(D, d).filter(function (x) { return !C.getState(x.t, x.d); }).length;
-      cs += '<button class="p7d' + (d === sel ? ' sel' : '') + '" data-a="p7sel" data-date="' + d + '"><small>' + DL[C.weekday(C.parse(d))] + '</small><b>' + C.parse(d).getDate() + '</b><i>' + (n || '') + '</i></button>';
-    }
-    return '<div class="p7">' + cs + '</div>' + timeline(sel);
-  }
-  function dayCell(d, month) {
-    var cls = 'day' + (d === C.today() ? ' today' : '') + (d === ui.calSel ? ' sel' : '') + (hasTasks(d) ? ' has' : '') +
-      (month && d.slice(0, 7) !== month ? ' out' : '');
-    return '<button class="' + cls + '" data-a="calsel" data-date="' + d + '">' + C.parse(d).getDate() + '<span class="dot"></span></button>';
-  }
-  function calMove(n) {
-    if (ui.calOpen) {
-      var p = ui.calMonth.split('-'), m = new Date(+p[0], +p[1] - 1 + n, 1);
-      ui.calMonth = C.fmt(m).slice(0, 7);
-      var day = Math.min(C.parse(ui.calSel).getDate(), C.dim(m.getFullYear(), m.getMonth() + 1));
-      ui.calSel = ui.calMonth + '-' + C.pad(day);
-    } else { ui.calSel = C.addDays(ui.calSel, 7 * n); ui.calMonth = ui.calSel.slice(0, 7); }
-    render();
-  }
-  function viewCal() {
-    var sel = ui.calSel, h = '', dh = '';
-    DL.forEach(function (l) { dh += '<div class="wd">' + l + '</div>'; });
-    if (ui.calOpen) {
-      var first = ui.calMonth + '-01', p = first.split('-');
-      var start = C.mondayOf(first), cells = '';
-      for (var i = 0; i < 42; i++) { var d = C.addDays(start, i); if (i >= 35 && d.slice(0, 7) !== ui.calMonth) break; cells += dayCell(d, ui.calMonth); }
-      h += '<div class="calswipe"><div class="calhead"><button class="ar" data-a="calmove" data-n="-1" aria-label="Anterior">‹</button><button class="name" data-a="caltoggle">' +
-        MESES[+p[1] - 1] + ' ' + p[0] + ' ▴</button><button class="ar" data-a="calmove" data-n="1" aria-label="Siguiente">›</button></div>' +
-        '<div class="calgrid">' + dh + cells + '</div></div>';
-    } else {
-      var mon = C.mondayOf(sel), cs = '';
-      for (var j = 0; j < 7; j++) cs += dayCell(C.addDays(mon, j), null);
-      var sd = C.parse(sel);
-      h += '<div class="calswipe"><div class="calhead"><button class="ar" data-a="calmove" data-n="-1" aria-label="Anterior">‹</button><button class="name" data-a="caltoggle">' +
-        MESES[sd.getMonth()] + ' ' + sd.getFullYear() + ' ▾</button><button class="ar" data-a="calmove" data-n="1" aria-label="Siguiente">›</button></div>' +
-        '<div class="calgrid">' + dh + cs + '</div></div>';
-    }
-    setTop('Calendario', longDate(sel));
-    var mode = D.meta.calMode === 'dia' ? 'dia' : 'lista';
-    h += '<div class="seg"><button class="' + (mode === 'lista' ? 'on' : '') + '" data-a="calmode" data-v="lista">Lista</button>' +
-      '<button class="' + (mode === 'dia' ? 'on' : '') + '" data-a="calmode" data-v="dia">Día por horas</button></div>';
-    if (mode === 'lista') {
-      var all = C.tasksOn(D, sel), once = all.filter(function (x) { return !x.t.rec; }), nrec = all.length - once.length;
-      return h + '<div class="sec">' + longDate(sel) + '</div><div class="sg">' + list(once, false, 'Nada apuntado este día.') + '</div>' +
-        (nrec ? '<div class="note" style="text-align:center;margin-top:8px">' + (nrec === 1 ? '1 tarea que se repite' : nrec + ' tareas que se repiten') + ' no se muestra' + (nrec === 1 ? '' : 'n') + ' aquí (sí en «Día por horas» y en «Hoy»).</div>' : '');
-    }
-    return h + timeline(sel);
-  }
-
-  /* Vista de día por horas */
-  var HH = 56; // altura de una hora en píxeles
-  function fgFor(hex) { // texto oscuro sobre colores claros (amarillo, verde), blanco sobre el resto
-    var n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
-    return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#111114' : '#ffffff';
-  }
-  function mins(s) { var p = s.split(':'); return +p[0] * 60 + +p[1]; }
-  function timeline(sel, scope) {
-    var items = C.tasksOn(D, sel);
-    if (scope) items = items.filter(function (x) { return x.t.scope === scope; });
-    var untimed = items.filter(function (x) { return !x.t.time; });
-    var gAll = scope ? [] : gOn(sel).filter(function (ev) { return ev.allDay; });
-    var gTimed = scope ? [] : gOn(sel).filter(function (ev) { return !ev.allDay; });
-    var evs = items.filter(function (x) { return x.t.time; }).map(function (x) {
-      var s = mins(x.t.time), e = x.t.end ? mins(x.t.end) : s + 30;
-      if (e <= s) e = s + 30;
-      return { x: x, s: s, e: Math.min(e, 1440) };
-    });
-    gTimed.forEach(function (ev) { var m = gMins(ev, sel); evs.push({ g: ev, s: m[0], e: m[1] }); });
-    evs.sort(function (a, b) { return a.s - b.s || a.e - b.e; });
-    // reparto en columnas para lo que se solapa: los eventos del calendario (bloques grandes) a la izquierda,
-    // por orden de calendario y la universidad la última de ellos; las tareas SIEMPRE a la derecha
-    function lanes(list) {
-      var ends = [];
-      list.forEach(function (ev) {
-        var c = 0; while (c < ends.length && ends[c] > ev.s) c++;
-        ends[c] = ev.e; ev.c = c;
-      });
-      return ends.length;
-    }
-    var cluster = [], clEnd = 0;
-    function flush() {
-      if (!cluster.length) return;
-      var gs = cluster.filter(function (ev) { return ev.g; }), ts = cluster.filter(function (ev) { return !ev.g; });
-      var ng = lanes(gs), nt = lanes(ts);
-      if (ng) { // columnas de Google en orden fijo por calendario
-        var cr = [];
-        for (var q = 0; q < ng; q++) cr.push({ c: q, r: 99999 });
-        gs.forEach(function (ev) { var r = ev.g.calName === 'Universidad' ? 1000 : ev.g.cal; if (r < cr[ev.c].r) cr[ev.c].r = r; });
-        var map = {};
-        cr.slice().sort(function (p, o) { return p.r - o.r || p.c - o.c; }).forEach(function (o, i) { map[o.c] = i; });
-        gs.forEach(function (ev) { ev.c = map[ev.c]; });
-      }
-      ts.forEach(function (ev) { ev.c += ng; });
-      cluster.forEach(function (ev) { ev.n = ng + nt; });
-      cluster = [];
-    }
-    evs.forEach(function (ev) {
-      if (cluster.length && ev.s >= clEnd) flush();
-      clEnd = cluster.length ? Math.max(clEnd, ev.e) : ev.e;
-      cluster.push(ev);
-    });
-    flush();
-    var h = '';
-    if (gAll.length) h += '<div class="sec">Todo el día</div>' + gAll.map(function (ev) { return gRow(ev, sel); }).join('');
-    if (untimed.length) h += '<div class="sec">Sin hora</div>' + list(untimed, false);
-    h += '<div class="sec">' + longDate(sel) + '</div><div class="tl" id="tl" style="height:' + (24 * HH) + 'px">';
-    C.zonesOn(D, sel).forEach(function (x) {
-      if (scope && x.z.k !== scope) return; // v38: zonas del día (fondo suave del color del ámbito; el sueño sin fondo)
-      var zc = zoneColor(x.z.k), top = x.s / 60 * HH, zh = (x.e - x.s) / 60 * HH;
-      h += '<div class="zone' + (x.z.k === 'sueno' ? ' sleep' : '') + '" style="--c:' + zc + ';top:' + top + 'px;height:' + zh + 'px"></div>'; // v41: solo el color, sin el nombre
-    });
-    for (var i = 0; i < 24; i++) {
-      h += '<div class="hl" style="top:' + (i * HH) + 'px;height:' + HH + 'px" data-a="slot" data-h="' + i + '"><span>' + C.pad(i) + ':00</span></div>';
-    }
-    evs.forEach(function (ev) {
-      if (ev.g) {
-        var gtop = ev.s / 60 * HH, ght = Math.max((ev.e - ev.s) / 60 * HH - 2, 28);
-        h += '<div class="ev gcal" style="--c:' + gcol(ev.g) + ';--fg:#ffffff;text-shadow:0 1px 2px rgba(0,0,0,.55);top:' + gtop + 'px;height:' + ght + 'px;left:calc(54px + (100% - 58px) * ' + ev.c + ' / ' + ev.n +
-          ');width:calc((100% - 58px) / ' + ev.n + ' - 3px)"><div class="evb"><div class="evt">' + esc(ev.g.title) + '</div><div class="evm">' + hm(ev.s) + '–' + hm(ev.e) + (ev.g.location ? ' · ' + esc(ev.g.location) : '') + '</div></div></div>';
-        return;
-      }
-      var t = ev.x.t, sc = C.scopeById(t.scope), st = C.getState(t, sel);
-      var top = ev.s / 60 * HH, ht = Math.max((ev.e - ev.s) / 60 * HH - 2, 28);
-      h += '<div class="ev ' + esc(st || '') + (ev.e - ev.s <= 30 ? ' short' : '') + '" data-tl="' + esc(t.id) + '" style="--c:' + sc.color + ';--fg:' + fgFor(sc.color) + ';top:' + top + 'px;height:' + ht + 'px;left:calc(54px + (100% - 58px) * ' + ev.c + ' / ' + ev.n +
-        ');width:calc((100% - 58px) / ' + ev.n + ' - 3px)"><button class="evchk" data-a="toggle" data-id="' + esc(t.id) + '" data-date="' + sel + '" aria-label="Completar">' +
-        (st === 'done' ? '✓' : st === 'wontdo' ? '✕' : '') + '</button><div class="evb" data-a="edit" data-id="' + esc(t.id) + '" data-date="' + sel + '"><div class="evt">' + esc(t.title) +
-        '</div><div class="evm">' + esc(t.time + (t.end ? '–' + t.end : '')) + '</div></div></div>';
-    });
-    if (sel === C.today()) {
-      var now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
-      h += '<div class="now" style="top:' + (nm / 60 * HH) + 'px"></div>';
-    }
-    ui.tlFocus = sel === C.today() ? new Date().getHours() * 60 + new Date().getMinutes() : evs.length ? evs[0].s : 7 * 60; // v42: hoy, en la línea de la hora actual
-    return h + '</div>';
-  }
-
-  function qName(q) { return q.slice(6) + 'º trimestre ' + q.slice(0, 4); }
-  function shortDate(s) {
-    var d = C.parse(s);
-    return d.getDate() + ' ' + MESES[d.getMonth()].slice(0, 3) + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : '');
-  }
-  function goalCount(end, td) {
-    if (!end) return '';
-    var n = C.diffDays(td, end);
-    if (n < 0) return '<span class="cd late">Venció hace ' + (-n) + (n === -1 ? ' día' : ' días') + '</span>';
-    if (n === 0) return '<span class="cd soon">Hoy</span>';
-    if (n === 1) return '<span class="cd soon">Mañana</span>';
-    return '<span class="cd' + (n <= 7 ? ' soon' : '') + '">' + n + ' días</span>';
-  }
-  function goalRow(g, td) {
-    var s = C.scopeById(g.scope), end = C.goalEnd(g), start = C.goalStart(g);
-    var st = C.GOAL_STATES.filter(function (x) { return x.id === g.status; })[0] || C.GOAL_STATES[0];
-    var meta = s.name + (end ? ' · hasta el ' + shortDate(end) : ' · sin fecha límite') + (start && start > td ? ' · empieza el ' + shortDate(start) : '');
-    var its = clItems(g), nd = its.filter(function (x) { return x.done; }).length, gl = '';
-    if (its.length) {
-      meta += ' · ' + nd + '/' + its.length + ' pasos';
-      if (g.status !== 'cumplido') gl = '<div class="tcl gcl">' + its.map(function (x, i) {
-        return '<button class="tcli' + (x.done ? ' on' : '') + '" data-a="gcltog" data-id="' + esc(g.id) + '" data-v="' + i + '"><i></i><span>' + esc(x.txt || '·') + '</span></button>';
-      }).join('') + '</div>';
-    }
-    // v43/v45: lo principal es el nombre y los días que quedan; se marca como cumplido desde dentro del objetivo
-    var done = g.status === 'cumplido', n = end ? C.diffDays(td, end) : null, dd = '';
-    if (!done && n != null) dd = '<div class="gdays' + (n < 0 ? ' late' : n <= 7 ? ' soon' : '') + '"><b>' + (n < 0 ? -n : n === 0 ? 'Hoy' : n) + '</b><small>' + (n < 0 ? (n === -1 ? 'día tarde' : 'días tarde') : n === 0 ? 'último día' : n === 1 ? 'día' : 'días') + '</small></div>';
-    return '<div class="goal ' + esc(g.status) + (gl ? ' hascl' : '') + '" style="--c:' + s.color + '"><span class="bar"></span>' +
-      '<div class="t" data-a="goaledit" data-id="' + esc(g.id) + '"><span class="tt">' + esc(g.title) + '</span><div class="m">' + esc(meta) + '</div></div>' + dd + gl + '</div>';
-  }
-  function quarterCard(td) {
-    var q = ui.quarter, st = C.quarterStats(D, q, td);
-    var h = '<div class="card"><div class="calhead" style="margin:0 0 6px"><button class="ar" data-a="qmove" data-n="-1" aria-label="Trimestre anterior">‹</button><span class="name">' + qName(q) +
-      (q === C.quarterOf(td) ? ' (actual)' : '') + '</span><button class="ar" data-a="qmove" data-n="1" aria-label="Trimestre siguiente">›</button></div>';
-    if (!st.days) return h + '<div class="note" style="text-align:center;margin:4px 0 10px">Aún no hay días registrados en este trimestre.</div></div>';
-    C.SCOPES.forEach(function (s) {
-      var n = st.scopes[s.id], p = Math.round(100 * n / st.days);
-      h += '<div class="qrow" style="--c:' + s.color + '"><span class="qn"><i></i>' + s.name + '</span><span class="qbar"><b style="width:' + p + '%"></b></span><span class="qp">' + p + ' %<small>' + n + '/' + st.days + '</small></span></div>';
-    });
-    var hasta = st.to === td ? 'hoy' : 'el ' + shortDate(st.to);
-    return h + '<div class="note">' + (st.from > st.qs ? 'Cuenta desde tu primer día registrado, el ' + shortDate(st.from) + ', hasta ' + hasta : 'Del ' + shortDate(st.from) + ' hasta ' + hasta) +
-      '. Sale del registro de cumplimiento de arriba.</div></div>';
-  }
-  function viewObj() {
-    var td = C.today();
-    var act = D.goals.filter(function (g) { return g.status !== 'cumplido'; });
-    var done = D.goals.filter(function (g) { return g.status === 'cumplido'; });
-    var k1 = function (g) { return C.goalEnd(g) || '9999-99-99'; }, k2 = function (g) { return C.goalEnd(g) || '0000-00-00'; };
-    act.sort(function (a, b) { return k1(a) < k1(b) ? -1 : k1(a) > k1(b) ? 1 : a.title.localeCompare(b.title, 'es'); });
-    done.sort(function (a, b) { return k2(a) < k2(b) ? 1 : k2(a) > k2(b) ? -1 : 0; });
-    setTop('Objetivos', act.length === 1 ? '1 objetivo activo' : act.length + ' objetivos activos');
-    var ni = (D.ideas || []).length;
-    var h = '<button class="linkrow" data-a="dnav" data-view="buzon" data-tab="obj"><span>Buzón de objetivos</span><span class="mv">' + (ni === 1 ? '1 idea' : ni + ' ideas') + ' ›</span></button>';
-    h += '<div class="sec">Activos</div>';
-    h += act.length ? act.map(function (g) { return goalRow(g, td); }).join('') : '<div class="empty">No hay objetivos activos. Pulsa + para añadir uno.</div>';
-    h += '<div class="sec">Registro de cumplimiento</div>' + weekGrid() +
-      '<div class="note">Toca una casilla para marcar si cumpliste el objetivo del día en ese ámbito. Es independiente de las tareas.</div>';
-    h += '<div class="sec">Cumplimiento del trimestre</div>' + quarterCard(td);
-    if (done.length) h += '<div class="sec">Cumplidos</div>' + done.map(function (g) { return goalRow(g, td); }).join('');
-    return h;
-  }
-
-  function viewPapelera() {
-    var items = D.tasks.filter(function (t) { return t.deleted; });
-    setTop('Papelera', items.length + ' tareas');
-    if (!items.length) return '<div class="empty">La papelera está vacía.</div>';
-    var h = '';
-    items.forEach(function (t) {
-      var sc = C.scopeById(t.scope);
-      h += '<div class="card" style="border-left:5px solid ' + sc.color + '"><div>' + esc(t.title) + '</div><div class="note" style="margin:2px 0 10px">' +
-        sc.name + (t.date ? ' · ' + shortDate(t.date) : '') + '</div><div class="row"><button class="btn" data-a="restore" data-id="' + esc(t.id) +
-        '">Recuperar</button><button class="btn danger" data-a="purge" data-id="' + esc(t.id) + '">Borrar para siempre</button></div></div>';
-    });
-    return h + '<button class="btn danger block" data-a="emptytrash">Vaciar papelera</button>';
-  }
-
-  /* ---------- Más: listas, cuenta, calendarios y avisos, copia de seguridad ---------- */
-  var MI = {
-    next: 'M5 12h14M13 6l6 6-6 6', list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
-    folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
-    cal: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5', sync: 'M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5', bell: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
-    down: 'M12 4v11M7 10l5 5 5-5M5 20h14', up: 'M12 15V4M7 9l5-5 5 5M5 20h14', out: 'M10 5H5v14h5M15 8l4 4-4 4M19 12H9', bank: 'M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18', sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', wallet: 'M4 7a2 2 0 0 1 2-2h11v4M4 7v11a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1-2-2zM16 14h.01', cloud: 'M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z'
-  };
-  // Una fila de «Más»: icono de color, título, texto pequeño opcional, valor y flecha (o interruptor).
-  function mrow(o) {
-    var d = o.view ? ' data-view="' + o.view + '"' : '', sw = o.tog != null ? ' role="switch" aria-checked="' + !!o.tog + '"' : '';
-    return '<button class="mr' + (o.danger ? ' danger' : '') + '" data-a="' + o.a + '"' + d + sw + '><span class="mic" style="--c:' + (o.c || '#8d8d96') + '"><svg class="i" viewBox="0 0 24 24"><path d="' + MI[o.i] + '"/></svg></span>' +
-      '<span class="mt"><b>' + o.t + '</b>' + (o.sub ? '<small>' + o.sub + '</small>' : '') + '</span>' + (o.val != null ? '<span class="mv">' + o.val + '</span>' : '') +
-      (o.tog != null ? '<span class="tog' + (o.tog ? ' on' : '') + '"><i></i></span>' : o.danger || o.act ? '' : '<span class="chev">›</span>') + '</button>';
-  }
-  function syncTone(t) { return /No se pudo|caducó/.test(t) ? 'err' : /Sin conexión|pendientes|Pendiente|Sincronizando/.test(t) ? 'wait' : 'ok'; }
-  function profileCard() {
-    var s = Sync.info();
-    if (!s.email) {
-      return '<div class="card prof col"><div class="prof"><span class="av">' + '<svg class="i" viewBox="0 0 24 24" width="22" height="22"><path d="' + MI.cloud + '"/></svg></span><div class="who"><b>Sin cuenta</b>' +
-        '<div class="stt wait"><i></i>Solo en este dispositivo</div></div></div><div class="note" style="margin:12px 0">Crea una cuenta o inicia sesión para guardar tus datos en la nube y verlos igual en el móvil y en el ordenador.</div>' +
-        '<div class="row"><button class="btn primary" style="flex:1;margin:0" data-a="login" data-v="up">Crear cuenta</button><button class="btn" style="flex:1;margin:0" data-a="login" data-v="in">Iniciar sesión</button></div></div>';
-    }
-    return '<div class="card prof"><span class="av">' + esc(s.email.charAt(0)) + '</span><div class="who"><b>' + esc(s.email) + '</b><div class="stt ' + syncTone(s.text) + '"><i></i>' + esc(s.text) + '</div></div>' +
-      '<button class="ibtn" data-a="syncnow" aria-label="Sincronizar ahora"><svg class="i" viewBox="0 0 24 24"><path d="' + MI.sync + '"/></svg></button></div>';
-  }
-  function viewMas() {
-    setTop('Ajustes', '');
-    var email = !!(window.Sync && Sync.info().email);
-    var h = (window.Sync ? profileCard() : '');
-    var nz = (D.meta.zones || []).length;
-    // v48: Personalización
-    var acc = accent(), nav = navList().map(function (x) { return NAVV[x].t; }).join(' · ');
-    h += '<div class="sec">Personalización</div><div class="card set">' +
-      mrow({ a: 'pscopes', i: 'tag', c: C.SCOPES[0].color, t: 'Ámbitos', sub: C.SCOPES.map(function (x) { return esc(x.name); }).join(', '), val: C.SCOPES.length }) +
-      mrow({ a: 'plook', i: 'palette', c: acc, t: 'Color y fondo', sub: (D.meta.theme === 'negro' ? 'Fondo negro' : 'Fondo gris oscuro'), val: '<i class="sw" style="background:' + acc + ';width:14px;height:14px"></i>' }) +
-      mrow({ a: 'psecs', i: 'grid', c: '#4a9bff', t: 'Secciones y barra', sub: 'Barra: ' + nav + (homeView() !== 'hoy' ? ' · se abre en ' + NAVV[homeView()].t : '') }) +
-      (secOn('enfoque') ? mrow({ a: 'pfocus', i: 'timer', c: '#ff7a21', t: 'Enfoque', sub: 'Duraciones ' + pomoPre().join(' · ') + ' min · descanso ' + FD().brk + ' min' }) : '') +
-      (secOn('objetivos') ? mrow({ a: 'preg', i: 'flag', c: '#ff4d4d', t: 'Registro de cumplimiento', sub: 'Cuenta desde el ' + longDate(C.regStart(D)).replace(/^\S+ /, '') + ' de ' + C.regStart(D).slice(0, 4) }) : '') +
-      (secOn('gestor') ? mrow({ a: 'moset', i: 'wallet', c: '#2ec4b6', t: 'Gestor', sub: 'Día de cobro, reparto y subcategorías' }) : '') + '</div>';
-    h += '<div class="sec">Tu día</div><div class="card set">' + mrow({ a: 'zones', i: 'sliders', c: '#34c759', t: 'Zonas del día', sub: !nz && zoneBackup() ? 'Hay una copia con tus zonas: toca para recuperarlas' : 'Franjas de color en el «Horario»', val: nz || '' }) + '</div>';
-    if (email) {
-      var gev = G.err ? esc(G.err) : G.at ? G.events.length + ' eventos · ' + hm(new Date(G.at).getHours() * 60 + new Date(G.at).getMinutes()) : 'Pendiente de cargar';
-      h += '<div class="sec">Calendarios y avisos</div><div class="card set">' +
-        mrow({ a: 'cals', i: 'cal', c: '#a56bff', t: 'Calendarios', sub: 'Solo lectura, en el «Horario»', val: calUrls().length + (D.meta.uniUrl ? 1 : 0) }) +
-        mrow({ a: 'gcalnow', act: 1, i: 'sync', c: '#4a9bff', t: 'Actualizar eventos', sub: gev + (G.warn && G.warn.length ? ' · ' + esc(G.warn.join(' · ')) : '') }) +
-        mrow({ a: D.meta.avisosOn ? 'avisosoff' : 'avisoson', i: 'bell', c: '#ff7a21', t: 'Avisos', sub: 'Los que elijas en cada tarea', tog: !!D.meta.avisosOn }) +
-        (D.meta.avisosOn ? '<label class="mr"><span class="mic" style="--c:#ff7a21"><svg class="i" viewBox="0 0 24 24"><path d="' + MI.bell + '"/></svg></span><span class="mt"><b>Hora para tareas sin hora</b><small>A qué hora llegan sus avisos</small></span>' +
-          '<input type="time" id="s-remhour" class="mtime" value="' + remHour() + '"></label>' +
-          mrow({ a: 'avisostest', act: 1, i: 'bell', c: '#ff7a21', t: 'Probar aviso ahora', sub: 'Llega en menos de un minuto' }) : '') + '</div>';
-    }
-    h += '<div class="sec">Copia de seguridad</div><div class="card set">' +
-      mrow({ a: 'export', act: 1, i: 'down', c: '#34c759', t: 'Exportar copia', sub: D.meta.lastBackup ? 'Última copia: ' + longDate(D.meta.lastBackup) : 'Aún no has hecho ninguna copia' }) +
-      mrow({ a: 'import', act: 1, i: 'up', c: '#4a9bff', t: 'Importar copia', sub: 'Sustituye los datos actuales' }) + '</div>' +
-      '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
-    h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
-    if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 48</div>';
-  }
-
-  /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
-  function calUrls() { return String(D.meta.gUrls || '').split(' ').filter(Boolean); }
-  function calLabel(u) {
-    var m = u.match(/ical\/([^/]+)\//);
-    if (m) { try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; } }
-    var h = u.match(/^https:\/\/([^/]+)/i); return h ? h[1] : u;
-  }
-  function openCals() {
-    var us = calUrls();
-    var h = '<h2>Calendarios</h2>' +
-      '<button class="btn primary block" data-a="calnew" style="margin-bottom:12px">＋ Nuevo calendario</button>' +
-      '<div class="note" style="margin:0 0 10px">Los calendarios son solo de lectura: se ven en el «Horario» (Hoy > Horario). Cada enlace es el «enlace secreto en formato iCal» de Google Calendar (o el del horario de la universidad).</div>';
-    us.forEach(function (u, i) {
-      h += '<div class="card"><div>Calendario de Google ' + (i + 1) + '</div><div class="note" style="margin:2px 0 10px">' + esc(calLabel(u)) + '</div>' +
-        '<div class="row"><button class="btn" data-a="calchg" data-id="' + i + '">Cambiar enlace</button><button class="btn danger" data-a="caldel" data-id="' + i + '">Quitar</button></div></div>';
-    });
-    if (D.meta.uniUrl) {
-      h += '<div class="card"><div>Horario de la universidad</div><div class="note" style="margin:2px 0 10px">' + esc(calLabel(D.meta.uniUrl)) + '</div>' +
-        '<div class="row"><button class="btn" data-a="calchg" data-id="uni">Cambiar enlace</button><button class="btn danger" data-a="caldel" data-id="uni">Quitar</button></div></div>';
-    }
-    if (!us.length && !D.meta.uniUrl) h += '<div class="empty" style="padding:14px 10px">Aún no hay calendarios. Pulsa «Nuevo calendario».</div>';
-    h += '<div class="card">' + (gColorRows() || '<div class="note" style="margin:0">Cuando se carguen los eventos, aquí podrás elegir el color de cada calendario.</div>') + '</div>';
-    h += '<div class="actions"><button class="btn" data-a="gcalnow">Actualizar ahora</button><button class="btn" data-a="close">Cerrar</button></div>';
+    h += '<div class="actions"><button class="btn primary" data-a="zedit">＋ Nueva zona</button><button class="btn" data-a="close">Cerrar</button></div>';
     openSheet(h);
   }
-  function calSave() { save(); G.fail = 0; ensureG(true); render(); openCals(); }
-  function calAction(a, id) {
-    var us = calUrls();
-    if (a === 'calnew') {
-      var nv = prompt('Pega el enlace secreto iCal del calendario nuevo (si es el horario de la universidad, también vale):', '');
-      if (nv === null) return;
-      nv = nv.trim();
-      if (!nv) return;
-      if (!/^https:\/\/\S+$/i.test(nv)) { alert('El enlace debe empezar por https:// y no llevar espacios'); return; }
-      if (/^https:\/\/app\.ual\.es\//i.test(nv)) {
-        if (D.meta.uniUrl && !confirm('Ya hay un horario de la universidad. ¿Lo cambias por este?')) return;
-        D.meta.uniUrl = nv;
-      } else if (us.indexOf(nv) < 0) { us.push(nv); D.meta.gUrls = us.join(' '); }
-      calSave();
-    } else if (a === 'calchg') {
-      var cur = id === 'uni' ? D.meta.uniUrl : us[+id];
-      var cv = prompt('Pega el enlace nuevo de este calendario:', cur || '');
-      if (cv === null) return;
-      cv = cv.trim();
-      if (!/^https:\/\/\S+$/i.test(cv)) { alert('El enlace debe empezar por https:// y no llevar espacios'); return; }
-      if (id === 'uni') D.meta.uniUrl = cv; else { us[+id] = cv; D.meta.gUrls = us.join(' '); }
-      calSave();
-    } else if (a === 'caldel') {
-      if (!confirm('¿Quitar este calendario de la app? (No se borra nada en Google.)')) return;
-      if (id === 'uni') D.meta.uniUrl = ''; else { us.splice(+id, 1); D.meta.gUrls = us.join(' '); }
-      calSave();
-    }
+  function openZone(id) {
+    var z = id ? byId(D.meta.zones, id) : null;
+    form = { zone: true, zid: id || null, k: z ? z.k : (C.SCOPES[1] || C.SCOPES[0]).id, days: z ? z.days.slice() : [0, 1, 2, 3] };
+    var h = '<h2>' + (z ? 'Editar zona' : 'Nueva zona') + '</h2><div class="lbl">Zona</div><div class="chips" id="z-k">' + zkChips() + '</div>' +
+      '<div class="row" style="gap:10px"><div style="flex:1"><div class="lbl">Desde</div><input id="z-s" type="time" value="' + esc(z ? z.s : '09:00') + '"></div>' +
+      '<div style="flex:1"><div class="lbl">Hasta</div><input id="z-e" type="time" value="' + esc(z ? z.e : '13:00') + '"></div></div>' +
+      '<div class="lbl">Días</div><div class="chips" id="z-d">' + zdChips() + '</div>' +
+      '<div class="chips" style="margin-top:8px"><button class="chip" data-a="zdset" data-v="0,1,2,3,4">L a V</button><button class="chip" data-a="zdset" data-v="5,6">Fin de semana</button><button class="chip" data-a="zdset" data-v="0,1,2,3,4,5,6">Todos</button></div>' +
+      '<div class="note" id="z-msg" style="color:#ff6b6b"></div>' +
+      '<div class="actions"><button class="btn primary" data-a="zsave">' + (z ? 'Guardar' : 'Añadir') + '</button>' + (z ? '<button class="btn danger" data-a="zdel">Eliminar zona</button>' : '') + '<button class="btn" data-a="zones">Volver</button></div>';
+    openSheet(h);
   }
-  // v48: entrar, crear cuenta (registro abierto) y «He olvidado la contraseña»
-  function openLogin(mode) {
-    var up = mode === 'up', mail = $('l-mail') ? $('l-mail').value : '';
-    openSheet('<h2>' + (up ? 'Crear cuenta' : 'Iniciar sesión') + '</h2>' +
-      '<div class="seg sm"><button class="' + (!up ? 'on' : '') + '" data-a="login" data-v="in">Entrar</button><button class="' + (up ? 'on' : '') + '" data-a="login" data-v="up">Crear cuenta</button></div>' +
-      '<input id="l-mail" type="email" placeholder="Correo" autocomplete="username" autocapitalize="none" autocorrect="off" value="' + esc(mail) + '">' +
-      '<input id="l-pass" type="password" placeholder="' + (up ? 'Contraseña (mínimo 8 caracteres)' : 'Contraseña') + '" autocomplete="' + (up ? 'new-password' : 'current-password') + '" style="margin-top:10px">' +
-      '<div class="note" id="l-msg">' + (up ? 'Lo que ya tengas en este dispositivo se guardará en tu cuenta nueva.' : '') + '</div>' +
-      '<div class="actions"><button class="btn primary" data-a="' + (up ? 'dosignup' : 'dologin') + '">' + (up ? 'Crear cuenta' : 'Entrar') + '</button>' +
-      (!up ? '<button class="btn" data-a="doforgot">He olvidado la contraseña</button>' : '') + '<button class="btn" data-a="close">Cancelar</button></div>');
+  function zkChips() {
+    return zkList().map(function (k) { return '<button class="chip sc ' + (form.k === k ? 'on' : '') + '" style="--c:' + zoneColor(k) + '" data-a="zk" data-v="' + k + '"><span class="sw"></span>' + zoneName(k) + '</button>'; }).join('');
   }
-  var recov = null; // sesión temporal que llega con el enlace del correo para poner otra contraseña
-  function openNewPass() {
-    openSheet('<h2>Nueva contraseña</h2><div class="note" style="margin:0 0 10px">Escribe la contraseña nueva de tu cuenta.</div>' +
-      '<input id="np-pass" type="password" placeholder="Contraseña nueva (mínimo 8 caracteres)" autocomplete="new-password">' +
-      '<div class="note" id="np-msg"></div><div class="actions"><button class="btn primary" data-a="donewpass">Guardar contraseña</button><button class="btn" data-a="close">Cancelar</button></div>');
+  function zdChips() {
+    return DL.map(function (l, i) { return '<button class="chip dchip ' + (form.days.indexOf(i) >= 0 ? 'on' : '') + '" data-a="zday" data-v="' + i + '">' + l + '</button>'; }).join('');
   }
-
-  /* ---------- Menú lateral (botón arriba a la izquierda) ---------- */
-  function drow(o) {
-    var on = o.on ? ' on' : '';
-    return '<button class="dr' + on + '" data-a="dnav" data-view="' + o.v + '"' + (o.s ? ' data-scope="' + o.s + '"' : '') + (o.tab ? ' data-tab="' + o.tab + '"' : '') + '>' +
-      (o.c ? '<i class="ddot" style="background:' + o.c + '"></i>' : '<svg class="i" viewBox="0 0 24 24"><path d="' + o.i + '"/></svg>') +
-      '<span>' + o.t + '</span>' + (o.n ? '<span class="dn">' + o.n + '</span>' : '') + '</button>';
+  function saveZone() {
+    var s = $('z-s').value, e = $('z-e').value;
+    if (!s || !e || s === e) { $('z-msg').textContent = 'Pon una hora de inicio y otra de fin distintas.'; return; }
+    if (!form.days.length) { $('z-msg').textContent = 'Elige al menos un día.'; return; }
+    D.meta.zones = D.meta.zones || [];
+    var z = form.zid ? byId(D.meta.zones, form.zid) : null;
+    if (!z) { z = { id: C.uid() }; D.meta.zones.push(z); }
+    z.k = form.k; z.s = s; z.e = e; z.days = form.days.slice().sort();
+    save(); render(); openZones();
   }
-  function openDrawer() {
-    var td = C.today(), v = ui.view;
-    var pendHoy = C.tasksOn(D, td).filter(function (x) { return !C.getState(x.t, x.d); }).length;
-    var inb = D.tasks.filter(function (t) { return !t.deleted && !t.date && !C.getState(t); }).length, ideas = (D.ideas || []).length;
-    var bin = D.tasks.filter(function (t) { return t.deleted; }).length;
-    var h = '<div class="dov" data-a="dclose"></div><div class="dpanel"><div class="dtitle">Seguimiento</div>' +
-      drow({ v: 'hoy', i: 'M5 12l5 5 9-10', t: 'Hoy', n: pendHoy, on: v === 'hoy' }) +
-      drow({ v: 'buzon', i: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5', t: 'Buzón', n: inb + ideas, on: v === 'buzon' }) +
-      (secOn('enfoque') ? drow({ v: 'enfoque', i: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 1.5M10 2h4', t: 'Enfoque', on: v === 'enfoque' }) : '') +
-      (secOn('objetivos') ? drow({ v: 'objetivos', i: 'M12 4a8 8 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0', t: 'Objetivos', on: v === 'objetivos' }) : '') +
-      (secOn('gestor') ? drow({ v: 'gestor', i: MI.wallet, t: 'Gestor', on: v === 'gestor' }) : '') +
-      '<div class="dsec">Ámbitos</div>';
-    C.SCOPES.forEach(function (s) {
-      var n = D.tasks.filter(function (t) { return !t.deleted && t.scope === s.id && (t.rec || !C.getState(t)); }).length;
-      h += drow({ v: 'ambito', s: s.id, c: s.color, t: s.name, n: n, on: v === 'ambito' && ui.scope === s.id });
-    });
-    h += '<div class="dsec">Listas</div>' +
-      drow({ v: 'proximos', i: MI.next, t: 'Próximos 7 días', on: v === 'proximos' }) +
-      drow({ v: 'todo', i: MI.list, t: 'Todo lo pendiente', n: allPending().length, on: v === 'todo' }) +
-      drow({ v: 'papelera', i: MI.trash, t: 'Papelera', n: bin, on: v === 'papelera' }) +
-      '<div class="dsep"></div>' +
-      drow({ v: 'mas', i: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', t: 'Ajustes', on: v === 'mas' }) +
-      '<div class="dhint">Cuenta, personalización, calendarios, avisos y copia de seguridad</div></div>';
-    var el = $('drawer'); el.innerHTML = h; el.classList.remove('hidden');
-    requestAnimationFrame(function () { el.classList.add('open'); });
+  /* ---------- Copia de seguridad ---------- */
+  function exportData() {
+    D.meta.lastBackup = C.today(); save();
+    var blob = new Blob([JSON.stringify(D, null, 1)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'seguimiento-' + C.today() + '.json';
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    render();
   }
-  function closeDrawer() { var el = $('drawer'); el.classList.remove('open'); el.classList.add('hidden'); el.innerHTML = ''; }
-
+  function importData(file) {
+    var r = new FileReader();
+    r.onload = function () {
+      try {
+        var d = JSON.parse(r.result);
+        if (!C.validate(d)) throw new Error('formato');
+        if (!confirm('Esto reemplazará todos los datos actuales (' + D.tasks.length + ' tareas) por los de la copia (' + d.tasks.length + ' tareas). ¿Continuar?')) return;
+        // Antes de sustituir, se guarda una copia de lo actual por si fue un error.
+        if (D.tasks.length || D.goals.length || Object.keys(D.log).length) { try { localStorage.setItem('seguimiento.copia-antes-de-importar', JSON.stringify(D)); } catch (e) {} }
+        D = C.normalize(d); C.applyPrefs(D); applyLook(); save(); render(true);
+        alert('Copia importada.');
+      } catch (e) { alert('Ese archivo no parece una copia válida de esta app.'); }
+    };
+    r.readAsText(file);
+  }
   /* ---------- v48: Personalización (ámbitos, color, secciones, barra, enfoque, registro) ---------- */
   // Todo se guarda en D.meta (se sincroniza con la cuenta). Si algo no está, se usa lo de siempre:
   // scopes (ámbitos), accent (color), theme ('' | 'negro'), off { objetivos, enfoque, gestor }, nav [3 vistas], home (vista al abrir),
@@ -1272,7 +1972,6 @@
       it('palette', '#ff6fa8', 'Hazla tuya', 'En Ajustes › Personalización cambias los ámbitos, el color, las secciones y la barra de abajo.');
     openSheet(h + '<div class="actions"><button class="btn primary" data-a="close">Entendido</button></div>', 'tall');
   }
-
   /* ---------- v48: Bienvenida (solo para quien empieza: sin datos, sin cuenta y sin haberla hecho) ---------- */
   var wz = null;
   function hasAny() { return D.tasks.length || D.goals.length || Object.keys(D.log).length || (D.ideas || []).length || (D.money && D.money.mov && D.money.mov.length); }
@@ -1374,7 +2073,42 @@
         break;
     }
   }
+  /* ---------- Menú lateral (botón arriba a la izquierda) ---------- */
+  function drow(o) {
+    var on = o.on ? ' on' : '';
+    return '<button class="dr' + on + '" data-a="dnav" data-view="' + o.v + '"' + (o.s ? ' data-scope="' + o.s + '"' : '') + (o.tab ? ' data-tab="' + o.tab + '"' : '') + '>' +
+      (o.c ? '<i class="ddot" style="background:' + o.c + '"></i>' : '<svg class="i" viewBox="0 0 24 24"><path d="' + o.i + '"/></svg>') +
+      '<span>' + o.t + '</span>' + (o.n ? '<span class="dn">' + o.n + '</span>' : '') + '</button>';
+  }
+  function openDrawer() {
+    var td = C.today(), v = ui.view;
+    var pendHoy = C.tasksOn(D, td).filter(function (x) { return !C.getState(x.t, x.d); }).length;
+    var inb = inboxTasks().length, ideas = (D.ideas || []).length;
+    var bin = D.tasks.filter(function (t) { return t.deleted; }).length;
+    var h = '<div class="dov" data-a="dclose"></div><div class="dpanel"><div class="dtitle">Seguimiento</div>' +
+      drow({ v: 'hoy', i: 'M5 12l5 5 9-10', t: 'Hoy', n: pendHoy, on: v === 'hoy' }) +
+      drow({ v: 'buzon', i: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5', t: 'Buzón', n: inb + ideas, on: v === 'buzon' }) +
+      (secOn('enfoque') ? drow({ v: 'enfoque', i: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 1.5M10 2h4', t: 'Enfoque', on: v === 'enfoque' }) : '') +
+      (secOn('objetivos') ? drow({ v: 'objetivos', i: 'M12 4a8 8 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0', t: 'Objetivos', on: v === 'objetivos' }) : '') +
+      (secOn('gestor') ? drow({ v: 'gestor', i: MI.wallet, t: 'Gestor', on: v === 'gestor' }) : '') +
+      '<div class="dsec">Ámbitos</div>';
+    C.SCOPES.forEach(function (s) {
+      var n = D.tasks.filter(function (t) { return !t.deleted && t.scope === s.id && (t.rec || !C.getState(t)); }).length;
+      h += drow({ v: 'ambito', s: s.id, c: s.color, t: s.name, n: n, on: v === 'ambito' && ui.scope === s.id });
+    });
+    h += '<div class="dsec">Listas</div>' +
+      drow({ v: 'proximos', i: MI.next, t: 'Próximos 7 días', on: v === 'proximos' }) +
+      drow({ v: 'todo', i: MI.list, t: 'Todo lo pendiente', n: allPending().length, on: v === 'todo' }) +
+      drow({ v: 'papelera', i: MI.trash, t: 'Papelera', n: bin, on: v === 'papelera' }) +
+      '<div class="dsep"></div>' +
+      drow({ v: 'mas', i: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', t: 'Ajustes', on: v === 'mas' }) +
+      '<div class="dhint">Cuenta, personalización, calendarios, avisos y copia de seguridad</div></div>';
+    var el = $('drawer'); el.innerHTML = h; el.classList.remove('hidden');
+    requestAnimationFrame(function () { el.classList.add('open'); });
+  }
+  function closeDrawer() { var el = $('drawer'); el.classList.remove('open'); el.classList.add('hidden'); el.innerHTML = ''; }
 
+  /* ============ 7. ENFOQUE ============ */
   /* ---------- Enfoque: Pomodoro y cronómetro, con registro de tiempo ---------- */
   // D.focus = { s: [sesiones], run: temporizador en marcha, pomo: min, brk: min }
   // sesión: { id, st, en (ms), m (minutos de enfoque), task (id o null), scope (ámbito o null), mode: 'pomo'|'crono'|'manual' }
@@ -1668,6 +2402,7 @@
     ui.fDay = d; save(); closeSheet(); render();
   }
 
+  /* ============ 8. GESTOR (DINERO) ============ */
   /* ---------- Gestor: el dinero (movimientos, presupuestos del periodo y ahorro). Cálculos en money.js ---------- */
   var MY = window.Money;
   var ACC = { t: { n: 'Tarjeta', c: '#4a9bff' }, e: { n: 'Efectivo', c: '#f5c518' } };
@@ -1800,7 +2535,7 @@
 
   // Formulario de movimiento
   function openMov(id) {
-    var M = MD(), m = id ? M.mov.filter(function (x) { return x.id === id; })[0] : null;
+    var M = MD(), m = id ? byId(M.mov, id) : null;
     if (!MY.cfgOf(M)) { openMset(); return; }
     var k = m ? MY.cat(m.cat).kind : 'gasto';
     mf = m ? { id: m.id, kind: k, cat: m.cat, sub: m.sub || '', acc: m.acc || 't', date: m.date, txt: m.txt || '', c: MY.plain(Math.abs(m.c)), to: m.to, raw: m.c } :
@@ -1850,7 +2585,7 @@
   }
   function moPreview() {
     var el = $('mo-prev'); if (!el || !mf) return;
-    var c = MY.toCents($('mo-c').value), cf = MY.cfgOf(MD()), old = mf.id && MD().mov.filter(function (x) { return x.id === mf.id; })[0];
+    var c = MY.toCents($('mo-c').value), cf = MY.cfgOf(MD()), old = mf.id && byId(MD().mov, mf.id);
     var sp = old && old.sp && old.cat === 'nomina' ? old.sp : cf.split;
     if (!(c > 0)) { el.textContent = 'Se reparte: ' + sp.fijos + ' % fijos, ' + sp.libres + ' % libres, ' + sp.inversion + ' % inversión y ' + sp.ahorro + ' % ahorro.'; return; }
     var s = MY.share(c, sp);
@@ -1864,7 +2599,7 @@
     if (!mf.date) { msg.textContent = 'Elige la fecha.'; return; }
     if (mf.date < cf.start) { msg.textContent = 'La fecha es anterior al inicio del Gestor (' + shortDate(cf.start) + ').'; return; }
     if (mf.date > C.today()) { msg.textContent = 'La fecha no puede ser futura.'; return; }
-    var m = mf.id ? M.mov.filter(function (x) { return x.id === mf.id; })[0] : null;
+    var m = mf.id ? byId(M.mov, mf.id) : null;
     if (!m) { m = { id: C.uid(), at: Date.now() }; M.mov.push(m); }
     var wasNom = m.cat === 'nomina';
     m.date = mf.date; m.cat = mf.cat; m.c = c; m.txt = String(mf.txt || '').trim().slice(0, 80);
@@ -1976,619 +2711,7 @@
     if (a === 'del' && L[i] != null) { if (!confirm('¿Quitar «' + L[i] + '» de la lista? Los movimientos que ya la tienen la conservan.')) return; L.splice(i, 1); save(); }
   }
 
-  var VIEWS = { enfoque: viewFocus, hoy: viewHoy, buzon: viewBuzon, proximos: viewProximos, todo: viewTodo, ambito: viewAmbito,
-    calendario: viewCal, objetivos: viewObj, papelera: viewPapelera, mas: viewMas, gestor: viewGestor };
-  var NAVMAP = {};
-
-  function setTop(t, s) { $('title').textContent = t; $('title').classList.remove('pick'); $('subtitle').textContent = s || ''; }
-  // Botones de arriba a la derecha: Agrupar y ordenar (en las listas) y acceso directo al Buzón
-  var VS_VIEW = { hoy: 'hoy', proximos: 'proximos', todo: 'todo', buzon: 'buzon', ambito: 'ambito' };
-  var IC_INBOX = '<svg viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"/></svg>';
-  var IC_SORT = '<svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>';
-  function topActions() {
-    var v = ui.view, h = '', k = VS_VIEW[v];
-    if (k && !(v === 'buzon' && ui.inbTab === 'obj')) h += '<button class="tb" data-a="vsopen" data-v="' + k + '" aria-label="Agrupar y ordenar">' + IC_SORT + '</button>';
-    if (v !== 'buzon' && v !== 'mas' && v !== 'papelera') {
-      var n = D.tasks.filter(function (t) { return !t.deleted && !t.date && !C.getState(t); }).length;
-      h += '<button class="tb" data-a="dnav" data-view="buzon" data-tab="tareas" aria-label="Ir al buzón">' + IC_INBOX + (n ? '<span class="bdg">' + (n > 99 ? '99+' : n) + '</span>' : '') + '</button>';
-    }
-    return h;
-  }
-  var lastHtml = '', lastView = '';
-  function render(force) {
-    if (force) lastHtml = '';
-    if (NAVV[ui.view] && !secOn(ui.view)) ui.view = 'hoy'; // v48: sección apagada en Personalización
-    var html = VIEWS[ui.view]();
-    // Si nada ha cambiado no se vuelve a pintar (más fluido y no se pierde la posición)
-    if (html !== lastHtml || ui.view !== lastView || !$('main').firstChild) { $('main').innerHTML = html; lastHtml = html; lastView = ui.view; }
-    var ta = topActions(), tr = $('topR');
-    if (tr && tr.innerHTML !== ta) tr.innerHTML = ta;
-    var on = NAVMAP[ui.view] || ui.view;
-    [].forEach.call(document.querySelectorAll('#nav button'), function (b) { b.classList.toggle('on', b.dataset.view === on); });
-    $('fab').classList.toggle('hidden', ui.view === 'mas' || ui.view === 'papelera' || ui.view === 'enfoque' || ui.view === 'gestor');
-    drawFbar();
-    if (ui.view !== 'enfoque' || !(D.focus && D.focus.run) || D.focus.run.pz) wake(false); else wake(true);
-    ensureG();
-    planAvisos();
-    var tl = $('tl');
-    if (tl && ui.tlScroll) { ui.tlScroll = false; var sm = $('main'); sm.scrollTop = Math.max(0, tl.getBoundingClientRect().top - sm.getBoundingClientRect().top + sm.scrollTop + ui.tlFocus / 60 * HH - 330); }
-  }
-  function go(v) { if (v === 'buzon') inbOpen = {}; if (v === 'hoy') { ui.hoyDate = null; ui.hoyCal = 0; } ui.view = v; ui.tlScroll = true; render(); $('main').scrollTop = 0; }
-
-  /* ---------- Hoja inferior ---------- */
-  // La hoja se ajusta a la parte visible de la pantalla (si sale el teclado del iPhone, queda encima de él).
-  function positionSheet() {
-    var s = $('sheet'), vv = window.visualViewport;
-    if (!s || s.classList.contains('hidden') || !vv) return;
-    s.style.top = vv.offsetTop + 'px'; s.style.height = vv.height + 'px'; s.style.bottom = 'auto';
-  }
-  if (window.visualViewport) { window.visualViewport.addEventListener('resize', positionSheet); window.visualViewport.addEventListener('scroll', positionSheet); }
-  function openSheet(html, cls) {
-    var s = $('sheet');
-    s.classList.toggle('keep', !s.classList.contains('hidden')); // si ya estaba abierta, sin animación
-    s.innerHTML = '<div class="ov" data-a="close"></div><div class="panel' + (cls ? ' ' + cls : '') + '">' + html + '</div>';
-    s.classList.remove('hidden');
-    positionSheet();
-  }
-  function closeSheet() { closeNotes(true); var s = $('sheet'); s.classList.add('hidden'); s.innerHTML = ''; s.style.top = s.style.height = s.style.bottom = ''; form = null; }
-
-  // Marcar / desmarcar una casilla de las notas desde la vista previa del formulario, sin abrir el editor.
-  function togglePreviewCheck(li) {
-    var all = [].slice.call($('tk-notesbtn').querySelectorAll('ul.cl > li')), i = all.indexOf(li);
-    if (i < 0) return;
-    var box = document.createElement('div'); box.innerHTML = notesHtml(form.notes);
-    var tgt = box.querySelectorAll('ul.cl > li')[i]; if (!tgt) return;
-    tgt.classList.toggle('done'); li.classList.toggle('done');
-    form.notes = notesHtml(box.innerHTML);
-    saveFormNotes();
-  }
-
-  function chipsScope(sel) {
-    return C.SCOPES.map(function (s) {
-      return '<button class="chip sc ' + (s.id === sel ? 'on' : '') + '" style="--c:' + s.color + '" data-a="gscope" data-v="' + s.id + '"><span class="sw"></span>' + s.name + '</button>';
-    }).join('');
-  }
-
-  function subAction(a, id) {
-    var x = subById(id);
-    if (a === 'subadd') { addSub(ui.subScope || ui.scope, prompt('Nombre de la nueva subcategoría')); }
-    else if (a === 'subren' && x) { var nn = String(prompt('Nuevo nombre', x.name) || '').trim().slice(0, 40); if (nn) { x.name = nn; save(); } }
-    else if (a === 'subarch' && x) { x.archived = !x.archived; save(); }
-    else if (a === 'subdel' && x) {
-      var n = D.tasks.filter(function (t) { return t.sub === x.id; }).length;
-      if (!confirm('¿Borrar la subcategoría «' + x.name + '»? ' + (n ? 'Sus ' + n + ' tareas no se borran: pasan a «Sin subcategoría».' : ''))) return;
-      D.tasks.forEach(function (t) { if (t.sub === x.id) t.sub = null; });
-      D.meta.subs = D.meta.subs.filter(function (y) { return y.id !== x.id; }); save();
-    }
-    render(); openSubs();
-  }
-
-  // Poner en un día una tarea del buzón, sin abrirla
-  var qsId = null;
-  function openQS(id) {
-    var t = findTask(id), td = C.today(); qsId = id;
-    var opts = [['Hoy', td], ['Mañana', C.addDays(td, 1)], ['Pasado', C.addDays(td, 2)], ['Sig. lunes', nextMonday(td)]];
-    openSheet('<h2>¿Para cuándo?</h2><div class="note" style="margin:-6px 0 12px">' + esc(t.title) + '</div><div class="qd">' +
-      opts.map(function (o) { return '<button data-a="qsday" data-date="' + o[1] + '">' + o[0] + '<small>' + esc(dayWordAbs(o[1])) + '</small></button>'; }).join('') + '</div>' +
-      '<div class="row" style="margin-top:6px"><div style="flex:1.4"><div class="lbl">Otro día</div><input type="date" id="qs-d" min="' + td + '"></div><div style="flex:1"><div class="lbl">Hora (opcional)</div><input type="time" id="qs-t"></div></div>' +
-      '<div class="actions"><button class="btn primary" data-a="qsgo">Poner en ese día</button><button class="btn" data-a="close">Cancelar</button></div>');
-  }
-  function setQS(d, time) {
-    var t = findTask(qsId); if (!t || !d) return;
-    t.date = d; if (time) t.time = time;
-    delete t.order; ui.lastScope = t.scope;
-    save(); closeSheet(); render();
-  }
-  function defaultDate() {
-    if (ui.view === 'hoy') return C.today();
-    if (ui.view === 'calendario') return ui.calSel;
-    return null;
-  }
-
-  /* ---------- Formulario de tarea (compacto, con desplegables) ---------- */
-  var IC = {
-    cal: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
-    flag: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
-    note: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h3"/></svg>',
-    clock: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
-  };
-  function dayWord(d) {
-    var td = C.today();
-    if (d === td) return 'Hoy';
-    if (d === C.addDays(td, 1)) return 'Mañana';
-    if (d === C.addDays(td, -1)) return 'Ayer';
-    var x = C.parse(d);
-    return DIAS[C.weekday(x)].slice(0, 3) + ', ' + x.getDate() + ' ' + MESES[x.getMonth()].slice(0, 3);
-  }
-  function formRec() { return form.recType ? { type: form.recType, days: form.days, n: form.n, unit: form.unit } : null; }
-  function timeText() { return form.time ? (form.end ? form.time + '–' + form.end : form.time) : ''; }
-  function nextMonday(from) { var d = C.addDays(from, 1); while (C.weekday(C.parse(d)) !== 0) d = C.addDays(d, 1); return d; }
-
-  // Hora de inicio y fin junto a la fecha: al tocar se abre directamente el selector de hora del iPhone
-  function drawTimeBox() {
-    var el = $('tk-timebox'); if (!el) return;
-    if (!el.firstChild) {
-      el.innerHTML = '<label class="tchip" id="tc-s">' + IC.clock + '<span class="tv"></span><input type="time" id="q-time" aria-label="Hora de inicio"></label>' +
-        '<label class="tchip" id="tc-e"><span class="tv"></span><input type="time" id="q-end" aria-label="Hora de fin"></label>' +
-        '<button class="tclr" id="tc-x" data-a="ftimeclear" aria-label="Quitar hora">✕</button>';
-    }
-    var qs = $('q-time'), qe = $('q-end');
-    if (document.activeElement !== qs) qs.value = form.time || '';
-    if (document.activeElement !== qe) qe.value = form.end || '';
-    $('tc-s').querySelector('.tv').textContent = form.time || 'Añadir';
-    $('tc-s').classList.toggle('dim', !form.time);
-    $('tc-e').querySelector('.tv').textContent = form.end ? '– ' + form.end : '– Fin';
-    $('tc-e').classList.toggle('dim', !form.end);
-    $('tc-e').classList.toggle('bad', !!(form.end && form.time && form.end <= form.time));
-    $('tc-e').classList.toggle('hidden', !form.time);
-    $('tc-x').classList.toggle('hidden', !form.time);
-  }
-
-  // Formulario de tarea: cabecera (Cancelar · Guardar), título, notas y una lista de filas «nombre → valor».
-  // Cada fila se despliega debajo al tocarla (solo una abierta a la vez). Referencias: Recordatorios de iOS, Todoist (Proyecto › Sección) y Things.
-  var FI = {
-    where: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
-    date: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
-    time: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
-    rec: '<svg viewBox="0 0 24 24"><path d="M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4"/></svg>',
-    rem: '<svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0"/></svg>',
-    prio: '<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
-    tag: '<svg viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/></svg>',
-    play: '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>',
-    x: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg>',
-    move: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M10 15h6M13 12l3 3-3 3"/></svg>',
-    trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
-    edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
-    eye: '<svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
-    eyeoff: '<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6C3.9 8.4 2 12 2 12s4 7 10 7c1.8 0 3.4-.5 4.8-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>'
-  };
-  var PRIOS = [[0, 'Ninguna', '#8d8d96'], [1, 'Baja', '#4a9bff'], [2, 'Media', '#f5c518'], [3, 'Alta', '#ff4d4d']];
-  function frow(k, label, valueHtml, open, extraCls) {
-    return '<button class="frw' + (open ? ' open' : '') + (extraCls ? ' ' + extraCls : '') + '" data-a="frow" data-v="' + k + '"><span class="fic">' + FI[k] + '</span><span class="fl">' + label + '</span>' +
-      '<span class="fv" id="fv-' + k + '">' + valueHtml + '</span><span class="fch">›</span></button>';
-  }
-  // v47: el valor de Ámbito y Fecha va en una «píldora» grande con el color del ámbito
-  function scopePill(sc, sb) {
-    return '<span class="fpill" style="--c:' + sc.color + '"><i class="sw"></i>' + esc(sc.name) + (sb ? '<span class="fsep">›</span>' + esc(sb.name) : '') + '</span>';
-  }
-  function whereText() { return scopePill(C.scopeById(form.scope), subById(form.sub)); }
-  function dateText() {
-    if (!form.date) return '<span class="dim">Sin fecha · buzón</span>';
-    var late = form.date < C.today() && !form.recType;
-    return '<span' + (late ? ' class="late"' : '') + '>' + esc(dayWord(form.date)) + (['Hoy', 'Mañana', 'Ayer'].indexOf(dayWord(form.date)) >= 0 ? ' · ' + esc(dayWordAbs(form.date)) : '') + '</span>';
-  }
-  // Pinta (o actualiza) todas las filas. La de la hora no se rehace para no cerrar el selector del iPhone.
-  function refreshTop() {
-    if (!form || !$('tk-rows')) return;
-    var r = document.querySelector('.frw[data-v="where"]'); if (r) r.classList.toggle('open', form.open === 'where');
-    $('fv-where').innerHTML = whereText();
-    $('fv-date').innerHTML = dateSummary();
-    [].forEach.call(document.querySelectorAll('.fprio button'), function (b) { b.classList.toggle('on', +b.dataset.v === form.priority); });
-    drawPanels();
-    if (form.dt) drawDT();
-    drawNotesBtn();
-  }
-  function drawNotesBtn() {
-    var nb = $('tk-notesbtn'); if (!nb) return;
-    var nh = notesHtml(form.notes), empty = 'goalId' in form ? 'Escribe notas o una lista de pasos (☐ Casillas)' : 'Añadir notas';
-    nb.classList.toggle('has', !!nh);
-    var keep = nb.querySelector('.npv'), sc0 = keep ? keep.scrollTop : 0;
-    nb.innerHTML = nh ? '<div class="np"><div class="nrich npv">' + nh + '</div></div>' : '<span class="nt">' + empty + '</span>';
-    if (nb.querySelector('.npv')) nb.querySelector('.npv').scrollTop = sc0;
-  }
-  // Resumen de la fila «Fecha»: día, hora, repetición y avisos juntos
-  function dateSummary() {
-    if (!form.date && !form.recType) return '<span class="fpill nd dim">Sin fecha · buzón</span>';
-    var p = [dateText()];
-    if (form.time) p.push(esc(timeText()));
-    if (form.recType) p.push('↻');
-    var nr = remsOf(form.rem, !!form.time).length;
-    if (nr) p.push('🔔' + (nr > 1 ? nr : ''));
-    return '<span class="fpill nd">' + p.join(' <span class="fsep">·</span> ') + '</span>';
-  }
-
-  /* Panel «Fecha y hora» (como TickTick): calendario y, debajo, Hora, Recordar y Repetir en una sola tarjeta.
-     ✕ deshace lo cambiado aquí, ✓ lo acepta y «Limpiar» deja la tarea sin fecha. */
-  function openDT() {
-    form.snap = { date: form.date, time: form.time, end: form.end, recType: form.recType, days: form.days.slice(), n: form.n, unit: form.unit, rem: form.rem ? form.rem.slice() : null };
-    form.dt = true; form.dtOpen = null; form.open = null; form.calMonth = null;
-    var v = $('dt-view');
-    v.innerHTML = '<div class="dth"><button class="dtb" data-a="dtcancel" aria-label="Cancelar">✕</button><b>Fecha</b><button class="dtb ok" data-a="dtok" aria-label="Aceptar">✓</button></div>' +
-      '<div id="dt-q"></div><div id="dt-cal" class="mini"></div>' +
-      '<div class="fcard dtcard">' +
-      '<button class="frw" data-a="dtrow" data-v="time"><span class="fic">' + FI.time + '</span><span class="fl">Hora</span><span class="fv" id="dtv-time"></span><span class="fch">›</span></button>' +
-      '<div class="fpan hidden" id="dtp-time"><div class="tk-timebox dtbox" id="tk-timebox"></div><div class="note" style="margin:8px 2px 2px">Inicio y, si quieres, fin. Sin fin, en el «Horario» ocupa 30 min.</div></div>' +
-      '<button class="frw" data-a="dtrow" data-v="rem"><span class="fic">' + FI.rem + '</span><span class="fl">Recordar</span><span class="fv" id="dtv-rem"></span><span class="fch">›</span></button>' +
-      '<div class="fpan hidden" id="dtp-rem"></div>' +
-      '<button class="frw" data-a="dtrow" data-v="rec"><span class="fic">' + FI.rec + '</span><span class="fl">Repetir</span><span class="fv" id="dtv-rec"></span><span class="fch">›</span></button>' +
-      '<div class="fpan hidden" id="dtp-rec"></div></div>' +
-      '<button class="dtclear" data-a="dtclear">Limpiar</button>';
-    v.classList.remove('hidden');
-    v.closest('.panel').classList.add('dtmode');
-    v.closest('.panel').scrollTop = 0;
-    refreshTop();
-  }
-  function closeDT() {
-    form.dt = false; form.dtOpen = null;
-    var v = $('dt-view'); if (!v) return;
-    v.closest('.panel').classList.remove('dtmode');
-    v.innerHTML = ''; v.classList.add('hidden');
-    refreshTop();
-  }
-  function drawDT() {
-    var td = C.today(), mon = nextMonday(td), o = form.dtOpen;
-    $('dt-q').innerHTML = '<div class="qd">' + [['today', 'Hoy', td], ['tomorrow', 'Mañana', C.addDays(td, 1)], ['monday', 'Sig. lunes', mon], ['none', 'Sin fecha', null]].map(function (x) {
-      return '<button class="' + ((x[2] ? form.date === x[2] : !form.date) ? 'on' : '') + '" data-a="fdate" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
-    var month = form.calMonth || (form.date || td).slice(0, 7), p = month.split('-'), start = C.mondayOf(month + '-01'), cells = '';
-    for (var i = 0; i < 42; i++) {
-      var d = C.addDays(start, i); if (i >= 35 && d.slice(0, 7) !== month) break;
-      cells += d.slice(0, 7) !== month ? '<span class="day out"></span>' :
-        '<button class="day' + (d === td ? ' today' : '') + (d === form.date ? ' sel' : '') + '" data-a="fdpick" data-date="' + d + '"><span>' + C.parse(d).getDate() + '</span></button>';
-    }
-    $('dt-cal').innerHTML = '<div class="calhead"><button class="ar" data-a="fcalmove" data-n="-1" aria-label="Mes anterior">‹</button><span class="name">' + MESES[+p[1] - 1] + (p[0] !== td.slice(0, 4) ? ' ' + p[0] : '') +
-      '</span><button class="ar" data-a="fcalmove" data-n="1" aria-label="Mes siguiente">›</button></div><div class="calgrid">' + DL.map(function (l) { return '<span class="wd">' + l + '</span>'; }).join('') + cells + '</div>';
-    var nr = remsOf(form.rem, !!form.time);
-    $('dtv-time').textContent = form.time ? timeText() : 'Ninguna';
-    $('dtv-time').classList.toggle('dim', !form.time);
-    $('dtv-rem').textContent = form.date || form.recType ? (nr.length ? remLabel(form.rem, !!form.time) : 'Ninguno') : 'Pon una fecha';
-    $('dtv-rem').classList.toggle('dim', !nr.length);
-    $('dtv-rec').textContent = recLabel(formRec()) || 'No se repite';
-    $('dtv-rec').classList.toggle('dim', !form.recType);
-    ['time', 'rem', 'rec'].forEach(function (k) {
-      document.querySelector('.dtcard .frw[data-v="' + k + '"]').classList.toggle('open', o === k);
-      var el = $('dtp-' + k); el.classList.toggle('hidden', o !== k);
-      if (k === 'rem') el.innerHTML = o === k ? panelRem() : '';
-      if (k === 'rec') { el.innerHTML = o === k ? panelRec() : ''; if (o === k) drawRecExtra(); }
-    });
-    drawTimeBox();
-  }
-  // Paneles que se despliegan debajo de cada fila
-  function drawPanels() {
-    ['where'].forEach(function (k) {
-      var el = $('fp-' + k); if (!el) return;
-      if (form.open !== k) { el.innerHTML = ''; el.classList.add('hidden'); return; }
-      el.innerHTML = panelWhere();
-      el.classList.remove('hidden');
-      if (k === 'rec') drawRecExtra();
-    });
-  }
-  // Ámbito › Subcategoría en un solo selector, como «Proyecto › Sección» en Todoist
-  function panelWhere() {
-    var h = '<div class="wtree">';
-    C.SCOPES.forEach(function (s) {
-      var on = form.scope === s.id && !form.sub;
-      h += '<button class="wsc' + (on ? ' on' : '') + '" data-a="fwhere" data-v="' + s.id + '|"><i class="sw" style="background:' + s.color + '"></i><span>' + esc(s.name) + '</span>' + (on ? '<span class="ck">✓</span>' : '') + '</button>';
-      subsOf(s.id).filter(function (x) { return !x.archived || x.id === form.sub; }).forEach(function (x) {
-        var on2 = form.sub === x.id;
-        h += '<button class="wsb' + (on2 ? ' on' : '') + '" style="--c:' + s.color + '" data-a="fwhere" data-v="' + s.id + '|' + esc(x.id) + '"><span class="wtg">' + FI.tag + '</span><span>' + esc(x.name) + '</span>' + (on2 ? '<span class="ck">✓</span>' : '') + '</button>';
-      });
-      h += '<button class="wnew" data-a="fsubnew" data-v="' + s.id + '">＋ Nueva subcategoría en ' + esc(s.name) + '</button>';
-    });
-    return h + '</div><button class="wedit" data-a="subman" data-v="' + form.scope + '">' + FI.edit + 'Renombrar, ocultar o borrar subcategorías</button>';
-  }
-  // v47: repetición con botones; «Días de la semana» deja elegir lunes, miércoles y viernes, etc.
-  function panelRec() {
-    return '<div class="chips recs">' +
-      [['', 'No se repite'], ['daily', 'Cada día'], ['weekly', 'Días de la semana'], ['monthly', 'Cada mes'], ['yearly', 'Cada año'], ['every', 'Personalizado']]
-        .map(function (o) { return '<button class="chip' + (o[0] === (form.recType || '') ? ' on' : '') + '" data-a="frec" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') +
-      '</div><div id="f-rec-extra"></div>';
-  }
-  function dayChips() {
-    return '<div class="dpick">' + DL.map(function (l, i) {
-      return '<button class="dchip2' + (form.days.indexOf(i) >= 0 ? ' on' : '') + '" data-a="frday" data-v="' + i + '" aria-label="' + DIAS[i] + '">' + l + '</button>';
-    }).join('') + '</div>';
-  }
-  function panelRem() {
-    if (!form.date && !form.recType) return '<div class="note" style="margin:2px">Primero pon una fecha: sin fecha no hay cuándo avisarte.</div>';
-    var timed = !!form.time, cur = remsOf(form.rem, timed);
-    return '<div class="chips rems">' + (timed ? REM_T : REM_D).map(function (o) {
-      return '<button class="chip ' + (cur.indexOf(o[0]) >= 0 ? 'on' : '') + '" data-a="frem" data-v="' + o[0] + '">' + o[1] + '</button>';
-    }).join('') + '</div><div class="note" style="margin:8px 2px 2px">Puedes marcar varios. ' +
-      (timed ? 'Se cuentan desde la hora de inicio.' : 'Como no tiene hora, llegan a las ' + remHour() + '.') +
-      (D.meta.avisosOn ? '' : ' Ojo: los avisos están apagados en este dispositivo (Ajustes).') + '</div>';
-  }
-
-  function openTask(id, ctxDate, preset) {
-    var t = id ? findTask(id) : null;
-    var date = t ? t.date : (preset && preset.nodate ? null : defaultDate());
-    form = {
-      id: id, ctx: ctxDate || (t && t.date) || null,
-      scope: t ? t.scope : (preset && preset.scope) || (ui.view === 'ambito' ? ui.scope : ui.lastScope),
-      sub: t ? (subById(t.sub) ? t.sub : '') : (preset && preset.sub) || '',
-      priority: t ? (t.priority || 0) : 0,
-      date: date || null, time: t && t.time ? t.time : ((preset && preset.time) || null), end: t && t.end ? t.end : null,
-      notes: t && t.notes ? t.notes : '',
-      recType: t && t.rec ? t.rec.type : '',
-      days: t && t.rec && t.rec.days ? t.rec.days.slice() : [],
-      n: t && t.rec && t.rec.n ? t.rec.n : 2, unit: t && t.rec && t.rec.unit ? t.rec.unit : 'd',
-      rem: t && t.rem ? t.rem.slice() : null,
-      open: null, calMonth: null, title: t ? t.title : ''
-    };
-    if (form.time && !form.date) form.date = C.today();
-    drawForm();
-    if (!t) setTimeout(function () { var el = $('f-title'); if (el) el.focus(); }, 250);
-  }
-  function drawForm() {
-    var t = form.id ? findTask(form.id) : null;
-    var h = '<div id="tk-main"><div class="tkh"><button class="tkx" data-a="close">Cancelar</button><b>' + (t ? 'Tarea' : 'Nueva tarea') + '</b>' +
-      '<button class="tks" data-a="savetask">' + (t ? 'Guardar' : 'Añadir') + '</button></div>' +
-      '<input id="f-title" placeholder="¿Qué necesitas hacer?" value="' + esc(form.title || '') + '" autocomplete="off" enterkeyhint="done">' +
-      '<div class="tk-notesbtn" id="tk-notesbtn" data-a="tknotes" role="button" tabindex="0"></div>' +
-      '<div class="fcard" id="tk-rows">' +
-      frow('where', 'Ámbito', '', false) + '<div class="fpan hidden" id="fp-where"></div>' +
-      frow('date', 'Fecha', '', false) +
-      '<div class="frw static"><span class="fic">' + FI.prio + '</span><span class="fl">Prioridad</span><div class="fprio">' +
-      PRIOS.map(function (p) { return '<button data-a="fprio" data-v="' + p[0] + '" style="--pc:' + p[2] + '">' + p[1] + '</button>'; }).join('') + '</div></div>' +
-      '</div>';
-    if (t) {
-      var st = C.getState(t, form.ctx || t.date), fm = focusOfTask(t.id);
-      h += '<div class="fcard facts">' +
-        (secOn('enfoque') ? '<button class="frw act" data-a="tkfocus"><span class="fic acc">' + FI.play + '</span><span class="fl">Empezar enfoque</span><span class="fv">' + (fm ? 'llevas ' + fmtDur(fm) : '') + '</span></button>' : '') +
-        (t.rec && form.ctx && !st ? '<button class="frw act" data-a="mvopen"><span class="fic">' + FI.move + '</span><span class="fl">Mover solo esta vez…</span></button>' : '') +
-        '<button class="frw act" data-a="wontdo"><span class="fic">' + FI.x + '</span><span class="fl">' + (st === 'wontdo' ? 'Quitar «No lo haré»' : 'No lo haré') + '</span></button>' +
-        (t.rec && form.ctx ? '<button class="frw act danger" data-a="delone"><span class="fic">' + FI.trash + '</span><span class="fl">Eliminar solo el ' + esc(shortDate(form.ctx)) + '</span></button>' : '') +
-        '<button class="frw act danger" data-a="deltask"><span class="fic">' + FI.trash + '</span><span class="fl">' + (t.rec ? 'Eliminar toda la serie' : 'Eliminar tarea') + '</span></button></div>';
-    }
-    h += '</div><div id="dt-view" class="dtv hidden"></div>';
-    openSheet(h, 'tall form2');
-    refreshTop();
-  }
-  // Abrir/cerrar una fila (solo una a la vez)
-  function toggleRow(k) {
-    if (k === 'date') { openDT(); return; }
-    form.open = form.open === k ? null : k;
-    if (k === 'date' && form.open) form.calMonth = null;
-    refreshTop();
-    var r = document.querySelector('.frw[data-v="' + k + '"]');
-    if (r && form.open) try { r.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {}
-  }
-
-  /* ---------- Editar subcategorías (renombrar, ocultar, borrar) ---------- */
-  function subEditor(scope) {
-    var sc = C.scopeById(scope), subs = subsOf(scope);
-    var h = '<div class="sedit" style="--c:' + sc.color + '">';
-    if (!subs.length) h += '<div class="note" style="margin:6px 2px 10px">' + esc(sc.name) + ' aún no tiene subcategorías.</div>';
-    subs.forEach(function (x) {
-      var n = D.tasks.filter(function (t) { return !t.deleted && t.sub === x.id; }).length;
-      h += '<div class="serow' + (x.archived ? ' arch' : '') + '"><span class="wtg">' + FI.tag + '</span><div class="sen"><b>' + esc(x.name) + '</b><small>' + (n === 1 ? '1 tarea' : n + ' tareas') + (x.archived ? ' · oculta al crear tareas' : '') + '</small></div>' +
-        '<button class="seb" data-a="subren" data-id="' + esc(x.id) + '" aria-label="Renombrar">' + FI.edit + '<span>Nombre</span></button>' +
-        '<button class="seb" data-a="subarch" data-id="' + esc(x.id) + '" aria-label="' + (x.archived ? 'Mostrar' : 'Ocultar') + '">' + (x.archived ? FI.eye : FI.eyeoff) + '<span>' + (x.archived ? 'Mostrar' : 'Ocultar') + '</span></button>' +
-        '<button class="seb danger" data-a="subdel" data-id="' + esc(x.id) + '" aria-label="Borrar">' + FI.trash + '<span>Borrar</span></button></div>';
-    });
-    return h + '<button class="wnew" data-a="subadd">＋ Nueva subcategoría en ' + esc(sc.name) + '</button></div>';
-  }
-  var subBack = null; // si se abrió desde el formulario, volver a él al cerrar
-  function openSubs(scope) {
-    if (scope) ui.subScope = scope;
-    var s = ui.subScope || ui.scope;
-    var h = '<div class="tkh"><button class="tkx" data-a="subsback">' + (subBack ? '‹ Volver' : 'Cerrar') + '</button><b>Subcategorías</b><span style="width:70px"></span></div>' +
-      '<div class="chips" style="margin:2px 0 12px">' + C.SCOPES.map(function (x) {
-        return '<button class="chip sc ' + (x.id === s ? 'on' : '') + '" style="--c:' + x.color + '" data-a="subscope" data-v="' + x.id + '"><span class="sw"></span>' + x.name + '</button>'; }).join('') + '</div>' +
-      subEditor(s) +
-      '<div class="note" style="margin:12px 2px 0">«Ocultar» la quita de la lista al crear tareas, pero sus tareas la conservan. «Borrar» no borra las tareas: pasan a «sin subcategoría».</div>';
-    openSheet(h);
-  }
-
-  function drawRecExtra() {
-    var el = $('f-rec-extra'); if (!el) return;
-    var ty = form.recType, h = '';
-    if (ty === 'weekly') {
-      h = '<div class="lbl">¿Qué días?</div>' + dayChips() +
-        '<div class="chips dpre"><button class="chip" data-a="frdays" data-v="01234">Lunes a viernes</button><button class="chip" data-a="frdays" data-v="56">Fin de semana</button><button class="chip" data-a="frdays" data-v="0123456">Todos</button></div>';
-    } else if (ty === 'every') {
-      h = '<div class="row" style="margin-top:10px"><span>Cada</span><input type="number" id="f-n" min="1" max="999" inputmode="numeric" value="' + (+form.n || 1) + '" style="width:76px">' +
-        '<select id="f-unit"><option value="d"' + (form.unit === 'd' ? ' selected' : '') + '>días</option><option value="w"' + (form.unit === 'w' ? ' selected' : '') +
-        '>semanas</option><option value="m"' + (form.unit === 'm' ? ' selected' : '') + '>meses</option></select></div>' +
-        (form.unit === 'w' ? '<div class="lbl">¿Qué días de esas semanas? (si no eliges, el de la fecha)</div>' + dayChips() : '');
-    }
-    el.innerHTML = h;
-  }
-
-  /* ---------- Mover solo esta vez una tarea repetida (y empujar el resto si choca) ---------- */
-  var mvs = null; // { id, from, plan }
-  function openMove() {
-    var t = findTask(mvs.id), td = C.today();
-    openSheet('<h2>Mover solo esta vez</h2><div class="note" style="margin:0 0 10px">«' + esc(t.title) + '» · ahora el ' + esc(longDate(mvs.from)) + '. El resto de la serie no cambia.</div>' +
-      '<div class="lbl">Nuevo día</div><input id="m-date" type="date" value="' + (mvs.from < td ? td : C.addDays(mvs.from, 1)) + '">' +
-      '<div class="chips" style="margin-top:8px"><button class="chip" data-a="mvquick" data-v="0">Hoy</button><button class="chip" data-a="mvquick" data-v="1">Mañana</button></div>' +
-      '<div class="note" id="m-msg" style="color:#ff6b6b"></div>' +
-      '<div class="actions"><button class="btn primary" data-a="mvgo">Mover</button><button class="btn" data-a="close">Cancelar</button></div>');
-  }
-  function openMovePreview(t) {
-    var mv = mvs.plan;
-    openSheet('<h2>Ese día ya hay otra</h2><div class="note" style="margin:0 0 10px">«' + esc(t.title) + '» ya está el ' + esc(longDate(mv[0].to)) +
-      '. Para no juntarlas, se empujan las siguientes un día hasta encontrar un día libre:</div><div class="card">' +
-      mv.map(function (m) { return '<div class="mvrow"><span>' + esc(longDate(m.from)) + '</span><b>→</b><span>' + esc(longDate(m.to)) + '</span></div>'; }).join('') + '</div>' +
-      '<div class="note">Las demás veces de la serie no se tocan. Si prefieres no empujar, las dos se verán como una sola tarea ese día.</div>' +
-      '<div class="actions"><button class="btn primary" data-a="mvpush">Empujar el resto</button><button class="btn" data-a="mvmerge">Mover y juntarlas ese día</button><button class="btn" data-a="close">Cancelar</button></div>');
-  }
-  function doMove(moves) {
-    C.applyMoves(findTask(mvs.id), moves);
-    save(); closeSheet(); render();
-  }
-
-  // v47: si falta el título, se cierra lo desplegado, se sube arriba y se avisa en rojo (antes solo saltaba el teclado)
-  function needTitle(fid) {
-    var el = $(fid); if (!el) return;
-    if (form && form.open) { form.open = null; if (fid === 'f-title') refreshTop(); }
-    var gp = $('gp-where'); if (gp) gp.classList.add('hidden');
-    var pn = el.closest('.panel'); if (pn) pn.scrollTop = 0;
-    el.classList.remove('need'); void el.offsetWidth; el.classList.add('need');
-    el.placeholder = 'Escribe primero un título';
-    el.focus();
-  }
-  function saveTask() {
-    var title = $('f-title').value.trim();
-    if (!title) { needTitle('f-title'); return; }
-    // Si los campos desplegables están abiertos, se toma lo que muestran.
-    if ($('q-time')) { form.time = $('q-time').value || null; form.end = form.time ? ($('q-end').value || null) : null; }
-    if ($('f-n')) form.n = Math.max(1, parseInt($('f-n').value, 10) || 1);
-    if ($('f-unit')) form.unit = $('f-unit').value;
-    var date = form.date || null, time = form.time || null, end = form.end || null;
-    if (end && !time) { alert('Pon también la hora de inicio, o quita la de fin.'); return; }
-    if (end && end <= time) { alert('La hora de fin debe ser posterior a la de inicio.'); return; }
-    var ty = form.recType, rec = null;
-    if ((ty || time) && !date) date = C.today();
-    if (ty === 'weekly') rec = { type: 'weekly', days: form.days.slice().sort() };
-    else if (ty === 'every') { rec = { type: 'every', n: Math.max(1, +form.n || 1), unit: form.unit }; if (form.unit === 'w' && form.days.length) rec.days = form.days.slice().sort(); }
-    else if (ty) rec = { type: ty };
-    var t = form.id ? findTask(form.id) : null;
-    if (!t) { t = { id: C.uid(), created: Date.now() }; D.tasks.push(t); }
-    var wasRec = !!t.rec;
-    t.title = title; t.scope = form.scope; t.sub = (subById(form.sub) && subById(form.sub).scope === form.scope) ? form.sub : null; t.priority = form.priority; t.date = date; t.time = time; t.end = end; t.rec = rec;
-    if (form.rem) t.rem = remsOf(form.rem, !!time); else delete t.rem;
-    if (form.notes && form.notes.trim()) t.notes = form.notes; else delete t.notes;
-    // Al cambiar entre repetitiva y única, los estados anteriores ya no valen.
-    if (wasRec !== !!rec) { t.states = {}; t.state = null; t.ex = []; }
-    ui.lastScope = form.scope;
-    save(); closeSheet(); render();
-  }
-
-  function openIdea(id) {
-    var x = id ? (D.ideas || []).filter(function (i) { return i.id === id; })[0] : null;
-    form = { ideaId: id, scope: x ? x.scope : (ui.view === 'ambito' ? ui.scope : ui.lastScope) };
-    openSheet('<h2>' + (x ? 'Idea de objetivo' : 'Nueva idea de objetivo') + '</h2>' +
-      '<input id="i-title" placeholder="¿Qué objetivo se te ha ocurrido?" value="' + (x ? esc(x.title) : '') + '" autocomplete="off">' +
-      '<div class="lbl">Ámbito</div><div class="chips" id="f-scope">' + chipsScope(form.scope) + '</div>' +
-      '<div class="note">Se queda en el buzón sin fechas. Cuando lo tengas claro, conviértelo en objetivo.</div>' +
-      '<div class="actions">' + (x ? '<button class="btn primary" data-a="ideaconv">Convertir en objetivo</button><button class="btn" data-a="ideasave">Guardar</button>' : '<button class="btn primary" data-a="ideasave">Añadir al buzón</button>') +
-      (x ? '<button class="btn danger" data-a="ideadel">Eliminar idea</button>' : '') + '<button class="btn" data-a="close">Cancelar</button></div>');
-    if (!x) setTimeout(function () { var el = $('i-title'); if (el) el.focus(); }, 250);
-  }
-  function saveIdea() {
-    var title = $('i-title').value.trim();
-    if (!title) { $('i-title').focus(); return null; }
-    D.ideas = D.ideas || [];
-    var x = form.ideaId ? D.ideas.filter(function (i) { return i.id === form.ideaId; })[0] : null;
-    if (!x) { x = { id: C.uid(), created: Date.now() }; D.ideas.push(x); }
-    x.title = title; x.scope = form.scope; ui.lastScope = form.scope;
-    save(); return x;
-  }
-
-  /* ---------- v38: Zonas del día ---------- */
-  function zkList() { return C.SCOPES.map(function (x) { return x.id; }).concat(['sueno']); } // v48: según los ámbitos de cada persona
-  function zoneName(k) { return k === 'sueno' ? 'Sueño' : C.scopeById(k).name; }
-  function zoneColor(k) { return k === 'sueno' ? '#8d8d96' : C.scopeById(k).color; }
-  function daysLabel(ds) {
-    ds = (ds || []).slice().sort();
-    if (ds.length === 7) return 'Todos los días';
-    if (ds.join() === '0,1,2,3,4') return 'De lunes a viernes';
-    if (ds.join() === '5,6') return 'Fin de semana';
-    return ds.map(function (i) { return DL[i]; }).join(' ');
-  }
-  // v45: si las zonas se perdieron (otro dispositivo subió datos sin ellas), buscarlas en las copias que guarda este dispositivo
-  function zoneBackup() {
-    var best = null;
-    ['seguimiento.copia-local', 'seguimiento.copia-nube', 'seguimiento.copia-antes-de-importar'].forEach(function (k) {
-      try { var d = JSON.parse(localStorage.getItem(k) || 'null'), z = d && d.meta && d.meta.zones; if (z && z.length && (!best || z.length > best.length)) best = z; } catch (e) {}
-    });
-    return best;
-  }
-  function openZones() {
-    var zs = (D.meta.zones || []).slice().sort(function (a, b) { return a.s < b.s ? -1 : a.s > b.s ? 1 : 0; });
-    var h = '<h2>Zonas del día</h2><div class="note" style="margin:0 0 10px">Franjas de color en el «Horario» de cada lista. Cada una tiene sus días. El sueño no se marca.</div>';
-    var zb = !zs.length && zoneBackup();
-    if (zb) h += '<button class="btn primary block" data-a="zrestore" style="margin:0 0 12px">↺ Recuperar mis zonas (' + zb.length + ')</button><div class="note" style="margin:-6px 0 12px">Están en una copia que guardó este iPhone antes de que se sustituyeran sus datos.</div>';
-    else if (!zs.length) h += '<div class="empty" style="margin:6px 0 12px">Aún no tienes zonas.</div>';
-    zs.forEach(function (z) {
-      h += '<button class="zrow" data-a="zedit" data-id="' + esc(z.id) + '" style="--c:' + zoneColor(z.k) + '"><i></i><span class="zt"><b>' + esc(zoneName(z.k)) + '</b><small>' + esc(daysLabel(z.days)) + '</small></span><span class="zh">' + esc(z.s + '–' + z.e) + '</span><span class="chev">›</span></button>';
-    });
-    h += '<div class="actions"><button class="btn primary" data-a="zedit">＋ Nueva zona</button><button class="btn" data-a="close">Cerrar</button></div>';
-    openSheet(h);
-  }
-  function openZone(id) {
-    var z = id ? (D.meta.zones || []).filter(function (x) { return x.id === id; })[0] : null;
-    form = { zone: true, zid: id || null, k: z ? z.k : (C.SCOPES[1] || C.SCOPES[0]).id, days: z ? z.days.slice() : [0, 1, 2, 3] };
-    var h = '<h2>' + (z ? 'Editar zona' : 'Nueva zona') + '</h2><div class="lbl">Zona</div><div class="chips" id="z-k">' + zkChips() + '</div>' +
-      '<div class="row" style="gap:10px"><div style="flex:1"><div class="lbl">Desde</div><input id="z-s" type="time" value="' + esc(z ? z.s : '09:00') + '"></div>' +
-      '<div style="flex:1"><div class="lbl">Hasta</div><input id="z-e" type="time" value="' + esc(z ? z.e : '13:00') + '"></div></div>' +
-      '<div class="lbl">Días</div><div class="chips" id="z-d">' + zdChips() + '</div>' +
-      '<div class="chips" style="margin-top:8px"><button class="chip" data-a="zdset" data-v="0,1,2,3,4">L a V</button><button class="chip" data-a="zdset" data-v="5,6">Fin de semana</button><button class="chip" data-a="zdset" data-v="0,1,2,3,4,5,6">Todos</button></div>' +
-      '<div class="note" id="z-msg" style="color:#ff6b6b"></div>' +
-      '<div class="actions"><button class="btn primary" data-a="zsave">' + (z ? 'Guardar' : 'Añadir') + '</button>' + (z ? '<button class="btn danger" data-a="zdel">Eliminar zona</button>' : '') + '<button class="btn" data-a="zones">Volver</button></div>';
-    openSheet(h);
-  }
-  function zkChips() {
-    return zkList().map(function (k) { return '<button class="chip sc ' + (form.k === k ? 'on' : '') + '" style="--c:' + zoneColor(k) + '" data-a="zk" data-v="' + k + '"><span class="sw"></span>' + zoneName(k) + '</button>'; }).join('');
-  }
-  function zdChips() {
-    return DL.map(function (l, i) { return '<button class="chip dchip ' + (form.days.indexOf(i) >= 0 ? 'on' : '') + '" data-a="zday" data-v="' + i + '">' + l + '</button>'; }).join('');
-  }
-  function saveZone() {
-    var s = $('z-s').value, e = $('z-e').value;
-    if (!s || !e || s === e) { $('z-msg').textContent = 'Pon una hora de inicio y otra de fin distintas.'; return; }
-    if (!form.days.length) { $('z-msg').textContent = 'Elige al menos un día.'; return; }
-    D.meta.zones = D.meta.zones || [];
-    var z = form.zid ? D.meta.zones.filter(function (x) { return x.id === form.zid; })[0] : null;
-    if (!z) { z = { id: C.uid() }; D.meta.zones.push(z); }
-    z.k = form.k; z.s = s; z.e = e; z.days = form.days.slice().sort();
-    save(); render(); openZones();
-  }
-
-  function openGoal(id, preset) {
-    var g = id ? D.goals.filter(function (x) { return x.id === id; })[0] : null;
-    form = { goalId: id, scope: g ? g.scope : preset ? preset.scope : (ui.view === 'ambito' ? ui.scope : ui.lastScope), status: g ? g.status : 'pendiente', ideaId: preset ? preset.ideaId : null, notes: g && g.notes || '' };
-    var start = g ? (C.goalStart(g) || C.today()) : C.today(), end = g ? (C.goalEnd(g) || '') : '';
-    // v46: mismo formato que el formulario de tareas (cabecera Cancelar / Añadir, título, notas y filas con icono)
-    var sc0 = C.scopeById(form.scope);
-    var h = '<div id="tk-main"><div class="tkh"><button class="tkx" data-a="close">Cancelar</button><b>' + (g ? 'Objetivo' : 'Nuevo objetivo') + '</b>' +
-      '<button class="tks" data-a="savegoal">' + (g ? 'Guardar' : 'Añadir') + '</button></div>' +
-      '<input id="g-title" placeholder="¿Qué quieres lograr?" value="' + (g ? esc(g.title) : preset ? esc(preset.title) : '') + '" autocomplete="off" enterkeyhint="done">' +
-      '<div class="tk-notesbtn" id="tk-notesbtn" data-a="tknotes" role="button" tabindex="0"></div>' +
-      '<div class="fcard">' +
-      '<button class="frw" data-a="gwhere"><span class="fic">' + FI.where + '</span><span class="fl">Ámbito</span><span class="fv" id="gv-where">' + scopePill(sc0) + '</span><span class="fch">›</span></button>' +
-      '<div class="fpan hidden" id="gp-where"><div class="chips" id="f-scope">' + chipsScope(form.scope) + '</div></div>' +
-      '<label class="frw static"><span class="fic">' + FI.date + '</span><span class="fl">Empieza</span><input id="g-start" class="gdate" type="date" value="' + esc(start) + '"></label>' +
-      '<label class="frw static"><span class="fic">' + FI.rem + '</span><span class="fl">Fecha límite</span><input id="g-end" class="gdate" type="date" value="' + esc(end) + '"></label>' +
-      '<div class="frw static gendq"><button class="chip" data-a="gend" data-v="q">Fin de este trimestre</button><button class="chip" data-a="gend" data-v="">Sin fecha límite</button></div>' +
-      '</div><div class="note" id="g-msg" style="color:#ff6b6b"></div>';
-    if (g) h += '<div class="fcard facts">' +
-      '<button class="frw act gdone' + (form.status === 'cumplido' ? ' undo' : '') + '" data-a="goaldoneform"><span class="fic">' + (form.status === 'cumplido' ? FI.rec : '✓') + '</span><span class="fl">' + (form.status === 'cumplido' ? 'Quitar «cumplido»' : 'Marcar como cumplido') + '</span></button>' +
-      '<button class="frw act danger" data-a="delgoal"><span class="fic">' + FI.trash + '</span><span class="fl">Eliminar objetivo</span></button></div>';
-    h += '</div>';
-    openSheet(h, 'tall form2'); drawNotesBtn();
-    if (!g && !preset) setTimeout(function () { var el = $('g-title'); if (el) el.focus(); }, 250);
-  }
-  function saveGoal() {
-    var title = $('g-title').value.trim();
-    if (!title) { needTitle('g-title'); return; }
-    var start = $('g-start').value || C.today(), end = $('g-end').value || '';
-    if (end && end < start) { $('g-msg').textContent = 'La fecha límite no puede ser anterior al inicio.'; return; }
-    var g = form.goalId ? D.goals.filter(function (x) { return x.id === form.goalId; })[0] : null;
-    if (!g) { g = { id: C.uid() }; D.goals.push(g); }
-    if (form.notes) g.notes = form.notes; else delete g.notes;
-    g.title = title; g.scope = form.scope; g.start = start; g.end = end; g.quarter = C.quarterOf(start); g.status = form.status;
-    ui.lastScope = form.scope;
-    if (form.ideaId) { D.ideas = (D.ideas || []).filter(function (i) { return i.id !== form.ideaId; }); ui.view = 'objetivos'; }
-    save(); closeSheet(); render();
-  }
-
-  /* ---------- Copia de seguridad ---------- */
-  function exportData() {
-    D.meta.lastBackup = C.today(); save();
-    var blob = new Blob([JSON.stringify(D, null, 1)], { type: 'application/json' });
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = 'seguimiento-' + C.today() + '.json';
-    document.body.appendChild(a); a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-    render();
-  }
-  function importData(file) {
-    var r = new FileReader();
-    r.onload = function () {
-      try {
-        var d = JSON.parse(r.result);
-        if (!C.validate(d)) throw new Error('formato');
-        if (!confirm('Esto reemplazará todos los datos actuales (' + D.tasks.length + ' tareas) por los de la copia (' + d.tasks.length + ' tareas). ¿Continuar?')) return;
-        // Antes de sustituir, se guarda una copia de lo actual por si fue un error.
-        if (D.tasks.length || D.goals.length || Object.keys(D.log).length) { try { localStorage.setItem('seguimiento.copia-antes-de-importar', JSON.stringify(D)); } catch (e) {} }
-        d.meta = d.meta || {}; D = d; save(); render();
-        alert('Copia importada.');
-      } catch (e) { alert('Ese archivo no parece una copia válida de esta app.'); }
-    };
-    r.readAsText(file);
-  }
-
+  /* ============ 9. EVENTOS (TOQUES, ARRASTRAR, TECLADO) Y ARRANQUE ============ */
   /* ---------- Eventos ---------- */
   // v36: al marcar (hecha o «No lo haré») la primera vez atrasada de una repetida, se marcan igual todas las veces sin hacer hasta ayer.
   function setOcc(t, d, s) {
@@ -2802,7 +2925,6 @@
       case 'fdiscard': if (confirm('¿Descartar este tiempo? No se guardará.')) focusStop(true); break;
       case 'fdoneok': ui.fdone = null; render(); break;
       case 'fpomo': FD().pomo = +v; save(); render(); break;
-      case 'fbrk': FD().brk = +v; save(); render(); break;
       case 'fpomoask': var pm = parseInt(prompt('¿Cuántos minutos de enfoque?', FD().pomo), 10); if (pm >= 1 && pm <= 300) { FD().pomo = pm; save(); render(); } break;
       case 'fbrkask': var bm = parseInt(prompt('¿Cuántos minutos de descanso?', FD().brk), 10); if (bm >= 1 && bm <= 120) { FD().brk = bm; save(); render(); } break;
       case 'fweek':
@@ -2827,14 +2949,14 @@
       case 'af': ambF()[el.dataset.k] = v; render(); break;
       case 'ideaedit': openIdea(id); break;
       case 'ideasave': if (saveIdea()) { closeSheet(); render(); } break;
-      case 'ideaconv': var ix = saveIdea(); if (ix) openGoal(null, { title: ix.title, scope: ix.scope, ideaId: ix.id }); break;
+      case 'ideaconv': var idea = saveIdea(); if (idea) openGoal(null, { title: idea.title, scope: idea.scope, ideaId: idea.id }); break;
       case 'ideadel':
         if (confirm('¿Eliminar esta idea de objetivo?')) { D.ideas = (D.ideas || []).filter(function (i) { return i.id !== form.ideaId; }); save(); closeSheet(); render(); } break;
       case 'close':
         // v47: tocar fuera de la hoja guarda lo hecho en una tarea u objetivo (si tiene título); «Cancelar» sigue descartando
         if (el.classList.contains('ov') && form && !$('notespage')) {
           if ($('f-title') && $('f-title').value.trim()) {
-            if (form.dt) { if ($('q-time')) { form.time = $('q-time').value || null; form.end = form.time ? ($('q-end').value || null) : null; } if (form.time && !form.date) form.date = C.today(); closeDT(); }
+            if (form.dt) { readTime(); if (form.time && !form.date) form.date = C.today(); closeDT(); }
             saveTask(); if ($('sheet').classList.contains('hidden')) break;
           } else if ($('g-title') && $('g-title').value.trim()) { saveGoal(); if ($('sheet').classList.contains('hidden')) break; }
           else if ($('f-title') || $('g-title')) { closeSheet(); break; }
@@ -2845,7 +2967,7 @@
       case 'mokind': moRead(); mf.kind = v; mf.cat = KINDS[v][0] === 'fijos' ? (ui.gLastCat || 'libres') : KINDS[v][0]; mf.sub = ''; drawMov(); break;
       case 'mocat': moRead(); if (mf.cat !== v) mf.sub = ''; mf.cat = v; drawMov(); break;
       case 'mosub': moRead(); mf.sub = mf.sub === v ? '' : v; drawMov(); break;
-      case 'mosubnew': moRead(); var ns = subEdit('add', mf.cat); if (ns) mf.sub = ns; drawMov(); break;
+      case 'mosubnew': moRead(); var nsub = subEdit('add', mf.cat); if (nsub) mf.sub = nsub; drawMov(); break;
       case 'moacc': moRead(); mf.acc = v; drawMov(); break;
       case 'mosave': saveMov(); break;
       case 'model':
@@ -2879,12 +3001,10 @@
         if (D.log[d][el.dataset.scope]) delete D.log[d][el.dataset.scope]; else D.log[d][el.dataset.scope] = true;
         if (!Object.keys(D.log[d]).length) delete D.log[d];
         save(); render(); break;
-      case 'calmode': D.meta.calMode = v; ui.tlScroll = true; save(); render(); break;
       case 'slot': openTask(null, null, { time: C.pad(+el.dataset.h) + ':00' }); break;
       case 'lvmode': D.meta.lv = D.meta.lv || {}; D.meta.lv[el.dataset.k] = v; ui.tlScroll = v === 'cal'; if (v === 'cal' && el.dataset.k !== 'hoy') { ui.calSel = ui.calSel || C.today(); ui.calMonth = ui.calSel.slice(0, 7); } save(); render(); break;
       case 'donefold': ui.doneOpen = ui.doneOpen || {}; ui.doneOpen[v] = !ui.doneOpen[v]; render(); break;
       case 'p7sel': ui.p7sel = d; ui.tlScroll = true; render(); break;
-      case 'caltoggle': ui.calOpen = !ui.calOpen; ui.calMonth = ui.calSel.slice(0, 7); render(); break;
       case 'calsel':
         if (ui.view === 'hoy') { ui.hoyDate = d; ui.hoyCal = 0; ui.tlScroll = true; render(); $('main').scrollTop = 0; break; }
         ui.calSel = d; ui.calMonth = d.slice(0, 7); render(); break;
@@ -2893,14 +3013,9 @@
       case 'calmove':
         calMove(+el.dataset.n); break;
       case 'qmove': ui.quarter = C.shiftQuarter(ui.quarter, +el.dataset.n); render(); break;
-      case 'goalcycle':
-        var g = D.goals.filter(function (x) { return x.id === id; })[0];
-        var order = C.GOAL_STATES.map(function (s) { return s.id; });
-        g.status = order[(order.indexOf(g.status) + 1) % order.length]; save(); render(); break;
       case 'goaledit': openGoal(id); break;
       case 'goaldoneform': // v45: marcar / desmarcar como cumplido desde dentro del objetivo (guarda lo escrito y cierra)
         form.status = form.status === 'cumplido' ? 'pendiente' : 'cumplido'; saveGoal(); break;
-      case 'goaldone': var gd = D.goals.filter(function (x) { return x.id === id; })[0]; if (gd) { gd.status = gd.status === 'cumplido' ? 'pendiente' : 'cumplido'; save(); render(); } break;
       case 'zones': openZones(); break;
       case 'zrestore': var zbk = zoneBackup(); if (zbk) { D.meta.zones = JSON.parse(JSON.stringify(zbk)); save(); render(); openZones(); } break;
       case 'zedit': openZone(id); break;
@@ -2910,7 +3025,7 @@
       case 'zsave': saveZone(); break;
       case 'zdel': if (confirm('¿Eliminar esta zona?')) { D.meta.zones = (D.meta.zones || []).filter(function (x) { return x.id !== form.zid; }); save(); render(); openZones(); } break;
       case 'gcltog':
-        var gg = D.goals.filter(function (x) { return x.id === id; })[0]; if (!gg) break;
+        var gg = goalById(id); if (!gg) break;
         var gb = document.createElement('div'); gb.innerHTML = notesHtml(gg.notes);
         var gli = gb.querySelectorAll('ul.cl > li')[+v]; if (gli) { gli.classList.toggle('done'); gg.notes = notesHtml(gb.innerHTML); save(); render(); } break;
       case 'restore': t = findTask(id); t.deleted = false; save(); render(); break;
@@ -3017,9 +3132,7 @@
         form.calMonth = C.fmt(cd).slice(0, 7); refreshTop(); break;
       case 'dtrow': form.dtOpen = form.dtOpen === v ? null : v; refreshTop(); break;
       case 'dtok':
-        if ($('q-time')) { form.time = $('q-time').value || null; form.end = form.time ? ($('q-end').value || null) : null; }
-        if ($('f-n')) form.n = Math.max(1, parseInt($('f-n').value, 10) || 1);
-        if ($('f-unit')) form.unit = $('f-unit').value;
+        readTime(); readEvery();
         if (form.end && form.time && form.end <= form.time) { alert('La hora de fin debe ser posterior a la de inicio.'); break; }
         if (form.time && !form.date) form.date = C.today();
         closeDT();
@@ -3047,9 +3160,7 @@
         refreshTop(); break;
       case 'frdays': form.days = v.split('').map(Number); refreshTop(); break;
       case 'frec':
-        if ($('f-n')) form.n = Math.max(1, parseInt($('f-n').value, 10) || 1);
-        if ($('f-unit')) form.unit = $('f-unit').value;
-        form.recType = v;
+        readEvery(); form.recType = v;
         if (v && !form.date) form.date = C.today();
         if (v === 'weekly' && !form.days.length) form.days = [C.weekday(C.parse(form.date || C.today()))];
         if (v === 'every' && form.unit !== 'w') form.days = [];
@@ -3068,9 +3179,6 @@
         [].forEach.call($('f-scope').children, function (c) { c.classList.toggle('on', c.dataset.v === v); });
         if ($('gv-where')) { var gsc = C.scopeById(v); $('gv-where').innerHTML = scopePill(gsc); $('gp-where').classList.add('hidden'); el.closest('.fcard').querySelector('[data-a=gwhere]').classList.remove('open'); } break;
       case 'gwhere': $('gp-where').classList.toggle('hidden'); el.classList.toggle('open'); break;
-      case 'gstate':
-        form.status = v;
-        [].forEach.call($('g-st').children, function (c) { c.classList.toggle('on', c.dataset.v === v); }); break;
       case 'gend': $('g-end').value = el.dataset.v === 'q' ? C.quarterEnd(C.quarterOf(C.today())) : ''; break;
       case 'savegoal': saveGoal(); break;
       case 'delgoal':
@@ -3096,187 +3204,14 @@
     if (id === 'ms-day' && $('ms-start') && !$('ms-start').disabled) { $('ms-start').value = nextStart(+t.value); var dn = +t.value; $('ms-daynote').textContent = 'Cada mes va del día que cobras al día anterior del mes siguiente (del ' + dn + ' al ' + (dn === 1 ? 'último día del mes' : dn - 1) + ').'; return; }
     if (t.dataset && t.dataset.gcal) { D.meta.gColors = D.meta.gColors || {}; D.meta.gColors[t.dataset.gcal] = t.value; save(); render(); return; }
     if (!form || !id) return;
-    if (id === 'f-rec') {
-      form.recType = e.target.value;
-      if (form.recType && !form.date) form.date = C.today();
-      refreshTop();
-    } else if (id === 'f-n') { form.n = Math.max(1, parseInt(e.target.value, 10) || 1); refreshTop(); }
+    if (id === 'f-n') { form.n = Math.max(1, parseInt(e.target.value, 10) || 1); refreshTop(); }
     else if (id === 'f-unit') { form.unit = e.target.value; if (form.unit !== 'w') form.days = []; refreshTop(); }
     else if (id === 'q-time' || id === 'q-end') {
-      form.time = $('q-time').value || null; form.end = form.time ? ($('q-end').value || null) : null;
+      readTime();
       if (form.time && !form.date) form.date = C.today();
       refreshTop();
     }
   });
-  /* ---------- Notas de la tarea (mini editor de texto) ---------- */
-  // Guardado: HTML limpio (solo negrita, cursiva, subrayado, título, listas). Las notas antiguas en texto plano se convierten.
-  function cleanNode(n) {
-    var out = '';
-    for (var c = n.firstChild; c; c = c.nextSibling) {
-      if (c.nodeType === 3) { out += esc(c.nodeValue); continue; }
-      if (c.nodeType !== 1) continue;
-      var tg = c.tagName.toLowerCase(), inner = cleanNode(c);
-      if (tg === 'b' || tg === 'strong') out += '<b>' + inner + '</b>';
-      else if (tg === 'i' || tg === 'em') out += '<i>' + inner + '</i>';
-      else if (tg === 'u') out += '<u>' + inner + '</u>';
-      else if (tg === 'ul') out += '<ul' + (c.classList.contains('cl') ? ' class="cl"' : '') + '>' + inner + '</ul>';
-      else if (tg === 'li') out += '<li' + (c.classList.contains('done') && c.parentNode && c.parentNode.classList && c.parentNode.classList.contains('cl') ? ' class="done"' : '') + '>' + inner + '</li>';
-      else if (tg === 'ol') out += '<ol>' + inner + '</ol>';
-      else if (tg === 'h1' || tg === 'h2' || tg === 'h3') out += '<h3>' + inner + '</h3>';
-      else if (tg === 'br') out += '<br>';
-      else if (tg === 'div' || tg === 'p') out += '<div>' + inner + '</div>';
-      else out += inner;
-    }
-    return out;
-  }
-  function notesHtml(raw) {
-    if (!raw || !String(raw).trim()) return '';
-    raw = String(raw);
-    if (!/<[a-z][\s\S]*>/i.test(raw)) return esc(raw).replace(/\n/g, '<br>');
-    var doc = new DOMParser().parseFromString('<body>' + raw + '</body>', 'text/html');
-    var h = cleanNode(doc.body);
-    var chk = document.createElement('div'); chk.innerHTML = h;
-    return chk.textContent.trim() ? h : '';
-  }
-
-  var notesVV = null;
-  function positionNotes() {
-    var p = $('notespage'); if (!p) return;
-    var vv = window.visualViewport;
-    p.style.top = (vv ? vv.offsetTop : 0) + 'px';
-    p.style.height = (vv ? vv.height : window.innerHeight) + 'px';
-    if (window.scrollY) window.scrollTo(0, 0);
-  }
-  function openNotes() {
-    if (!form || $('notespage')) return;
-    var p = document.createElement('div'); p.id = 'notespage';
-    p.innerHTML = '<div class="nhead"><button class="pill sq" data-a="nback">‹ Volver</button><span>Notas</span></div>' +
-      '<div class="ntool">' +
-      '<button data-cmd="bold" aria-label="Negrita"><b>B</b></button>' +
-      '<button data-cmd="italic" aria-label="Cursiva"><i>I</i></button>' +
-      '<button data-cmd="underline" aria-label="Subrayado"><u>U</u></button>' +
-      '<button data-cmd="title" aria-label="Título">T</button>' +
-      '<button data-cmd="insertUnorderedList" aria-label="Lista con viñetas">• Lista</button>' +
-      '<button data-cmd="insertOrderedList" aria-label="Lista numerada">1. Lista</button>' +
-      '<button data-cmd="check" aria-label="Lista de casillas">☐ Casillas</button></div>' +
-      '<div id="f-notes" class="nrich" contenteditable="true" data-ph="Escribe aquí tus anotaciones…"></div>';
-    document.body.appendChild(p);
-    document.body.classList.add('noscroll');
-    var ed = $('f-notes');
-    ed.innerHTML = notesHtml(form.notes);
-    positionNotes();
-    notesVV = positionNotes;
-    if (window.visualViewport) { window.visualViewport.addEventListener('resize', notesVV); window.visualViewport.addEventListener('scroll', notesVV); }
-    window.addEventListener('scroll', notesVV);
-    p.addEventListener('pointerdown', function (e) {
-      var b = e.target.closest('[data-cmd]'); if (!b) return;
-      e.preventDefault();
-      var cmd = b.getAttribute('data-cmd');
-      ed.focus();
-      if (cmd === 'title') document.execCommand('formatBlock', false, String(document.queryCommandValue('formatBlock')).toLowerCase() === 'h3' ? 'div' : 'h3');
-      else if (cmd === 'check') toggleChecklist();
-      else document.execCommand(cmd, false, null);
-      notesChanged();
-    });
-    // Tocar el cuadrado de una casilla la marca / desmarca.
-    ed.addEventListener('click', function (e) {
-      var li = e.target.closest && e.target.closest('li');
-      if (!li || !li.parentNode.classList.contains('cl')) return;
-      if (e.clientX - li.getBoundingClientRect().left > 32) return;
-      li.classList.toggle('done'); notesChanged();
-    });
-    // Una casilla nueva (Enter) empieza sin marcar.
-    ed.addEventListener('input', function (e) {
-      if (e.inputType === 'insertParagraph') {
-        var sel = window.getSelection(), n = sel && sel.anchorNode, li = n && (n.nodeType === 1 ? n : n.parentNode).closest('li');
-        if (li) li.classList.remove('done');
-      }
-      unstrike(ed);
-    });
-    // v47: mantener pulsada la casilla y arrastrar cambia el elemento de sitio; un toque la marca
-    var cd = null;
-    ed.addEventListener('touchstart', function (e) {
-      var li = e.target.closest && e.target.closest('li');
-      if (!li || !li.parentNode.classList.contains('cl') || e.touches.length !== 1) return;
-      var tc = e.touches[0];
-      if (tc.clientX - li.getBoundingClientRect().left > 32) return;
-      e.preventDefault(); // ni teclado ni lupa: la casilla es solo para marcar o mover
-      cd = { li: li, y: tc.clientY, on: false };
-      cd.t = setTimeout(function () { if (!cd) return; cd.on = true; li.classList.add('lift'); if (navigator.vibrate) navigator.vibrate(15); }, 350);
-    }, { passive: false });
-    ed.addEventListener('touchmove', function (e) {
-      if (!cd) return;
-      e.preventDefault();
-      var y = e.touches[0].clientY;
-      if (!cd.on) { if (Math.abs(y - cd.y) > 10) { clearTimeout(cd.t); cd = null; } return; }
-      var ul = cd.li.parentNode, sibs = [].filter.call(ul.children, function (x) { return x !== cd.li; }), tg = null;
-      for (var i = 0; i < sibs.length; i++) { var rc = sibs[i].getBoundingClientRect(); if (y < rc.top + rc.height / 2) { tg = sibs[i]; break; } }
-      if (tg) { if (cd.li.nextElementSibling !== tg) ul.insertBefore(cd.li, tg); } else if (ul.lastElementChild !== cd.li) ul.appendChild(cd.li);
-    }, { passive: false });
-    function cdEnd() {
-      if (!cd) return;
-      var c = cd; cd = null; clearTimeout(c.t);
-      if (c.on) c.li.classList.remove('lift'); else c.li.classList.toggle('done');
-      notesChanged();
-    }
-    ed.addEventListener('touchend', cdEnd);
-    ed.addEventListener('touchcancel', function () { if (cd) { clearTimeout(cd.t); cd.li.classList.remove('lift'); cd = null; } });
-    setTimeout(function () { ed.focus(); }, 120);
-  }
-  // v47: quita el tachado que se queda pegado al borrar la casilla de un elemento marcado (Safari lo copia en línea)
-  function unstrike(ed) {
-    [].forEach.call(ed.querySelectorAll('s, strike, del'), function (x) { while (x.firstChild) x.parentNode.insertBefore(x.firstChild, x); x.remove(); });
-    [].forEach.call(ed.querySelectorAll('[style]'), function (x) {
-      if (/line-through/.test(x.getAttribute('style'))) { x.style.textDecoration = ''; x.style.textDecorationLine = ''; x.style.webkitTextDecorationsInEffect = ''; }
-      if (/^(\s*color:[^;]*;?\s*)?$/.test(x.getAttribute('style') || '')) x.removeAttribute('style'); // también el gris de «hecho»
-    });
-    [].forEach.call(ed.querySelectorAll('li.done'), function (li) { if (!li.parentNode.classList.contains('cl')) li.classList.remove('done'); });
-    try {
-      var sel = window.getSelection(), n = sel && sel.anchorNode, el = n && (n.nodeType === 1 ? n : n.parentNode);
-      var inDone = el && el.closest && el.closest('ul.cl > li.done');
-      if (sel && sel.isCollapsed && !inDone && document.queryCommandState('strikeThrough')) document.execCommand('strikeThrough', false, null);
-    } catch (x) {}
-  }
-  function toggleChecklist() {
-    function curUl() {
-      var sel = window.getSelection(), n = sel && sel.anchorNode;
-      if (!n) return null;
-      if (n.nodeType === 1) { var ch = n.childNodes[sel.anchorOffset] || n.childNodes[sel.anchorOffset - 1]; if (ch && ch.nodeType === 1) n = ch; }
-      else n = n.parentNode;
-      return (n.closest && n.closest('ul')) || (n.querySelector ? n.querySelector('ul') : null);
-    }
-    var ul = curUl();
-    if (!ul) { document.execCommand('insertUnorderedList'); ul = curUl(); if (ul) ul.classList.add('cl'); return; }
-    if (ul.classList.contains('cl')) { ul.classList.remove('cl'); [].forEach.call(ul.querySelectorAll('li.done'), function (l) { l.classList.remove('done'); }); }
-    else ul.classList.add('cl');
-    unstrike($('f-notes'));
-  }
-  function closeNotes(silent) {
-    var p = $('notespage'); if (!p) return;
-    if (!silent) flushNotes();
-    if (notesVV) {
-      if (window.visualViewport) { window.visualViewport.removeEventListener('resize', notesVV); window.visualViewport.removeEventListener('scroll', notesVV); }
-      window.removeEventListener('scroll', notesVV); notesVV = null;
-    }
-    p.remove(); document.body.classList.remove('noscroll');
-  }
-  // En una tarea que ya existe, las notas se guardan solas al escribir.
-  var notesT = null;
-  function flushNotes() {
-    clearTimeout(notesT); notesT = null;
-    var x = $('f-notes'); if (!x || !form) return;
-    var h = notesHtml(x.innerHTML);
-    form.notes = h;
-    saveFormNotes();
-  }
-  function saveFormNotes() {
-    var h = form.notes, t = 'goalId' in form ? (form.goalId ? D.goals.filter(function (x) { return x.id === form.goalId; })[0] : null) : form.id ? findTask(form.id) : null;
-    if (t) { if (h) t.notes = h; else delete t.notes; save(); }
-  }
-  function notesChanged() {
-    var x = $('f-notes'); if (!x || !form) return;
-    clearTimeout(notesT); notesT = setTimeout(flushNotes, 600);
-  }
   document.addEventListener('input', function (e) {
     var gid = e.target.id || '';
     if (gid === 'mo-c') { moPreview(); return; }
