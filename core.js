@@ -225,17 +225,8 @@
     return null;
   }
 
-  // Orden: (la fecha la fija cada vista) -> orden arrastrado -> ámbito -> prioridad -> creación.
-  // Lo que el usuario ha arrastrado a mano va primero (0 si ninguno de los dos manda).
-  function byOrder(a, b) {
-    var ma = a.t.order != null, mb = b.t.order != null;
-    if (ma && mb) return a.t.order - b.t.order;
-    return ma === mb ? 0 : ma ? -1 : 1;
-  }
+  // Orden normal: (la fecha la fija cada vista) -> ámbito (en el orden de los ámbitos) -> prioridad -> creación.
   function cmp(a, b) {
-    var o = byOrder(a, b);
-    if (o) return o;
-    // v47: por defecto primero el ámbito (Salud, Formación, Proyectos, Tareas, Descanso) y dentro, la prioridad
     var sa = scopeIndex(a.t.scope), sb = scopeIndex(b.t.scope);
     if (sa !== sb) return (sa < 0 ? 99 : sa) - (sb < 0 ? 99 : sb);
     var pa = a.t.priority || 0, pb = b.t.priority || 0;
@@ -246,25 +237,70 @@
   }
   function sortItems(items) { return items.sort(cmp); } // items: [{t, d}]
 
-  // v50: coloca una tarea nueva (o a la que le cambia el día, el ámbito o la prioridad) en su sitio por ámbito y prioridad
-  // entre las del mismo día cuando el usuario ya ha ordenado algo a mano, sin cambiar el orden que se ve de las demás.
-  // Si en ese día no hay nada ordenado a mano, no hace falta: el orden por defecto ya la pone bien.
-  function placeOrder(data, t) {
-    delete t.order;
-    var sib = (t.date ? tasksOn(data, t.date).map(function (x) { return x.t; })
-      : data.tasks.filter(function (s) { return !s.deleted && !s.date; }))
-      .filter(function (s, i, all) { return s !== t && all.indexOf(s) === i; });
-    if (!sib.some(function (s) { return s.order != null; })) return;
-    // Se fija el orden tal como se ve ahora (lo movido a mano y, detrás, lo demás por ámbito y prioridad)
-    sib = sib.map(function (s) { return { t: s }; }).sort(cmp).map(function (x, k) { x.t.order = k + 1; return x.t; });
-    var si = function (x) { var i = scopeIndex(x.scope); return i < 0 ? 99 : i; }, me = si(t), mp = t.priority || 0, at = -1, k;
-    for (k = 0; k < sib.length; k++) if (si(sib[k]) === me && (sib[k].priority || 0) >= mp) at = k; // tras la última de su ámbito con igual o más prioridad
-    if (at < 0) {
-      for (k = 0; k < sib.length && at < 0; k++) if (si(sib[k]) === me) at = k - 1; // si todas las de su ámbito tienen menos prioridad, delante de ellas
-      if (at < 0 && !sib.some(function (s) { return si(s) === me; })) for (k = 0; k < sib.length; k++) if (si(sib[k]) < me) at = k; // sin su ámbito: tras los ámbitos anteriores
+  /* v52: orden a mano como una capa POR ENCIMA del orden normal.
+     Solo la tarea que arrastras guarda dónde la dejaste: en qué lista ('d:AAAA-MM-DD' = ese día; 'buzon' = sin fecha),
+     detrás de qué tarea ('' = la primera; '>' = la última) y cuándo. Todo lo demás (y lo nuevo) sigue siempre el orden normal,
+     y los demás días no se ven afectados. Se guarda en t.pin = { lista: [idDeArriba, momento] }. */
+  function ctxOf(x) { var d = x.d === undefined ? x.t.date : x.d; return d ? 'd:' + d : 'buzon'; }
+  function layerOne(grp, k) {
+    var pinned = [], res = [];
+    grp.forEach(function (x) { (x.t.pin && x.t.pin[k] ? pinned : res).push(x); });
+    if (!pinned.length) return grp;
+    pinned.sort(function (a, b) { return a.t.pin[k][1] - b.t.pin[k][1]; }); // las movidas después mandan si van al mismo sitio
+    var last = pinned.filter(function (x) { return x.t.pin[k][0] === '>'; }), left = pinned.filter(function (x) { return x.t.pin[k][0] !== '>'; }), moved = true;
+    while (left.length && moved) {
+      moved = false;
+      left = left.filter(function (x) {
+        var a = x.t.pin[k][0], at = -1;
+        if (a === '') at = -1; else { for (var j = 0; j < res.length; j++) if (res[j].t.id === a) at = j; if (at < 0) return true; }
+        res.splice(at + 1, 0, x); moved = true; return false;
+      });
     }
-    var prev = sib[at], next = sib[at + 1];
-    t.order = prev && next ? (prev.order + next.order) / 2 : prev ? prev.order + 1 : next.order - 1;
+    // Si la de arriba ya no está en la lista (borrada, cambiada de día…), vuelve a su sitio normal
+    left.forEach(function (x) {
+      var i = grp.indexOf(x), at = res.length;
+      for (var j = 0; j < res.length; j++) if (grp.indexOf(res[j]) > i) { at = j; break; }
+      res.splice(at, 0, x);
+    });
+    return res.concat(last);
+  }
+  // items ya en orden normal; cada lista (día) se coloca aparte y vuelve a sus mismos huecos
+  function layer(items) {
+    var parts = {}, keys = [], out = items.slice();
+    items.forEach(function (x, i) { var k = ctxOf(x); if (!parts[k]) { parts[k] = []; keys.push(k); } parts[k].push(i); });
+    keys.forEach(function (k) {
+      var idx = parts[k], res = layerOne(idx.map(function (i) { return items[i]; }), k);
+      idx.forEach(function (i, j) { out[i] = res[j]; });
+    });
+    return out;
+  }
+  function ctxItems(data, k) {
+    if (k === 'buzon') return sortItems(data.tasks.filter(function (t) { return !t.deleted && !t.date; }).map(function (t) { return { t: t, d: null }; }));
+    return tasksOn(data, k.slice(2));
+  }
+  // Guarda que la tarea se ha soltado en la lista k justo debajo de «above» (id o ''). Las que iban pegadas
+  // debajo de ella se quedan donde estaban (pasan a ir debajo de la que tenía encima).
+  function pinTask(data, t, k, above) {
+    above = above || '';
+    var lst = layer(ctxItems(data, k)), pos = lst.map(function (x) { return x.t; }).indexOf(t), prev = pos > 0 ? lst[pos - 1].t.id : '';
+    data.tasks.forEach(function (s) { if (s !== t && s.pin && s.pin[k] && s.pin[k][0] === t.id) s.pin[k][0] = prev; });
+    if (t.pin) delete t.pin[k];
+    // Si sin recordarlo ya quedaría justo ahí, no se guarda nada
+    lst = layer(ctxItems(data, k)); pos = lst.map(function (x) { return x.t; }).indexOf(t);
+    if ((above === '>' ? pos !== lst.length - 1 : (pos > 0 ? lst[pos - 1].t.id : '') !== above)) { t.pin = t.pin || {}; t.pin[k] = [above, Date.now()]; }
+    if (t.pin && !Object.keys(t.pin).length) delete t.pin;
+  }
+  // La tarea vuelve al orden normal en todas sus listas (al cambiarle el día, el ámbito o la prioridad)
+  function unpin(data, t) {
+    var ks = Object.keys(t.pin || {}), own = ctxOf({ t: t });
+    if (ks.indexOf(own) < 0) ks.push(own);
+    ks.forEach(function (k) {
+      var lst = layer(ctxItems(data, k)), pos = lst.map(function (x) { return x.t; }).indexOf(t);
+      if (pos < 0) return;
+      var prev = pos > 0 ? lst[pos - 1].t.id : '';
+      data.tasks.forEach(function (s) { if (s !== t && s.pin && s.pin[k] && s.pin[k][0] === t.id) s.pin[k][0] = prev; });
+    });
+    delete t.pin;
   }
 
   function tasksOn(data, d) {
@@ -293,6 +329,7 @@
       str(t, 'id'); str(t, 'title', 500); str(t, 'scope'); str(t, 'notes', 100000);
       if (t.title == null) t.title = '';
     });
+    var old = addDays(today(), -60); // lo movido a mano en días de hace más de 2 meses ya no hace falta
     d.tasks.forEach(function (t) {
       if (t.date != null && !RX_DAY.test(t.date)) t.date = null;
       if (t.time != null && !RX_HM.test(t.time)) t.time = null;
@@ -303,6 +340,17 @@
       if (t.ex != null && !Array.isArray(t.ex)) t.ex = [];
       ['states', 'mv', 'cl'].forEach(function (k) { if (t[k] != null && !ok(t[k])) delete t[k]; });
       if (t.rem != null && !Array.isArray(t.rem)) delete t.rem;
+      delete t.order; // v52: el orden a mano antiguo (un número para todos los días) se sustituye por t.pin
+      if (t.pin != null) {
+        if (!ok(t.pin)) delete t.pin;
+        else {
+          Object.keys(t.pin).forEach(function (k) {
+            var v = t.pin[k];
+            if (!/^(d:\d{4}-\d{2}-\d{2}|buzon)$/.test(k) || !Array.isArray(v) || typeof v[0] !== 'string' || typeof v[1] !== 'number' || (k !== 'buzon' && k.slice(2) < old)) delete t.pin[k];
+          });
+          if (!Object.keys(t.pin).length) delete t.pin;
+        }
+      }
     });
     return d;
   }
@@ -334,7 +382,7 @@
 
   root.Core = {
     SCOPES: SCOPES, DEF_SCOPES: DEF_SCOPES, MAX_SCOPES: MAX_SCOPES, PALETTE: PALETTE, TEMPLATES: TEMPLATES, templateScopes: templateScopes,
-    applyPrefs: applyPrefs, normalize: normalize, byOrder: byOrder, placeOrder: placeOrder, regStart: regStart, scopeIndex: scopeIndex, GOAL_STATES: GOAL_STATES, KEY: KEY,
+    applyPrefs: applyPrefs, normalize: normalize, layer: layer, pinTask: pinTask, unpin: unpin, ctxOf: ctxOf, regStart: regStart, scopeIndex: scopeIndex, GOAL_STATES: GOAL_STATES, KEY: KEY,
     scopeById: scopeById, pad: pad, fmt: fmt, parse: parse, today: today, addDays: addDays,
     diffDays: diffDays, weekday: weekday, dim: dim, mondayOf: mondayOf, quarterOf: quarterOf,
     shiftQuarter: shiftQuarter, quarterStart: quarterStart, quarterEnd: quarterEnd, goalStart: goalStart, goalEnd: goalEnd,
