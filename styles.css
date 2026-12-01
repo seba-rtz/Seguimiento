@@ -876,3 +876,7 @@ input:focus,select:focus{border-color:var(--accent)}
 #toast.on{transform:none;opacity:1;pointer-events:auto}
 #toast span{flex:1}
 #toast button{color:var(--accent);font-weight:700;padding:4px 6px}
+/* v57: ámbito obligatorio al crear */
+.ctbb.sc.none{color:var(--muted);border:1.5px dashed var(--line)}
+.ctbb.sc.none .sw{background:transparent;border:1.5px solid var(--muted)}
+.ctbb.sc.need{animation:needShake .35s;border-color:#ff6b6b;color:#ff6b6b}
