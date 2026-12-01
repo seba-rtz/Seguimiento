@@ -100,7 +100,11 @@
       case 'every':
         var n = Math.max(1, +r.n || 1);
         if (r.unit === 'd') return diffDays(t.date, d) % n === 0;
-        if (r.unit === 'w') return diffDays(t.date, d) % (7 * n) === 0;
+        if (r.unit === 'w') {
+          // v47: «cada N semanas» con días concretos (p. ej. cada 2 semanas, lunes y jueves)
+          if (r.days && r.days.length) return diffDays(mondayOf(t.date), mondayOf(d)) % (7 * n) === 0 && r.days.indexOf(weekday(x)) >= 0;
+          return diffDays(t.date, d) % (7 * n) === 0;
+        }
         var md = (x.getFullYear() - s.getFullYear()) * 12 + (x.getMonth() - s.getMonth());
         return md % n === 0 && x.getDate() === clampDay;
     }
@@ -202,16 +206,17 @@
     return null;
   }
 
-  // Orden: (la fecha la fija cada vista) -> orden arrastrado -> prioridad -> ámbito -> creación.
+  // Orden: (la fecha la fija cada vista) -> orden arrastrado -> ámbito -> prioridad -> creación.
   function cmp(a, b) {
     // 1.º el orden que el usuario ha arrastrado; 2.º el orden por defecto.
     var ma = a.t.order != null, mb = b.t.order != null;
     if (ma && mb && a.t.order !== b.t.order) return a.t.order - b.t.order;
     if (ma !== mb) return ma ? -1 : 1;
-    var pa = a.t.priority || 0, pb = b.t.priority || 0;
-    if (pa !== pb) return pb - pa;
+    // v47: por defecto primero el ámbito (Salud, Formación, Proyectos, Tareas, Descanso) y dentro, la prioridad
     var sa = scopeIndex(a.t.scope), sb = scopeIndex(b.t.scope);
     if (sa !== sb) return (sa < 0 ? 99 : sa) - (sb < 0 ? 99 : sb);
+    var pa = a.t.priority || 0, pb = b.t.priority || 0;
+    if (pa !== pb) return pb - pa;
     var oa = a.t.created || 0, ob = b.t.created || 0;
     if (oa !== ob) return oa - ob;
     return a.t.title.localeCompare(b.t.title, 'es');
