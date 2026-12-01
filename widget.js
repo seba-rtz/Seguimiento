@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v18 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v19 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -80,6 +80,10 @@ async function main() {
   const res = await getData(Core);
   if (res.error) { txt(w, res.error, 13, TXT); return w; }
   const D = res.D;
+  // v19: datos reparados y ámbitos propios de la persona (antes el widget usaba siempre los 5 de siempre)
+  if (Core.normalize) Core.normalize(D);
+  if (Core.applyPrefs) Core.applyPrefs(D);
+  const SC = Core.SCOPES.slice(0, 5); // en la semana caben 5 filas
   // Zona del día en la que estás ahora (el sueño no cuenta). Solo se usa en el widget de Tareas.
   const zn0 = Core.zoneNow ? Core.zoneNow(D) : null;
   const zn = zn0 && zn0.z.k !== 'sueno' ? zn0 : null;
@@ -191,7 +195,7 @@ async function main() {
     const letters = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
     gridRow('', GREY, letters.map(function (l, i) { return { t: l, tc: Core.addDays(monday, i) === today ? ORANGE : GREY }; }), big ? '🔥' : '');
     w.addSpacer(SP);
-    Core.SCOPES.forEach(function (s, k) {
+    SC.forEach(function (s, k) {
       const cells = [];
       for (let i = 0; i < 7; i++) {
         const day = Core.addDays(monday, i), on = !!(D.log[day] && D.log[day][s.id]);
@@ -199,7 +203,7 @@ async function main() {
       }
       const rk = Core.streak(D, s.id, today);
       gridRow(s.name, new Color(s.color), cells, String(rk), rk ? new Color(s.color) : GREY);
-      if (!big || k < Core.SCOPES.length - 1) w.addSpacer(SP);
+      if (!big || k < SC.length - 1) w.addSpacer(SP);
     });
     w.addSpacer();
   }
@@ -211,7 +215,7 @@ async function main() {
     const gEnd = Core.goalEnd;
     let n = 0;
     const byEnd = function (a, b) { const ea = gEnd(a) || '9999-99-99', eb = gEnd(b) || '9999-99-99'; return ea < eb ? -1 : ea > eb ? 1 : 0; };
-    let rows = ['salud', 'formacion', 'proyectos'].map(function (id) {
+    let rows = SC.slice(0, 3).map(function (s) { return s.id; }).map(function (id) {
       return { sc: Core.scopeById(id), g: D.goals.filter(function (g) { return g.scope === id && g.status !== 'cumplido'; }).sort(byEnd)[0] };
     });
     if (big) rows = rows.filter(function (x) { return x.g; }).sort(function (p, q) { return byEnd(p.g, q.g); }); // el más cercano primero
