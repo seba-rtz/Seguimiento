@@ -85,8 +85,7 @@
       start: c.start, day: c.day || 5,
       split: c.split || SPLIT,
       init: c.init || { t: 0, e: 0, ah: 0, iv: 0, f: 0, l: 0, i: 0 },
-      subs: c.subs || SUBS,
-      ok: c.ok || null // v53: diferencias que el usuario dio por cuadradas («Ya está cuadrado»)
+      subs: c.subs || SUBS
     };
   }
   function splitOk(sp) {
@@ -110,10 +109,13 @@
     var day = cf.day, I = cf.init;
     var site = { t: I.t || 0, e: I.e || 0, ah: I.ah || 0, iv: I.iv || 0 };
     var bag = { fijos: I.f || 0, libres: I.l || 0, inversion: (I.iv || 0) + (I.i || 0), ahorro: 0 }, invTot = 0;
-    bag.ahorro = site.t + site.e + site.ah + site.iv - bag.fijos - bag.libres - bag.inversion; // lo no reservado es ahorro
+    // v55 (pedido por el usuario): el ahorro empieza siendo lo del Apartado Ahorro; lo que sobra en tarjeta y efectivo va a libres
+    var left = site.t + site.e - bag.fijos - bag.libres - (I.i || 0);
+    if (left > 0) bag.libres += left;
+    bag.ahorro = site.ah + Math.min(0, left);
     // v53: al empezar, lo que la bolsa Ahorro tiene fuera de su apartado (dinero de tarjeta o efectivo sin reservar) se da por cuadrado:
     // no se avisa de «pasar al apartado» por eso, solo por lo que cambie después
-    var base = { ah: bag.ahorro - site.ah + ((cf.ok && +cf.ok.ah) || 0), iv: bag.inversion - site.iv - (I.i || 0) + ((cf.ok && +cf.ok.iv) || 0) };
+    var base = { ah: bag.ahorro - site.ah, iv: bag.inversion - site.iv - (I.i || 0) };
     var p = periodOf(cf.start, day), hist = [], cur = newStats(p, bag.fijos, bag.libres);
     cur.ahIni = bag.ahorro; cur.ivIni = bag.inversion;
     function newStats(per, f0, l0) {
