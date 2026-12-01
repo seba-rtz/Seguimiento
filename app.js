@@ -2,14 +2,15 @@
   'use strict';
   var C = Core;
   var D = C.load(localStorage);
+  C.applyPrefs(D); // v48: ámbitos de esta persona
   var MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
   var DIAS = ['lunes','martes','miércoles','jueves','viernes','sábado','domingo'];
   var DL = ['L','M','X','J','V','S','D'];
   var $ = function (id) { return document.getElementById(id); };
 
   var ui = {
-    view: 'hoy', scope: 'salud', calOpen: false, calSel: C.today(), calMonth: C.today().slice(0, 7),
-    weekOff: 0, quarter: C.quarterOf(C.today()), lastScope: 'tareas', tlScroll: true // v45: al abrir la app en «Horario», ir a la hora actual
+    view: 'hoy', scope: C.SCOPES[0].id, calOpen: false, calSel: C.today(), calMonth: C.today().slice(0, 7),
+    weekOff: 0, quarter: C.quarterOf(C.today()), lastScope: C.scopeIndex('tareas') >= 0 ? 'tareas' : C.SCOPES[0].id, tlScroll: true // v45: al abrir la app en «Horario», ir a la hora actual
   };
   var form = null; // estado del formulario abierto
 
@@ -17,11 +18,17 @@
   var GK = 'seguimiento.gcal', GPAL = ['#6f7c99', '#c46fa8', '#3fa7b5', '#a9805a', '#8c9f4f', '#d0796a'];
   // Regla fija por NOMBRE del calendario de Google (vale para cualquier evento nuevo, sin tocar nada):
   // si el nombre contiene el de un ámbito, se usa el color de ese ámbito (Tareas amarillo, Proyectos rojo…).
-  var GDEF = [['proyecto', 'proyectos'], ['tarea', 'tareas'], ['salud', 'salud'], ['formaci', 'formacion'], ['descanso', 'descanso'],
-    ['trabajo', '#ff7b7b'], ['obligaci', '#dcd75a'], ['universidad', '#4f9dff'], ['horario', '#4f9dff']];
+  // v48: vale con los ámbitos que tenga cada persona (se compara sin tildes y sin la «s» final).
+  var GDEF = [['trabajo', '#ff7b7b'], ['obligaci', '#dcd75a'], ['universidad', '#4f9dff'], ['horario', '#4f9dff']];
+  function norm(x) { return String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
   function gDef(name) {
-    var n = String(name || '').toLowerCase();
-    for (var i = 0; i < GDEF.length; i++) if (n.indexOf(GDEF[i][0]) >= 0) { var v = GDEF[i][1]; return v.charAt(0) === '#' ? v : C.scopeById(v).color; }
+    var n = norm(name);
+    for (var j = 0; j < C.SCOPES.length; j++) {
+      var st = norm(C.SCOPES[j].name).trim();
+      if (st.length > 4) st = st.replace(/s$/, '');
+      if (st.length >= 3 && n.indexOf(st) >= 0) return C.SCOPES[j].color;
+    }
+    for (var i = 0; i < GDEF.length; i++) if (n.indexOf(GDEF[i][0]) >= 0) return GDEF[i][1];
     return '';
   }
   function gBase(ev) { var c = D.meta.gColors && D.meta.gColors[ev.calName]; return c || gDef(ev.calName) || GPAL[(ev.cal || 0) % GPAL.length]; }
@@ -39,7 +46,7 @@
         '</span><input type="color" data-gcal="' + esc(ev.calName) + '" value="' + esc(gBase(ev)) + '" style="width:48px;height:32px;padding:0;border:0;background:none"></label>';
     });
     var reset = D.meta.gColors && Object.keys(D.meta.gColors).length ? '<button class="btn block" data-a="gcolreset" style="margin:6px 0 4px">Volver a los colores automáticos</button>' : '';
-    return rows ? '<div class="note" style="margin:0 0 4px">Color de cada calendario (se muestra apagado). Automático: si el nombre del calendario es el de un ámbito (Tareas, Proyectos, Salud, Formación, Descanso), sus eventos toman el color de ese ámbito.</div>' + rows + reset + '<div style="height:8px"></div>' : '';
+    return rows ? '<div class="note" style="margin:0 0 4px">Color de cada calendario (se muestra apagado). Automático: si el nombre del calendario es el de un ámbito (' + C.SCOPES.map(function (x) { return esc(x.name); }).join(', ') + '), sus eventos toman el color de ese ámbito.</div>' + rows + reset + '<div style="height:8px"></div>' : '';
   }
   var G = { events: [], from: '', to: '', at: 0, loading: false, fail: 0, err: '', by: {} };
   try { var gc = JSON.parse(localStorage.getItem(GK)); if (gc && gc.events) { G.events = gc.events; G.from = gc.from; G.to = gc.to; G.at = gc.at; } } catch (e) {}
@@ -495,12 +502,13 @@
     if (hv.g === 'none') h += '<div class="sec"><span>' + (isT ? 'Tareas de hoy' : 'Tareas de este día') + '</span></div>';
     h += renderList('hoy', items, false, hv.hd && items.length ? 'No te quedan tareas pendientes hoy.' : isT ? 'No hay tareas para hoy.' : 'No hay tareas este día.');
     CL_ON = false;
-    h += '<div class="note">Mantén pulsada una tarea y arrástrala para ordenarla dentro de su día. Lo que muevas manda; lo que no muevas se ordena solo: primero por ámbito (Salud, Formación, Proyectos, Tareas, Descanso) y dentro por prioridad.</div>';
+    h += '<div class="note">Mantén pulsada una tarea y arrástrala para ordenarla dentro de su día. Lo que muevas manda; lo que no muevas se ordena solo: primero por ámbito (' + C.SCOPES.map(function (x) { return esc(x.name); }).join(', ') + ') y dentro por prioridad.</div>';
     return h;
   }
 
   function tabsBuzon() {
     var ni = (D.ideas || []).length, nt = D.tasks.filter(function (t) { return !t.deleted && !t.date && !C.getState(t); }).length;
+    if (!secOn('objetivos')) return '';
     return '<div class="seg"><button class="' + (ui.inbTab !== 'obj' ? 'on' : '') + '" data-a="inbtab" data-v="tareas">Tareas · ' + nt + '</button>' +
       '<button class="' + (ui.inbTab === 'obj' ? 'on' : '') + '" data-a="inbtab" data-v="obj">Objetivos · ' + ni + '</button></div>';
   }
@@ -540,7 +548,7 @@
     return h;
   }
   function viewBuzon() {
-    if (ui.inbTab === 'obj') return viewIdeas();
+    if (ui.inbTab === 'obj' && secOn('objetivos')) return viewIdeas();
     var items = D.tasks.filter(function (t) { return !t.deleted && !t.date && !C.getState(t); })
       .map(function (t) { return { t: t, d: null }; });
     setTop('Buzón', items.length === 1 ? '1 tarea sin fecha' : items.length + ' tareas sin fecha');
@@ -911,8 +919,8 @@
     var s = Sync.info();
     if (!s.email) {
       return '<div class="card prof col"><div class="prof"><span class="av">' + '<svg class="i" viewBox="0 0 24 24" width="22" height="22"><path d="' + MI.cloud + '"/></svg></span><div class="who"><b>Sin cuenta</b>' +
-        '<div class="stt wait"><i></i>Solo en este dispositivo</div></div></div><div class="note" style="margin:12px 0">Inicia sesión para guardar tus datos en la nube y verlos igual en el móvil y en el ordenador.</div>' +
-        '<button class="btn primary block" data-a="login" style="margin:0">Iniciar sesión</button></div>';
+        '<div class="stt wait"><i></i>Solo en este dispositivo</div></div></div><div class="note" style="margin:12px 0">Crea una cuenta o inicia sesión para guardar tus datos en la nube y verlos igual en el móvil y en el ordenador.</div>' +
+        '<div class="row"><button class="btn primary" style="flex:1;margin:0" data-a="login" data-v="up">Crear cuenta</button><button class="btn" style="flex:1;margin:0" data-a="login" data-v="in">Iniciar sesión</button></div></div>';
     }
     return '<div class="card prof"><span class="av">' + esc(s.email.charAt(0)) + '</span><div class="who"><b>' + esc(s.email) + '</b><div class="stt ' + syncTone(s.text) + '"><i></i>' + esc(s.text) + '</div></div>' +
       '<button class="ibtn" data-a="syncnow" aria-label="Sincronizar ahora"><svg class="i" viewBox="0 0 24 24"><path d="' + MI.sync + '"/></svg></button></div>';
@@ -922,6 +930,15 @@
     var email = !!(window.Sync && Sync.info().email);
     var h = (window.Sync ? profileCard() : '');
     var nz = (D.meta.zones || []).length;
+    // v48: Personalización
+    var acc = accent(), nav = navList().map(function (x) { return NAVV[x].t; }).join(' · ');
+    h += '<div class="sec">Personalización</div><div class="card set">' +
+      mrow({ a: 'pscopes', i: 'tag', c: C.SCOPES[0].color, t: 'Ámbitos', sub: C.SCOPES.map(function (x) { return esc(x.name); }).join(', '), val: C.SCOPES.length }) +
+      mrow({ a: 'plook', i: 'palette', c: acc, t: 'Color y fondo', sub: (D.meta.theme === 'negro' ? 'Fondo negro' : 'Fondo gris oscuro'), val: '<i class="sw" style="background:' + acc + ';width:14px;height:14px"></i>' }) +
+      mrow({ a: 'psecs', i: 'grid', c: '#4a9bff', t: 'Secciones y barra', sub: 'Barra: ' + nav + (homeView() !== 'hoy' ? ' · se abre en ' + NAVV[homeView()].t : '') }) +
+      (secOn('enfoque') ? mrow({ a: 'pfocus', i: 'timer', c: '#ff7a21', t: 'Enfoque', sub: 'Duraciones ' + pomoPre().join(' · ') + ' min · descanso ' + FD().brk + ' min' }) : '') +
+      (secOn('objetivos') ? mrow({ a: 'preg', i: 'flag', c: '#ff4d4d', t: 'Registro de cumplimiento', sub: 'Cuenta desde el ' + longDate(C.regStart(D)).replace(/^\S+ /, '') + ' de ' + C.regStart(D).slice(0, 4) }) : '') +
+      (secOn('gestor') ? mrow({ a: 'moset', i: 'wallet', c: '#2ec4b6', t: 'Gestor', sub: 'Día de cobro, reparto y subcategorías' }) : '') + '</div>';
     h += '<div class="sec">Tu día</div><div class="card set">' + mrow({ a: 'zones', i: 'sliders', c: '#34c759', t: 'Zonas del día', sub: !nz && zoneBackup() ? 'Hay una copia con tus zonas: toca para recuperarlas' : 'Franjas de color en el «Horario»', val: nz || '' }) + '</div>';
     if (email) {
       var gev = G.err ? esc(G.err) : G.at ? G.events.length + ' eventos · ' + hm(new Date(G.at).getHours() * 60 + new Date(G.at).getMinutes()) : 'Pendiente de cargar';
@@ -937,8 +954,9 @@
       mrow({ a: 'export', act: 1, i: 'down', c: '#34c759', t: 'Exportar copia', sub: D.meta.lastBackup ? 'Última copia: ' + longDate(D.meta.lastBackup) : 'Aún no has hecho ninguna copia' }) +
       mrow({ a: 'import', act: 1, i: 'up', c: '#4a9bff', t: 'Importar copia', sub: 'Sustituye los datos actuales' }) + '</div>' +
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
+    h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 47</div>';
+    return h + '<div class="ver">Versión 48</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -994,12 +1012,22 @@
       calSave();
     }
   }
-  function openLogin() {
-    openSheet('<h2>Iniciar sesión</h2>' +
-      '<input id="l-mail" type="email" placeholder="Correo" autocomplete="username" autocapitalize="none" autocorrect="off">' +
-      '<input id="l-pass" type="password" placeholder="Contraseña" autocomplete="current-password" style="margin-top:10px">' +
-      '<div class="note" id="l-msg"></div>' +
-      '<div class="actions"><button class="btn primary" data-a="dologin">Entrar</button><button class="btn" data-a="close">Cancelar</button></div>');
+  // v48: entrar, crear cuenta (registro abierto) y «He olvidado la contraseña»
+  function openLogin(mode) {
+    var up = mode === 'up', mail = $('l-mail') ? $('l-mail').value : '';
+    openSheet('<h2>' + (up ? 'Crear cuenta' : 'Iniciar sesión') + '</h2>' +
+      '<div class="seg sm"><button class="' + (!up ? 'on' : '') + '" data-a="login" data-v="in">Entrar</button><button class="' + (up ? 'on' : '') + '" data-a="login" data-v="up">Crear cuenta</button></div>' +
+      '<input id="l-mail" type="email" placeholder="Correo" autocomplete="username" autocapitalize="none" autocorrect="off" value="' + esc(mail) + '">' +
+      '<input id="l-pass" type="password" placeholder="' + (up ? 'Contraseña (mínimo 8 caracteres)' : 'Contraseña') + '" autocomplete="' + (up ? 'new-password' : 'current-password') + '" style="margin-top:10px">' +
+      '<div class="note" id="l-msg">' + (up ? 'Lo que ya tengas en este dispositivo se guardará en tu cuenta nueva.' : '') + '</div>' +
+      '<div class="actions"><button class="btn primary" data-a="' + (up ? 'dosignup' : 'dologin') + '">' + (up ? 'Crear cuenta' : 'Entrar') + '</button>' +
+      (!up ? '<button class="btn" data-a="doforgot">He olvidado la contraseña</button>' : '') + '<button class="btn" data-a="close">Cancelar</button></div>');
+  }
+  var recov = null; // sesión temporal que llega con el enlace del correo para poner otra contraseña
+  function openNewPass() {
+    openSheet('<h2>Nueva contraseña</h2><div class="note" style="margin:0 0 10px">Escribe la contraseña nueva de tu cuenta.</div>' +
+      '<input id="np-pass" type="password" placeholder="Contraseña nueva (mínimo 8 caracteres)" autocomplete="new-password">' +
+      '<div class="note" id="np-msg"></div><div class="actions"><button class="btn primary" data-a="donewpass">Guardar contraseña</button><button class="btn" data-a="close">Cancelar</button></div>');
   }
 
   /* ---------- Menú lateral (botón arriba a la izquierda) ---------- */
@@ -1017,9 +1045,9 @@
     var h = '<div class="dov" data-a="dclose"></div><div class="dpanel"><div class="dtitle">Seguimiento</div>' +
       drow({ v: 'hoy', i: 'M5 12l5 5 9-10', t: 'Hoy', n: pendHoy, on: v === 'hoy' }) +
       drow({ v: 'buzon', i: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5', t: 'Buzón', n: inb + ideas, on: v === 'buzon' }) +
-      drow({ v: 'enfoque', i: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 1.5M10 2h4', t: 'Enfoque', on: v === 'enfoque' }) +
-      drow({ v: 'objetivos', i: 'M12 4a8 8 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0', t: 'Objetivos', on: v === 'objetivos' }) +
-      drow({ v: 'gestor', i: MI.wallet, t: 'Gestor', on: v === 'gestor' }) +
+      (secOn('enfoque') ? drow({ v: 'enfoque', i: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 1.5M10 2h4', t: 'Enfoque', on: v === 'enfoque' }) : '') +
+      (secOn('objetivos') ? drow({ v: 'objetivos', i: 'M12 4a8 8 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0', t: 'Objetivos', on: v === 'objetivos' }) : '') +
+      (secOn('gestor') ? drow({ v: 'gestor', i: MI.wallet, t: 'Gestor', on: v === 'gestor' }) : '') +
       '<div class="dsec">Ámbitos</div>';
     C.SCOPES.forEach(function (s) {
       var n = D.tasks.filter(function (t) { return !t.deleted && t.scope === s.id && (t.rec || !C.getState(t)); }).length;
@@ -1031,11 +1059,321 @@
       drow({ v: 'papelera', i: MI.trash, t: 'Papelera', n: bin, on: v === 'papelera' }) +
       '<div class="dsep"></div>' +
       drow({ v: 'mas', i: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', t: 'Ajustes', on: v === 'mas' }) +
-      '<div class="dhint">Cuenta, calendarios, avisos y copia de seguridad</div></div>';
+      '<div class="dhint">Cuenta, personalización, calendarios, avisos y copia de seguridad</div></div>';
     var el = $('drawer'); el.innerHTML = h; el.classList.remove('hidden');
     requestAnimationFrame(function () { el.classList.add('open'); });
   }
   function closeDrawer() { var el = $('drawer'); el.classList.remove('open'); el.classList.add('hidden'); el.innerHTML = ''; }
+
+  /* ---------- v48: Personalización (ámbitos, color, secciones, barra, enfoque, registro) ---------- */
+  // Todo se guarda en D.meta (se sincroniza con la cuenta). Si algo no está, se usa lo de siempre:
+  // scopes (ámbitos), accent (color), theme ('' | 'negro'), off { objetivos, enfoque, gestor }, nav [3 vistas], home (vista al abrir),
+  // pomoPre [3 duraciones], regStart (inicio del registro), setup (bienvenida hecha).
+  var ACCENT = '#ff7a21';
+  MI.tag = 'M3 12V4h8l10 10-8 8zM7.5 7.5h.01';
+  MI.palette = 'M12 3a9 9 0 1 0 0 18c1.1 0 1.5-.8 1.5-1.5 0-1-.8-1.3-.8-2.2 0-.8.6-1.3 1.4-1.3H17a4 4 0 0 0 4-4c0-5-4-9-9-9zM7.5 11h.01M10 7h.01M15 7h.01';
+  MI.grid = 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z';
+  MI.timer = 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 1.5M10 2h4';
+  MI.flag = 'M5 21V4M5 4h11l-2 4 2 4H5';
+  MI.help = 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01';
+  MI.target = 'M12 4a8 8 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0';
+  MI.inbox = 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5';
+  MI.check = 'M5 12l5 5 9-10';
+  var SECS = [
+    { id: 'objetivos', t: 'Objetivos', sub: 'Metas con fecha límite y pasos, y el registro diario con rachas' },
+    { id: 'enfoque', t: 'Enfoque', sub: 'Pomodoro y cronómetro, con registro de horas' },
+    { id: 'gestor', t: 'Gestor', sub: 'Tu dinero: ingresos, presupuestos y ahorro' }
+  ];
+  var NAVV = {
+    hoy: { t: 'Hoy', i: MI.check }, buzon: { t: 'Buzón', i: MI.inbox }, proximos: { t: 'Próximos', i: MI.next }, todo: { t: 'Todo', i: MI.list },
+    enfoque: { t: 'Enfoque', i: MI.timer }, objetivos: { t: 'Objetivos', i: MI.target }, gestor: { t: 'Gestor', i: MI.wallet }
+  };
+  var NAV_ORDER = ['hoy', 'objetivos', 'gestor', 'enfoque', 'buzon', 'proximos', 'todo'];
+  function secOn(v) { return !(D.meta.off && D.meta.off[v]); }
+  function navList() {
+    var L = Array.isArray(D.meta.nav) ? D.meta.nav : NAV_ORDER;
+    L = L.filter(function (v, i) { return NAVV[v] && secOn(v) && L.indexOf(v) === i; }).slice(0, 3);
+    return L.length ? L : ['hoy'];
+  }
+  function homeView() { var h = D.meta.home; return h && NAVV[h] && secOn(h) ? h : 'hoy'; }
+  function drawNav() {
+    var h = navList().map(function (v) {
+      return '<button data-a="nav" data-view="' + v + '"><svg viewBox="0 0 24 24"><path d="' + NAVV[v].i + '"/></svg><span>' + NAVV[v].t + '</span></button>';
+    }).join('');
+    var n = $('nav'); if (n.innerHTML !== h) n.innerHTML = h;
+  }
+  function accent() { var a = D.meta.accent; return /^#[0-9a-f]{6}$/i.test(a || '') ? a : ACCENT; }
+  function applyLook() {
+    var r = document.documentElement;
+    r.style.setProperty('--accent', accent());
+    r.classList.toggle('th-negro', D.meta.theme === 'negro');
+    var tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.setAttribute('content', D.meta.theme === 'negro' ? '#000000' : '#121214');
+    drawNav();
+  }
+  // Los ámbitos pasan a ser «propios» (se guardan en D.meta) la primera vez que se cambian.
+  function ownScopes() {
+    if (!Array.isArray(D.meta.scopes) || !D.meta.scopes.length) D.meta.scopes = C.SCOPES.map(function (x) { return { id: x.id, name: x.name, color: x.color }; });
+    return D.meta.scopes;
+  }
+  function prefsChanged() { C.applyPrefs(D); if (!C.SCOPES.some(function (x) { return x.id === ui.scope; })) ui.scope = C.SCOPES[0].id; applyLook(); save(); render(true); }
+  function scopeUse(id) {
+    return D.tasks.filter(function (t) { return !t.deleted && t.scope === id; }).length + D.goals.filter(function (g) { return g.scope === id; }).length;
+  }
+  function swatches(cur, act, extra) {
+    return '<div class="chips pal">' + C.PALETTE.map(function (c) {
+      return '<button class="pdot' + (cur.toLowerCase() === c ? ' on' : '') + '" style="--c:' + c + '" data-a="' + act + '" data-v="' + c + '"' + (extra || '') + ' aria-label="Color ' + c + '"></button>';
+    }).join('') + '<label class="pdot pcus' + (C.PALETTE.indexOf(cur.toLowerCase()) < 0 ? ' on' : '') + '" style="--c:' + esc(cur) + '" aria-label="Otro color"><input type="color" data-pc="' + act + '"' + (extra || '') + ' value="' + esc(cur) + '"></label></div>';
+  }
+
+  function openScopes() {
+    var h = '<h2>Ámbitos</h2><div class="note" style="margin:0 0 12px">Son las grandes áreas de tu vida. Ordenan tus tareas, objetivos, zonas del día y el registro de cumplimiento. Toca uno para cambiarlo.</div><div class="card set">';
+    C.SCOPES.forEach(function (s, i) {
+      var n = scopeUse(s.id);
+      h += '<button class="mr" data-a="pscope" data-id="' + esc(s.id) + '"><span class="mic" style="--c:' + s.color + '"><i class="sdot"></i></span><span class="mt"><b>' + esc(s.name) + '</b><small>' +
+        (n ? n + (n === 1 ? ' tarea u objetivo' : ' tareas y objetivos') : 'Sin tareas') + ((subsOf(s.id).length) ? ' · ' + subsOf(s.id).length + ' subcategorías' : '') + '</small></span><span class="chev">›</span></button>';
+    });
+    h += '</div>';
+    if (C.SCOPES.length < C.MAX_SCOPES) h += '<button class="btn block" data-a="pscopenew">＋ Nuevo ámbito</button>';
+    h += '<div class="note">Puedes tener entre 1 y ' + C.MAX_SCOPES + '. El widget «Semana» del iPhone muestra los 5 primeros.</div>' +
+      '<div class="actions"><button class="btn primary" data-a="close">Listo</button></div>';
+    openSheet(h);
+  }
+  function openScope(id) {
+    var s = id ? C.scopeById(id) : null, i = id ? C.scopeIndex(id) : -1;
+    form = { pscope: true, id: id || null, color: s ? s.color : C.PALETTE.filter(function (c) { return !C.SCOPES.some(function (x) { return x.color === c; }); })[0] || C.PALETTE[0] };
+    var h = '<h2>' + (s ? 'Editar ámbito' : 'Nuevo ámbito') + '</h2><div class="lbl" style="margin-top:0">Nombre</div><input id="ps-name" maxlength="24" value="' + (s ? esc(s.name) : '') + '" placeholder="Por ejemplo: Trabajo">' +
+      '<div class="lbl">Color</div><div id="ps-col">' + swatches(form.color, 'pscol') + '</div>';
+    if (s) {
+      h += '<div class="lbl">Posición</div><div class="row"><button class="btn" style="flex:1" data-a="pscopemv" data-v="-1"' + (i === 0 ? ' disabled' : '') + '>↑ Subir</button><button class="btn" style="flex:1" data-a="pscopemv" data-v="1"' + (i === C.SCOPES.length - 1 ? ' disabled' : '') + '>↓ Bajar</button></div>' +
+        '<button class="btn block" data-a="pscopesubs" style="margin-top:10px">Subcategorías' + (subsOf(id).length ? ' (' + subsOf(id).length + ')' : '') + '</button>';
+    }
+    h += '<div class="note" id="ps-msg" style="color:#ff6b6b"></div><div class="actions"><button class="btn primary" data-a="pscopesave">' + (s ? 'Guardar' : 'Añadir') + '</button><button class="btn" data-a="pscopes">Cancelar</button>' +
+      (s && C.SCOPES.length > 1 ? '<button class="btn danger" data-a="pscopedel">Borrar ámbito</button>' : '') + '</div>';
+    openSheet(h);
+  }
+  function saveScope() {
+    var name = ($('ps-name').value || '').replace(/[<>&"]/g, '').trim().slice(0, 24), L = ownScopes();
+    if (!name) { $('ps-msg').textContent = 'Escribe un nombre.'; $('ps-name').focus(); return; }
+    if (L.some(function (x) { return x.id !== form.id && norm(x.name) === norm(name); })) { $('ps-msg').textContent = 'Ya tienes un ámbito con ese nombre.'; return; }
+    if (form.id) L.forEach(function (x) { if (x.id === form.id) { x.name = name; x.color = form.color; } });
+    else L.push({ id: 's' + C.uid(), name: name, color: form.color });
+    prefsChanged(); openScopes();
+  }
+  function moveScope(n) {
+    var L = ownScopes(), i = -1;
+    L.forEach(function (x, k) { if (x.id === form.id) i = k; });
+    var j = i + n; if (i < 0 || j < 0 || j >= L.length) return;
+    var x = L[i]; L[i] = L[j]; L[j] = x;
+    var keep = { name: $('ps-name').value, color: form.color }, id = form.id;
+    prefsChanged(); openScope(id); $('ps-name').value = keep.name; form.color = keep.color; $('ps-col').innerHTML = swatches(keep.color, 'pscol');
+  }
+  // Borrar un ámbito: sus tareas, objetivos, ideas, subcategorías, zonas y tiempo de enfoque pasan a otro.
+  function askDelScope() {
+    var s = C.scopeById(form.id), others = C.SCOPES.filter(function (x) { return x.id !== form.id; });
+    var h = '<h2>Borrar «' + esc(s.name) + '»</h2><div class="note" style="margin:0 0 10px">Lo que tiene este ámbito (' + scopeUse(form.id) + ' tareas y objetivos, sus subcategorías y zonas del día) pasa al ámbito que elijas. No se borra ninguna tarea.</div>' +
+      '<div class="lbl">Pasar todo a</div><select id="ps-to">' + others.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>'; }).join('') + '</select>' +
+      '<div class="actions"><button class="btn danger" data-a="pscopedelgo">Borrar y pasar a ese ámbito</button><button class="btn" data-a="pscope" data-id="' + esc(form.id) + '">Cancelar</button></div>';
+    var keep = form; openSheet(h); form = keep;
+  }
+  function delScope() {
+    var from = form.id, to = $('ps-to').value;
+    if (!to || to === from) return;
+    D.tasks.forEach(function (t) { if (t.scope === from) t.scope = to; });
+    D.goals.forEach(function (g) { if (g.scope === from) g.scope = to; });
+    (D.ideas || []).forEach(function (x) { if (x.scope === from) x.scope = to; });
+    (D.meta.subs || []).forEach(function (x) { if (x.scope === from) x.scope = to; });
+    (D.meta.zones || []).forEach(function (z) { if (z.k === from) z.k = to; });
+    if (D.focus && D.focus.s) D.focus.s.forEach(function (x) { if (x.scope === from) x.scope = to; });
+    D.meta.scopes = ownScopes().filter(function (x) { return x.id !== from; });
+    if (ui.lastScope === from) ui.lastScope = to;
+    prefsChanged(); openScopes();
+  }
+
+  function openLook() {
+    var h = '<h2>Color y fondo</h2><div class="lbl" style="margin-top:0">Color principal</div><div class="note" style="margin:0 0 8px">El de los botones, la barra de abajo y lo que está seleccionado.</div>' +
+      swatches(accent(), 'plookc') +
+      '<div class="lbl">Fondo</div><div class="seg sm"><button class="' + (D.meta.theme !== 'negro' ? 'on' : '') + '" data-a="plookt" data-v="">Gris oscuro</button><button class="' + (D.meta.theme === 'negro' ? 'on' : '') + '" data-a="plookt" data-v="negro">Negro</button></div>' +
+      '<div class="note">«Negro» gasta menos batería en pantallas OLED como la del iPhone.</div>' +
+      (D.meta.accent || D.meta.theme ? '<button class="btn block" data-a="plookreset" style="margin-top:14px">Volver al aspecto original</button>' : '') +
+      '<div class="actions"><button class="btn primary" data-a="close">Listo</button></div>';
+    openSheet(h);
+  }
+  function setAccent(c) { if (!/^#[0-9a-f]{6}$/i.test(c)) return; if (c.toLowerCase() === ACCENT) delete D.meta.accent; else D.meta.accent = c.toLowerCase(); applyLook(); save(); render(true); }
+
+  function openSecs() {
+    var nav = navList(), opts = NAV_ORDER.filter(secOn);
+    var sel = function (k) {
+      return '<select id="pn-' + k + '"><option value="">—</option>' + opts.map(function (v) { return '<option value="' + v + '"' + (nav[k] === v ? ' selected' : '') + '>' + NAVV[v].t + '</option>'; }).join('') + '</select>';
+    };
+    var h = '<h2>Secciones y barra</h2><div class="note" style="margin:0 0 10px">Apaga lo que no uses: desaparece del menú y de la barra (tus datos se conservan). Hoy y el Buzón siempre están.</div><div class="card set">' +
+      SECS.map(function (x) { return '<button class="mr" data-a="psec" data-v="' + x.id + '" role="switch" aria-checked="' + secOn(x.id) + '"><span class="mt"><b>' + x.t + '</b><small>' + x.sub + '</small></span><span class="tog' + (secOn(x.id) ? ' on' : '') + '"><i></i></span></button>'; }).join('') + '</div>' +
+      '<div class="lbl">Barra de abajo</div><div class="row">' + sel(0) + sel(1) + sel(2) + '</div>' +
+      '<div class="lbl">Al abrir la app</div><select id="pn-home">' + opts.map(function (v) { return '<option value="' + v + '"' + (homeView() === v ? ' selected' : '') + '>' + NAVV[v].t + '</option>'; }).join('') + '</select>' +
+      '<div class="actions"><button class="btn primary" data-a="psecsave">Guardar</button><button class="btn" data-a="close">Cancelar</button></div>';
+    openSheet(h);
+  }
+  function saveSecs() {
+    var L = [0, 1, 2].map(function (k) { return $('pn-' + k).value; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+    if (!L.length) L = ['hoy'];
+    var def = NAV_ORDER.filter(secOn).slice(0, 3);
+    if (L.join() === def.join() && !D.meta.nav) { /* sin cambios: se deja lo de siempre */ } else D.meta.nav = L;
+    var hv = $('pn-home').value; if (hv === 'hoy') delete D.meta.home; else D.meta.home = hv;
+    closeSheet(); prefsChanged();
+  }
+  function toggleSec(v) {
+    D.meta.off = D.meta.off || {};
+    if (D.meta.off[v]) delete D.meta.off[v]; else D.meta.off[v] = true;
+    if (!Object.keys(D.meta.off).length) delete D.meta.off;
+    if (!secOn(ui.view)) ui.view = 'hoy';
+    if (v === 'objetivos' && !secOn(v) && ui.inbTab === 'obj') ui.inbTab = 'tareas';
+    prefsChanged(); openSecs();
+  }
+
+  function pomoPre() { var p = D.meta.pomoPre; return Array.isArray(p) && p.length === 3 && p.every(function (m) { return m >= 1 && m <= 300; }) ? p : [30, 60, 90]; }
+  function openFocusPrefs() {
+    var p = pomoPre(), f = FD();
+    var inp = function (id, v) { return '<input id="' + id + '" type="number" inputmode="numeric" min="1" max="300" value="' + v + '">'; };
+    openSheet('<h2>Enfoque</h2><div class="lbl" style="margin-top:0">Duraciones rápidas (minutos)</div><div class="row">' + inp('pf-0', p[0]) + inp('pf-1', p[1]) + inp('pf-2', p[2]) + '</div>' +
+      '<div class="note">Las que salen debajo del temporizador. Para una duración suelta, toca el círculo.</div>' +
+      '<div class="lbl">Descanso (minutos)</div>' + inp('pf-b', f.brk) +
+      '<div class="note" id="pf-msg" style="color:#ff6b6b"></div><div class="actions"><button class="btn primary" data-a="pfocussave">Guardar</button><button class="btn" data-a="close">Cancelar</button></div>');
+  }
+  function saveFocusPrefs() {
+    var p = [0, 1, 2].map(function (k) { return parseInt($('pf-' + k).value, 10); }), b = parseInt($('pf-b').value, 10);
+    if (p.some(function (m) { return !(m >= 1 && m <= 300); })) { $('pf-msg').textContent = 'Cada duración entre 1 y 300 minutos.'; return; }
+    if (!(b >= 1 && b <= 120)) { $('pf-msg').textContent = 'El descanso, entre 1 y 120 minutos.'; return; }
+    p.sort(function (a, c) { return a - c; });
+    if (p.join() === '30,60,90') delete D.meta.pomoPre; else D.meta.pomoPre = p;
+    FD().brk = b; if (p.indexOf(FD().pomo) < 0 && !(FD().run)) FD().pomo = p[0];
+    save(); closeSheet(); render(true);
+  }
+
+  function openReg() {
+    openSheet('<h2>Registro de cumplimiento</h2><div class="note" style="margin:0 0 10px">Es la cuadrícula de Objetivos donde marcas cada día si cumpliste con cada ámbito. Las rachas y el cumplimiento del trimestre cuentan desde esta fecha; lo anterior no cuenta.</div>' +
+      '<div class="lbl">Contar desde</div><input type="date" id="pr-d" value="' + C.regStart(D) + '">' +
+      '<div class="actions"><button class="btn primary" data-a="pregsave">Guardar</button><button class="btn" data-a="close">Cancelar</button></div>');
+  }
+
+  // Guía rápida para quien empieza (Ajustes > Guía rápida)
+  function openGuide() {
+    var it = function (i, c, t, p) { return '<div class="gi"><span class="mic" style="--c:' + c + '"><svg class="i" viewBox="0 0 24 24"><path d="' + MI[i] + '"/></svg></span><div><b>' + t + '</b><p>' + p + '</p></div></div>'; };
+    var h = '<h2>Guía rápida</h2>';
+    if (!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches))) {
+      h += '<div class="card gtip"><b>Instálala como una app</b><p>En el iPhone, ábrela en Safari, toca Compartir y luego «Añadir a pantalla de inicio». Así se abre a pantalla completa y te puede mandar avisos.</p></div>';
+    }
+    h += it('check', accent(), 'Hoy', 'Tus tareas del día. Arriba, «Lista | Horario» cambia entre la lista y el día por horas. Toca el título «Hoy» para ver otro día.') +
+      it('inbox', '#4a9bff', 'Buzón', 'Apunta ideas y tareas sin fecha con el botón +. Cuando sepas cuándo hacerlas, ponles un día.') +
+      it('tag', '#34c759', 'Ámbitos', 'Cada tarea pertenece a un ámbito (con su color) y, si quieres, a una subcategoría. Los ves en el menú ☰.') +
+      it('list', '#a56bff', 'Ordenar y mover', 'Mantén pulsada una tarea para cambiarla de sitio, o arrástrala a una hora en el «Horario». El icono de arriba a la derecha agrupa y ordena cada lista.') +
+      (secOn('objetivos') ? it('target', '#ff4d4d', 'Objetivos', 'Metas con fecha límite y pasos. Debajo está el registro diario: marca cada día si cumpliste con cada ámbito y mira tus rachas.') : '') +
+      (secOn('enfoque') ? it('timer', '#ff7a21', 'Enfoque', 'Pomodoro o cronómetro, solo o con una tarea. Lleva la cuenta de tus horas. Está en el menú ☰.') : '') +
+      (secOn('gestor') ? it('wallet', '#2ec4b6', 'Gestor', 'Apunta lo que entra y lo que gastas. Reparte cada ingreso entre presupuestos y te dice cuánto te queda.') : '') +
+      it('cal', '#4a9bff', 'Calendarios y avisos', 'Con una cuenta, en Ajustes puedes ver tus calendarios de Google en el «Horario» y activar avisos de tus tareas.') +
+      it('palette', '#ff6fa8', 'Hazla tuya', 'En Ajustes › Personalización cambias los ámbitos, el color, las secciones y la barra de abajo.');
+    openSheet(h + '<div class="actions"><button class="btn primary" data-a="close">Entendido</button></div>', 'tall');
+  }
+
+  /* ---------- v48: Bienvenida (solo para quien empieza: sin datos, sin cuenta y sin haberla hecho) ---------- */
+  var wz = null;
+  function hasAny() { return D.tasks.length || D.goals.length || Object.keys(D.log).length || (D.ideas || []).length || (D.money && D.money.mov && D.money.mov.length); }
+  function needWelcome() { return !D.meta.setup && !hasAny() && !(window.Sync && Sync.info().email); }
+  function openWelcome() {
+    wz = { step: 0, tpl: 'estudiante', scopes: C.templateScopes('estudiante'), accent: ACCENT, off: {} };
+    var el = document.createElement('div'); el.id = 'welcome'; document.body.appendChild(el);
+    drawWelcome();
+  }
+  function closeWelcome() { var el = $('welcome'); if (el) el.remove(); wz = null; }
+  function wzDots() { return '<div class="wzdots">' + [0, 1, 2, 3].map(function (i) { return '<i class="' + (i === wz.step ? 'on' : '') + '"></i>'; }).join('') + '</div>'; }
+  function wzScopeRows() {
+    return wz.scopes.map(function (s, i) {
+      return '<div class="wzsc"><button class="pdot sm" style="--c:' + s.color + '" data-a="wzcol" data-id="' + i + '" aria-label="Cambiar color"></button>' +
+        '<input data-wz="' + i + '" maxlength="24" value="' + esc(s.name) + '" placeholder="Nombre">' +
+        (wz.scopes.length > 1 ? '<button class="wzx" data-a="wzdel" data-id="' + i + '" aria-label="Quitar">✕</button>' : '') + '</div>';
+    }).join('') + (wz.scopes.length < C.MAX_SCOPES ? '<button class="chip dimc" data-a="wzadd" style="margin-top:4px">＋ Añadir ámbito</button>' : '');
+  }
+  function drawWelcome() {
+    var el = $('welcome'); if (!el) return;
+    var h = '<div class="wzin">';
+    if (wz.step === 0) {
+      h += '<div class="wzhero"><div class="wzlogo"><svg viewBox="0 0 24 24"><path d="' + MI.check + '"/></svg></div><h1>Seguimiento</h1>' +
+        '<p>Tus tareas, tu horario, tus objetivos y tu dinero, en un solo sitio.</p></div>' +
+        '<div class="wzfeat">' + [['check', 'Tareas por días y horas, con repeticiones y avisos'], ['tag', 'Organizadas por ámbitos de tu vida'], ['target', 'Objetivos y registro diario con rachas'], ['timer', 'Enfoque y control de tu dinero']].map(function (x) {
+          return '<div><svg class="i" viewBox="0 0 24 24"><path d="' + MI[x[0]] + '"/></svg><span>' + x[1] + '</span></div>'; }).join('') + '</div>' +
+        '<div class="wzbtns"><button class="btn primary block" data-a="wznext">Empezar</button><button class="btn block" data-a="wzlogin">Ya tengo cuenta</button></div>';
+    } else if (wz.step === 1) {
+      h += wzDots() + '<h2>Tus ámbitos</h2><p class="wzp">Son las grandes áreas de tu vida y dan color a tus tareas. Elige un punto de partida y cámbialo a tu gusto.</p>' +
+        '<div class="chips wztpl">' + C.TEMPLATES.map(function (t) { return '<button class="chip' + (wz.tpl === t.id ? ' on' : '') + '" data-a="wztpl" data-v="' + t.id + '">' + t.name + '</button>'; }).join('') + '</div>' +
+        '<div class="card wzlist" id="wz-list">' + wzScopeRows() + '</div><p class="wzp sm">Toca el círculo para cambiar el color. Podrás cambiarlos siempre en Ajustes › Personalización.</p>' +
+        '<div class="wzbtns row"><button class="btn" data-a="wzback">Atrás</button><button class="btn primary" style="flex:1" data-a="wznext">Siguiente</button></div>';
+    } else if (wz.step === 2) {
+      h += wzDots() + '<h2>Hazla tuya</h2><p class="wzp">Elige el color de la app y las secciones que vas a usar.</p>' +
+        '<div class="lbl">Color principal</div>' + swatches(wz.accent, 'wzacc') +
+        '<div class="lbl">Secciones</div><div class="card set">' + SECS.map(function (x) {
+          var on = !wz.off[x.id];
+          return '<button class="mr" data-a="wzsec" data-v="' + x.id + '" role="switch" aria-checked="' + on + '"><span class="mt"><b>' + x.t + '</b><small>' + x.sub + '</small></span><span class="tog' + (on ? ' on' : '') + '"><i></i></span></button>'; }).join('') + '</div>' +
+        '<p class="wzp sm">Lo que apagues no se ve, pero lo puedes encender cuando quieras.</p>' +
+        '<div class="wzbtns row"><button class="btn" data-a="wzback">Atrás</button><button class="btn primary" style="flex:1" data-a="wznext">Siguiente</button></div>';
+    } else {
+      h += wzDots() + '<h2>Guarda tus datos</h2><p class="wzp">Con una cuenta tus datos se guardan en la nube y los ves igual en el móvil y en el ordenador. También podrás ver tus calendarios de Google y recibir avisos.</p>' +
+        '<input id="wz-mail" type="email" placeholder="Correo" autocomplete="username" autocapitalize="none" autocorrect="off">' +
+        '<input id="wz-pass" type="password" placeholder="Contraseña (mínimo 8 caracteres)" autocomplete="new-password" style="margin-top:10px">' +
+        '<div class="note" id="wz-msg"></div>' +
+        '<div class="wzbtns"><button class="btn primary block" data-a="wzsignup">Crear cuenta y empezar</button><button class="btn block" data-a="wzlocal">Ahora no, solo en este dispositivo</button>' +
+        '<button class="btn block wzlink" data-a="wzback">Atrás</button></div>';
+    }
+    el.innerHTML = h + '</div>';
+    el.style.setProperty('--accent', wz.accent);
+  }
+  function wzReadNames() { [].forEach.call(document.querySelectorAll('#welcome [data-wz]'), function (inp) { var s = wz.scopes[+inp.dataset.wz]; if (s) s.name = inp.value.replace(/[<>&"]/g, '').trim().slice(0, 24); }); }
+  function wzFinish() {
+    var L = wz.scopes.filter(function (s) { return s.name; });
+    if (!L.length) L = C.templateScopes('simple');
+    var same = L.length === C.DEF_SCOPES.length && L.every(function (s, i) { var d0 = C.DEF_SCOPES[i]; return s.id === d0.id && s.name === d0.name && s.color === d0.color; });
+    if (!same) D.meta.scopes = L.map(function (s) { return { id: s.id, name: s.name, color: s.color }; });
+    if (wz.accent !== ACCENT) D.meta.accent = wz.accent;
+    if (Object.keys(wz.off).length) D.meta.off = wz.off;
+    D.meta.regStart = C.today();
+    D.meta.setup = true;
+    closeWelcome();
+    C.applyPrefs(D); ui.scope = C.SCOPES[0].id; ui.lastScope = C.SCOPES[0].id;
+    applyLook(); save(); ui.view = 'hoy'; render(true);
+  }
+  function wzAction(a, el) {
+    var v = el.dataset.v, i = +el.dataset.id;
+    if (wz.step === 1) wzReadNames();
+    switch (a) {
+      case 'wznext':
+        if (wz.step === 1 && !wz.scopes.some(function (s) { return s.name; })) { var f = document.querySelector('#welcome [data-wz]'); if (f) { f.focus(); f.classList.add('need'); } return; }
+        wz.step++; drawWelcome(); break;
+      case 'wzback': wz.step = Math.max(0, wz.step - 1); drawWelcome(); break;
+      case 'wztpl': wz.tpl = v; wz.scopes = C.templateScopes(v); drawWelcome(); break;
+      case 'wzcol':
+        var s = wz.scopes[i], k = C.PALETTE.indexOf(s.color); s.color = C.PALETTE[(k + 1) % C.PALETTE.length];
+        $('wz-list').innerHTML = wzScopeRows(); break;
+      case 'wzdel': wz.scopes.splice(i, 1); $('wz-list').innerHTML = wzScopeRows(); break;
+      case 'wzadd':
+        var free = C.PALETTE.filter(function (c) { return !wz.scopes.some(function (x) { return x.color === c; }); })[0] || C.PALETTE[0];
+        wz.scopes.push({ id: 's' + C.uid(), name: '', color: free }); $('wz-list').innerHTML = wzScopeRows();
+        var ins = document.querySelectorAll('#welcome [data-wz]'); if (ins.length) ins[ins.length - 1].focus();
+        break;
+      case 'wzacc': wz.accent = v; drawWelcome(); break;
+      case 'wzsec': if (wz.off[v]) delete wz.off[v]; else wz.off[v] = true; drawWelcome(); break;
+      case 'wzlocal': wzFinish(); break;
+      case 'wzlogin': openLogin(); break;
+      case 'wzsignup':
+        var mail = $('wz-mail').value.trim(), pass = $('wz-pass').value, msg = $('wz-msg');
+        if (!/^\S+@\S+\.\S+$/.test(mail)) { msg.textContent = 'Escribe tu correo.'; msg.style.color = '#ff6b6b'; return; }
+        if (pass.length < 8) { msg.textContent = 'La contraseña necesita al menos 8 caracteres.'; msg.style.color = '#ff6b6b'; return; }
+        msg.style.color = ''; msg.textContent = 'Creando la cuenta…'; el.disabled = true;
+        Sync.signUp(mail, pass).then(function (r) {
+          if (r === 'confirm') {
+            wzFinish();
+            alert('Te hemos enviado un correo a ' + mail + '. Ábrelo y confirma la cuenta; después entra en Ajustes › Iniciar sesión. Mientras tanto ya puedes usar la app.');
+          } else wzFinish();
+        }, function (er) { el.disabled = false; msg.style.color = '#ff6b6b'; msg.textContent = er.message; });
+        break;
+    }
+  }
 
   /* ---------- Enfoque: Pomodoro y cronómetro, con registro de tiempo ---------- */
   // D.focus = { s: [sesiones], run: temporizador en marcha, pomo: min, brk: min }
@@ -1201,7 +1539,7 @@
     if (!r && mode === 'pomo') {
       // v43: una sola línea: 25 · 60 · 90 · Otro (personalizable) y el descanso, que se cambia tocándolo
       // v45: 30 · 60 · 90; para otra duración se toca el círculo del contador
-      var PRE = [30, 60, 90], cust = PRE.indexOf(f.pomo) < 0;
+      var PRE = pomoPre(), cust = PRE.indexOf(f.pomo) < 0;
       h += '<div class="fdur">' + PRE.map(function (m) { return '<button class="' + (f.pomo === m ? 'on' : '') + '" data-a="fpomo" data-v="' + m + '">' + m + '</button>'; }).join('') +
         (cust ? '<button class="on" data-a="fpomoask">' + f.pomo + '</button>' : '') + '<small>min</small>' +
         '<span class="fsep2">·</span><button class="fbrkb" data-a="fbrkask" aria-label="Cambiar el descanso">☕ ' + f.brk + ' min</button></div>';
@@ -1341,7 +1679,8 @@
     return D.money;
   }
   function eur(c, s) { return MY.eur(c, s); }
-  function nextStart() { var td = C.today(); return +td.slice(8) === 5 ? td : C.addDays(MY.periodOf(td, 5).end, 1); }
+  function payDay() { var cf = D.money && D.money.cfg; return (cf && cf.day) || 5; }
+  function nextStart(day) { day = day || payDay(); var td = C.today(); return +td.slice(8) === day ? td : C.addDays(MY.periodOf(td, day).end, 1); }
   function perName(p) { return shortDate(p.start) + ' – ' + shortDate(p.end); }
   function mSubs(cat) { var cf = MY.cfgOf(MD()); return ((cf && cf.subs) || MY.SUBS)[cat] || []; }
   function movAmount(m) {
@@ -1408,7 +1747,7 @@
     if (!S) {
       setTop('Gestor', 'Tu dinero');
       return '<div class="card mintro"><b>Empieza a llevar tu dinero aquí</b><p>Apunta lo que te entra y lo que gastas. La app reparte cada nómina entre gastos fijos, gastos libres de culpa, inversión y ahorro, y te dice cuánto te queda de cada cosa.</p>' +
-        '<p>Cada mes va del día 5 al día 4 del mes siguiente. Al empezar el siguiente, lo que te sobre de fijos y libres pasa solo al ahorro.</p>' +
+        '<p>Cada mes empieza el día que cobras (lo eliges al configurarlo). Al empezar el siguiente, lo que te sobre de fijos y libres pasa solo al ahorro.</p>' +
         '<button class="btn primary block" data-a="moset">Configurar el punto de partida</button></div>';
     }
     var cur = S.cur, left = C.diffDays(td, cur.end);
@@ -1579,9 +1918,12 @@
     cf = cf || { start: nextStart(), split: MY.SPLIT, init: { t: 0, e: 0, f: 0, l: 0, i: 0 }, subs: MY.SUBS };
     var used = M.mov.length > 0, sp = cf.split, I = cf.init;
     var inp = function (id, v, ph) { return '<input id="' + id + '" inputmode="decimal" value="' + (v ? MY.plain(v) : '') + '" placeholder="' + (ph || '0,00') + '">'; };
+    var day = cf.day || 5;
     var h = '<h2>' + (first ? 'Punto de partida' : 'Ajustes del Gestor') + '</h2>' +
-      '<div class="lbl">Empiezas el</div><input type="date" id="ms-start" value="' + esc(cf.start) + '"' + (used ? ' disabled' : '') + '>' +
-      '<div class="note">' + (used ? 'No se puede cambiar porque ya hay movimientos.' : 'Lo normal es el día 5, el día que cobras. Cada periodo va del 5 al 4.') + '</div>' +
+      '<div class="row"><div style="flex:1"><div class="lbl">Día de cobro</div><select id="ms-day"' + (used ? ' disabled' : '') + '>' +
+      Array.apply(null, Array(28)).map(function (x, i) { return '<option value="' + (i + 1) + '"' + (i + 1 === day ? ' selected' : '') + '>Día ' + (i + 1) + '</option>'; }).join('') + '</select></div>' +
+      '<div style="flex:1.3"><div class="lbl">Empiezas el</div><input type="date" id="ms-start" value="' + esc(cf.start) + '"' + (used ? ' disabled' : '') + '></div></div>' +
+      '<div class="note" id="ms-daynote">' + (used ? 'No se puede cambiar porque ya hay movimientos.' : 'Cada mes va del día que cobras al día anterior del mes siguiente (del ' + day + ' al ' + (day === 1 ? 'último día del mes' : day - 1) + ').') + '</div>' +
       '<div class="lbl">Lo que tienes al empezar</div><div class="row"><div style="flex:1"><div class="lbl" style="margin-top:0">Tarjeta</div>' + inp('ms-t', I.t) + '</div>' +
       '<div style="flex:1"><div class="lbl" style="margin-top:0">Efectivo</div>' + inp('ms-e', I.e) + '</div></div>' +
       '<div class="note">Pon lo que tienes ANTES de apuntar la nómina; después apunta la nómina con ＋ para que se reparta.</div>' +
@@ -1622,7 +1964,8 @@
     if (!MY.splitOk(sp)) { msg.textContent = 'El reparto tiene que sumar 100 %.'; return; }
     var start = $('ms-start').value || old.start;
     if (!start) { msg.textContent = 'Elige el día en que empiezas.'; return; }
-    M.cfg = { start: start, day: old.day || 5, split: sp, init: init, subs: old.subs || JSON.parse(JSON.stringify(MY.SUBS)) };
+    var dsel = $('ms-day'), nday = dsel && !dsel.disabled ? +dsel.value : (old.day || 5);
+    M.cfg = { start: start, day: nday || 5, split: sp, init: init, subs: old.subs || JSON.parse(JSON.stringify(MY.SUBS)) };
     save(); closeSheet(); render();
   }
   function subEdit(a, k, i) {
@@ -1654,6 +1997,7 @@
   var lastHtml = '', lastView = '';
   function render(force) {
     if (force) lastHtml = '';
+    if (NAVV[ui.view] && !secOn(ui.view)) ui.view = 'hoy'; // v48: sección apagada en Personalización
     var html = VIEWS[ui.view]();
     // Si nada ha cambiado no se vuelve a pintar (más fluido y no se pierde la posición)
     if (html !== lastHtml || ui.view !== lastView || !$('main').firstChild) { $('main').innerHTML = html; lastHtml = html; lastView = ui.view; }
@@ -1979,7 +2323,7 @@
     if (t) {
       var st = C.getState(t, form.ctx || t.date), fm = focusOfTask(t.id);
       h += '<div class="fcard facts">' +
-        '<button class="frw act" data-a="tkfocus"><span class="fic acc">' + FI.play + '</span><span class="fl">Empezar enfoque</span><span class="fv">' + (fm ? 'llevas ' + fmtDur(fm) : '') + '</span></button>' +
+        (secOn('enfoque') ? '<button class="frw act" data-a="tkfocus"><span class="fic acc">' + FI.play + '</span><span class="fl">Empezar enfoque</span><span class="fv">' + (fm ? 'llevas ' + fmtDur(fm) : '') + '</span></button>' : '') +
         (t.rec && form.ctx && !st ? '<button class="frw act" data-a="mvopen"><span class="fic">' + FI.move + '</span><span class="fl">Mover solo esta vez…</span></button>' : '') +
         '<button class="frw act" data-a="wontdo"><span class="fic">' + FI.x + '</span><span class="fl">' + (st === 'wontdo' ? 'Quitar «No lo haré»' : 'No lo haré') + '</span></button>' +
         (t.rec && form.ctx ? '<button class="frw act danger" data-a="delone"><span class="fic">' + FI.trash + '</span><span class="fl">Eliminar solo el ' + esc(shortDate(form.ctx)) + '</span></button>' : '') +
@@ -2122,7 +2466,7 @@
   }
 
   /* ---------- v38: Zonas del día ---------- */
-  var ZK = C.SCOPES.map(function (x) { return x.id; }).concat(['sueno']);
+  function zkList() { return C.SCOPES.map(function (x) { return x.id; }).concat(['sueno']); } // v48: según los ámbitos de cada persona
   function zoneName(k) { return k === 'sueno' ? 'Sueño' : C.scopeById(k).name; }
   function zoneColor(k) { return k === 'sueno' ? '#8d8d96' : C.scopeById(k).color; }
   function daysLabel(ds) {
@@ -2154,7 +2498,7 @@
   }
   function openZone(id) {
     var z = id ? (D.meta.zones || []).filter(function (x) { return x.id === id; })[0] : null;
-    form = { zone: true, zid: id || null, k: z ? z.k : 'formacion', days: z ? z.days.slice() : [0, 1, 2, 3] };
+    form = { zone: true, zid: id || null, k: z ? z.k : (C.SCOPES[1] || C.SCOPES[0]).id, days: z ? z.days.slice() : [0, 1, 2, 3] };
     var h = '<h2>' + (z ? 'Editar zona' : 'Nueva zona') + '</h2><div class="lbl">Zona</div><div class="chips" id="z-k">' + zkChips() + '</div>' +
       '<div class="row" style="gap:10px"><div style="flex:1"><div class="lbl">Desde</div><input id="z-s" type="time" value="' + esc(z ? z.s : '09:00') + '"></div>' +
       '<div style="flex:1"><div class="lbl">Hasta</div><input id="z-e" type="time" value="' + esc(z ? z.e : '13:00') + '"></div></div>' +
@@ -2165,7 +2509,7 @@
     openSheet(h);
   }
   function zkChips() {
-    return ZK.map(function (k) { return '<button class="chip sc ' + (form.k === k ? 'on' : '') + '" style="--c:' + zoneColor(k) + '" data-a="zk" data-v="' + k + '"><span class="sw"></span>' + zoneName(k) + '</button>'; }).join('');
+    return zkList().map(function (k) { return '<button class="chip sc ' + (form.k === k ? 'on' : '') + '" style="--c:' + zoneColor(k) + '" data-a="zk" data-v="' + k + '"><span class="sw"></span>' + zoneName(k) + '</button>'; }).join('');
   }
   function zdChips() {
     return DL.map(function (l, i) { return '<button class="chip dchip ' + (form.days.indexOf(i) >= 0 ? 'on' : '') + '" data-a="zday" data-v="' + i + '">' + l + '</button>'; }).join('');
@@ -2577,12 +2921,60 @@
       case 'export': exportData(); break;
       case 'import': $('importFile').click(); break;
       /* cuenta */
-      case 'login': openLogin(); break;
+      case 'login': openLogin(v); break;
+      case 'dosignup':
+        var sm = $('l-mail').value.trim(), sp = $('l-pass').value, sg = $('l-msg');
+        if (!/^\S+@\S+\.\S+$/.test(sm)) { sg.textContent = 'Escribe tu correo.'; break; }
+        if (sp.length < 8) { sg.textContent = 'La contraseña necesita al menos 8 caracteres.'; break; }
+        sg.textContent = 'Creando la cuenta…';
+        Sync.signUp(sm, sp).then(function (r) {
+          if (r === 'confirm') { $('l-msg').textContent = 'Te hemos enviado un correo a ' + sm + '. Ábrelo, confirma la cuenta y vuelve aquí para entrar.'; return; }
+          D.meta.setup = true; save(); closeWelcome(); closeSheet(); render(true);
+        }, function (er) { if ($('l-msg')) $('l-msg').textContent = er.message; });
+        break;
+      case 'doforgot':
+        var fm0 = $('l-mail').value.trim();
+        if (!/^\S+@\S+\.\S+$/.test(fm0)) { $('l-msg').textContent = 'Escribe arriba tu correo y vuelve a tocar «He olvidado la contraseña».'; break; }
+        $('l-msg').textContent = 'Enviando…';
+        Sync.resetPass(fm0).then(function () { $('l-msg').textContent = 'Si hay una cuenta con ese correo, te llegará un enlace para poner otra contraseña. Ábrelo en este dispositivo.'; },
+          function (er) { $('l-msg').textContent = er.message; });
+        break;
+      case 'donewpass':
+        var np = $('np-pass').value;
+        if (np.length < 8) { $('np-msg').textContent = 'Mínimo 8 caracteres.'; break; }
+        $('np-msg').textContent = 'Guardando…';
+        Sync.setPass(recov, np).then(function () { recov = null; closeWelcome(); closeSheet(); render(true); alert('Contraseña cambiada. Ya has entrado en tu cuenta.'); },
+          function (er) { $('np-msg').textContent = er.message; });
+        break;
+      // v48: Personalización
+      case 'pscopes': closeSheet(); openScopes(); break;
+      case 'pscope': openScope(id); break;
+      case 'pscopenew': openScope(null); break;
+      case 'pscol': form.color = v; $('ps-col').innerHTML = swatches(v, 'pscol'); break;
+      case 'pscopesave': saveScope(); break;
+      case 'pscopemv': moveScope(+v); break;
+      case 'pscopesubs': var sid = form.id; closeSheet(); openSubs(sid); break;
+      case 'pscopedel': askDelScope(); break;
+      case 'pscopedelgo': delScope(); break;
+      case 'plook': openLook(); break;
+      case 'plookc': setAccent(v); openLook(); break;
+      case 'plookt': if (v) D.meta.theme = v; else delete D.meta.theme; applyLook(); save(); render(true); openLook(); break;
+      case 'plookreset': delete D.meta.accent; delete D.meta.theme; applyLook(); save(); render(true); openLook(); break;
+      case 'psecs': openSecs(); break;
+      case 'psec': toggleSec(v); break;
+      case 'psecsave': saveSecs(); break;
+      case 'pfocus': openFocusPrefs(); break;
+      case 'pfocussave': saveFocusPrefs(); break;
+      case 'preg': openReg(); break;
+      case 'pregsave': var rd = $('pr-d').value; if (/^\d{4}-\d{2}-\d{2}$/.test(rd)) { D.meta.regStart = rd; save(); } closeSheet(); render(true); break;
+      case 'guide': openGuide(); break;
+      case 'wznext': case 'wzback': case 'wztpl': case 'wzcol': case 'wzdel': case 'wzadd': case 'wzacc': case 'wzsec': case 'wzlocal': case 'wzlogin': case 'wzsignup':
+        if (wz) wzAction(a, el); break;
       case 'dologin':
         var em = $('l-mail').value.trim(), pw = $('l-pass').value;
         if (!em || !pw) { $('l-msg').textContent = 'Escribe el correo y la contraseña.'; break; }
         $('l-msg').textContent = 'Entrando…';
-        Sync.signIn(em, pw).then(function () { closeSheet(); render(); }, function (err) { $('l-msg').textContent = err.message; });
+        Sync.signIn(em, pw).then(function () { closeWelcome(); closeSheet(); render(true); }, function (err) { $('l-msg').textContent = err.message; });
         break;
       case 'logout':
         if (confirm('¿Cerrar sesión? Los datos seguirán guardados en este dispositivo.')) { logout(); } break;
@@ -2695,6 +3087,13 @@
   document.addEventListener('change', function (e) {
     var t = e.target, id = t.id;
     if (id === 's-remhour') { if (t.value) { D.meta.remHour = t.value; save(); planAvisos(true); } return; }
+    if (t.dataset && t.dataset.pc) { // v48: color a medida
+      if (t.dataset.pc === 'pscol' && form) { form.color = t.value; $('ps-col').innerHTML = swatches(t.value, 'pscol'); }
+      else if (t.dataset.pc === 'plookc') { setAccent(t.value); openLook(); }
+      else if (t.dataset.pc === 'wzacc' && wz) { wz.accent = t.value; drawWelcome(); }
+      return;
+    }
+    if (id === 'ms-day' && $('ms-start') && !$('ms-start').disabled) { $('ms-start').value = nextStart(+t.value); var dn = +t.value; $('ms-daynote').textContent = 'Cada mes va del día que cobras al día anterior del mes siguiente (del ' + dn + ' al ' + (dn === 1 ? 'último día del mes' : dn - 1) + ').'; return; }
     if (t.dataset && t.dataset.gcal) { D.meta.gColors = D.meta.gColors || {}; D.meta.gColors[t.dataset.gcal] = t.value; save(); render(); return; }
     if (!form || !id) return;
     if (id === 'f-rec') {
@@ -2909,10 +3308,20 @@
   // Al volver a abrir la app o cambiar de día, refrescar «Hoy».
   document.addEventListener('visibilitychange', function () { if (!document.hidden && $('sheet').classList.contains('hidden')) render(); });
 
+  // v48: aspecto, vista de inicio, bienvenida (solo quien empieza) y enlace del correo para cambiar la contraseña
+  applyLook();
+  ui.view = homeView();
   render();
+  if (window.Sync) recov = Sync.recoveryFromUrl();
+  if (recov) openNewPass();
+  else if (needWelcome()) openWelcome();
   if (window.Sync) Sync.init({
     get: function () { return D; },
-    replace: function (d) { d.meta = d.meta || {}; D = d; C.save(localStorage, D); render(); },
+    replace: function (d) {
+      d.meta = d.meta || {}; D = d; C.save(localStorage, D);
+      C.applyPrefs(D); if (!C.SCOPES.some(function (x) { return x.id === ui.scope; })) ui.scope = C.SCOPES[0].id;
+      applyLook(); if (hasAny()) closeWelcome(); render(true);
+    },
     refresh: function () { if (ui.view === 'mas' && $('sheet').classList.contains('hidden')) render(); },
     idle: function () { return !drag && $('sheet').classList.contains('hidden'); }
   });
