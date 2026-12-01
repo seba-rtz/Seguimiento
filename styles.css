@@ -880,3 +880,4 @@ input:focus,select:focus{border-color:var(--accent)}
 .ctbb.sc.none{color:var(--muted);border:1.5px dashed var(--line)}
 .ctbb.sc.none .sw{background:transparent;border:1.5px solid var(--muted)}
 .ctbb.sc.need{animation:needShake .35s;border-color:#ff6b6b;color:#ff6b6b}
+.ev.gcal.past{opacity:.55}
