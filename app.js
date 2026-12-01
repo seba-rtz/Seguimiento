@@ -1402,7 +1402,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 50</div>';
+    return h + '<div class="ver">Versión 51</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -2406,8 +2406,11 @@
   /* ============ 8. GESTOR (DINERO) ============ */
   /* ---------- Gestor: el dinero (movimientos, presupuestos del periodo y ahorro). Cálculos en money.js ---------- */
   var MY = window.Money;
-  var ACC = { t: { n: 'Tarjeta', c: '#4a9bff' }, e: { n: 'Efectivo', c: '#f5c518' } };
-  var KINDS = { gasto: ['fijos', 'libres', 'inversion', 'ahorro'], ingreso: ['nomina', 'extra'], traspaso: ['retirada', 'deposito'] };
+  // v51 Gestor 2.0: 4 sitios (dónde está el dinero) y 4 bolsas (para qué es). Ver money.js.
+  var ACC = {}; MY.SITES.forEach(function (x) { ACC[x.id] = { n: x.name, c: x.color }; });
+  var BAGN = { fijos: 'Fijos', libres: 'Libres de culpa', ahorro: 'Ahorro', inversion: 'Inversión' };
+  var KINDS = { gasto: ['fijos', 'libres', 'ahorro', 'inversion'], ingreso: ['nomina', 'extra', 'devolucion'], mover: ['mover', 'reasignar'] };
+  function siteN(x) { return (ACC[x] || ACC.t).n; }
   var mf = null; // movimiento que se está editando
   function MD() {
     if (!D.money || typeof D.money !== 'object') D.money = MY.blank();
@@ -2422,18 +2425,20 @@
   function movAmount(m) {
     var k = MY.cat(m.cat).kind;
     if (k === 'ingreso') return '<span class="mamt in">' + eur(m.c, true) + '</span>';
-    if (k === 'traspaso') return '<span class="mamt tr">⇄ ' + eur(m.c) + '</span>';
+    if (k === 'mover') return '<span class="mamt tr">⇄ ' + eur(m.c) + '</span>';
     if (k === 'ajuste') return '<span class="mamt ' + (m.c >= 0 ? 'in' : '') + '">' + eur(m.c, true) + '</span>';
     return '<span class="mamt">' + eur(-m.c) + '</span>';
   }
   function movRow(m) {
     var ct = MY.cat(m.cat), meta = [];
     if (m.sub) meta.push(m.sub);
-    if (m.cat === 'retirada') meta.push('Tarjeta → Efectivo');
-    else if (m.cat === 'deposito') meta.push('Efectivo → Tarjeta');
-    else meta.push(ACC[m.acc === 'e' ? 'e' : 't'].n);
-    if (m.cat === 'ajuste') meta.push(m.to === 'fijos' ? 'cargado a fijos' : m.to === 'libres' ? 'cargado a libres' : 'cargado al ahorro');
-    else if (!m.sub || ct.kind !== 'gasto') meta.unshift(ct.short);
+    if (ct.kind === 'mover') {
+      if (m.cat === 'reasignar') meta.push((BAGN[m.de] || '') + ' → ' + (BAGN[m.a] || ''), 'entre bolsas');
+      else { var en = MY.moveEnds(m); meta.push(siteN(en[0]) + ' → ' + siteN(en[1])); }
+    } else meta.push(siteN(m.acc));
+    if (m.cat === 'ajuste') meta.push('cargado a ' + (BAGN[m.to] || 'Ahorro').toLowerCase());
+    else if (m.cat === 'devolucion') meta.unshift('Devolución a ' + (BAGN[m.b] || 'Libres de culpa').toLowerCase());
+    else if (ct.kind !== 'mover' && (!m.sub || ct.kind !== 'gasto')) meta.unshift(ct.short);
     return '<div class="mov" style="--c:' + ct.color + '" data-a="moedit" data-id="' + esc(m.id) + '"><span class="bar"></span><div class="body"><div class="t">' +
       esc(m.txt || ct.name) + '</div><div class="m">' + esc(meta.join(' · ')) + '</div></div>' + movAmount(m) + '</div>';
   }
@@ -2445,7 +2450,7 @@
   }
   // Resumen de un periodo (ingresos, gastos, reparto de la nómina y lo que pasó al ahorro)
   function perSummary(st, isCur, S) {
-    var lines = [['Ingresos', st.nom + st.extra, 'in'], ['Gastos fijos', -st.gF], ['Libres de culpa', -st.gL], ['Invertido', -st.gI], ['Pagado con ahorros', -st.gA]];
+    var lines = [['Ingresos', st.nom + st.extra, 'in'], ['Gastos fijos', -st.gF], ['Libres de culpa', -st.gL], ['Invertido', -st.gI], ['Pagado con el ahorro', -st.gA]];
     if (st.adj) lines.push(['Ajustes', st.adj, st.adj > 0 ? 'in' : '']);
     var h = '<div class="card msum">' + lines.filter(function (x, i) { return i < 3 || x[1]; }).map(function (x) {
       return '<div class="mvrow"><span>' + x[0] + '</span><span class="' + (x[2] || '') + '">' + eur(x[1], x[2] === 'in') + '</span></div>';
@@ -2478,41 +2483,65 @@
     });
     return h;
   }
+  // Atajos: los gastos que más repites (mismo concepto, bolsa y sitio), para apuntarlos con un toque
+  function quicks(M) {
+    var n = {}, last = {};
+    M.mov.forEach(function (m) {
+      if (MY.cat(m.cat).kind !== 'gasto' || !m.txt) return;
+      var k = m.txt + '|' + m.cat + '|' + (m.acc || 't') + '|' + (m.sub || '');
+      n[k] = (n[k] || 0) + 1; if (!last[k] || m.date > last[k]) last[k] = m.date;
+    });
+    return Object.keys(n).filter(function (k) { return n[k] >= 2; })
+      .sort(function (a, b) { return n[b] - n[a] || (last[b] > last[a] ? 1 : -1); }).slice(0, 6)
+      .map(function (k) { var p = k.split('|'); return { txt: p[0], cat: p[1], acc: p[2], sub: p[3] }; });
+  }
   function viewGestor() {
     var M = MD(), td = C.today(), S = MY.calc(M, td);
     if (!S) {
       setTop('Gestor', 'Tu dinero');
-      return '<div class="card mintro"><b>Empieza a llevar tu dinero aquí</b><p>Apunta lo que te entra y lo que gastas. La app reparte cada nómina entre gastos fijos, gastos libres de culpa, inversión y ahorro, y te dice cuánto te queda de cada cosa.</p>' +
-        '<p>Cada mes empieza el día que cobras (lo eliges al configurarlo). Al empezar el siguiente, lo que te sobre de fijos y libres pasa solo al ahorro.</p>' +
+      return '<div class="card mintro"><b>Empieza a llevar tu dinero aquí</b><p>Apunta lo que te entra, lo que gastas y lo que mueves. La app reparte cada nómina entre fijos, libres de culpa, inversión y ahorro, y te dice cuánto te queda de cada cosa.</p>' +
+        '<p>Sabe dónde está tu dinero (tarjeta, efectivo y tus dos apartados) y para qué es. Cada mes empieza el día que cobras; lo que te sobre de fijos y libres pasa solo al ahorro.</p>' +
         '<button class="btn primary block" data-a="moset">Configurar el punto de partida</button></div>';
     }
     var cur = S.cur, left = C.diffDays(td, cur.end);
     setTop('Gestor', 'Mes del ' + perName(S.period) + ' · ' + (left === 0 ? 'cierra hoy' : left === 1 ? 'cierra mañana' : 'cierra en ' + left + ' días'));
-    // Disponible = lo que tienes menos el ahorro (que se reserva primero en la tarjeta)
-    var disp = S.tLibre + S.eLibre;
-    var h = '<div class="card mhero"><div class="mhtop"><div><small>Disponible</small><b class="mbig' + (disp < 0 ? ' neg' : '') + '">' + eur(disp) + '</b></div>' +
-      '<button class="madd" data-a="moadd" aria-label="Apuntar movimiento">+</button></div><div class="macc">' +
-      [['t', S.tLibre], ['e', S.eLibre]].map(function (x) { return '<div style="--c:' + ACC[x[0]].c + '"><span><i></i>' + ACC[x[0]].n + '</span><b>' + eur(x[1]) + '</b></div>'; }).join('') + '</div>' +
-      '<div class="msub">Ahorro aparte ' + eur(Math.max(S.ahorro, 0)) + ' · en total tienes ' + eur(S.total) + '</div></div>';
-    // presupuestos del mes actual
+    // 1) Puedes gastar (lo que queda en fijos y libres) + botón ＋
     var tf = cur.fIni + cur.asigF, tl = cur.lIni + cur.asigL;
-    var perDay = S.libres > 0 ? eur(Math.floor(S.libres / (left + 1))) + '/día' : '';
-    h += '<div class="sec">Este mes</div><div class="card">' +
-      budRow('Gastos fijos', MY.cat('fijos').color, S.fijos, tf, cur.gF) +
-      budRow('Libres de culpa', MY.cat('libres').color, S.libres, tl, cur.gL, perDay) +
-      '<div class="bud" style="--c:' + MY.cat('inversion').color + '"><div class="bh"><i></i><span>Inversión pendiente</span><b>' + eur(S.inversion) + '</b></div>' +
-      '<small>Se acumula de un mes a otro' + (S.invTot ? ' · invertido desde el inicio ' + eur(S.invTot) : '') + '</small></div>' +
-      '<div class="bud" style="--c:#34c759"><div class="bh"><i></i><span>Ahorro</span><b class="' + (S.ahorro < 0 ? 'neg' : 'pos') + '">' + eur(S.ahorro) + '</b></div>' +
-      '<small>' + (S.ahorro < 0 ? 'Estás usando dinero reservado para otros presupuestos' : 'En tarjeta ' + eur(S.tAhorro) + ' · en efectivo ' + eur(S.eAhorro) +
-        ' · al cerrar el mes ' + (S.fijos + S.libres >= 0 ? 'se le suma ' : 'se le resta ') + eur(Math.abs(S.fijos + S.libres))) + '</small></div></div>';
+    var perDay = S.libres > 0 ? eur(Math.floor(S.libres / (left + 1))) + ' al día hasta el cierre' : '';
+    var h = '<div class="card mhero"><div class="mhtop"><div><small>Puedes gastar</small><b class="mbig' + (S.fijos + S.libres < 0 ? ' neg' : '') + '">' + eur(S.fijos + S.libres) + '</b></div>' +
+      '<button class="madd" data-a="moadd" aria-label="Apuntar movimiento">+</button></div>' +
+      budRow('Fijos', MY.cat('fijos').color, S.fijos, tf, cur.gF) + budRow('Libres de culpa', MY.cat('libres').color, S.libres, tl, cur.gL, perDay) + '</div>';
+    // 2) Avisos: bolsas en negativo y dinero pendiente de llevar a un apartado
+    var av = '';
+    [['fijos', S.fijos], ['libres', S.libres]].forEach(function (x) {
+      if (x[1] < 0) av += '<div class="mwarn"><span>' + BAGN[x[0]] + ' en negativo: ' + eur(x[1]) + '</span><button data-a="mocover" data-v="' + x[0] + '">Tapar con Ahorro</button></div>';
+    });
+    [['ah', S.pendAh, 'Apartado Ahorro'], ['iv', S.pendIv, 'Apartado Inversión']].forEach(function (x) {
+      if (x[1] > 0) av += '<div class="mwarn"><span>Pasa ' + eur(x[1]) + ' de la tarjeta a ' + x[2] + '</span><button data-a="mopend" data-v="' + x[0] + '">Hecho</button></div>';
+      else if (x[1] < 0) av += '<div class="mwarn soft"><span>' + x[2] + ' tiene ' + eur(-x[1]) + ' que ya no es de su bolsa: puedes pasarlo a la tarjeta</span><button data-a="mopend" data-v="' + x[0] + '">Hecho</button></div>';
+    });
+    h += av;
+    // 3) Atajos
+    var q = quicks(M);
+    if (q.length) h += '<div class="chips mquick">' + q.map(function (x, i) {
+      return '<button class="chip sc" style="--c:' + MY.cat(x.cat).color + '" data-a="moquick" data-v="' + i + '"><span class="sw"></span>' + esc(x.txt) + '</button>'; }).join('') + '</div>';
+    // 4) Dónde está y bolsas que se acumulan
+    h += '<div class="sec">Dónde está tu dinero</div><div class="card msites">' + MY.SITES.map(function (x) {
+      return '<div class="mvrow" style="--c:' + x.color + '"><span><i class="dot"></i>' + x.name + '</span><b class="' + (S.site[x.id] < 0 ? 'neg' : '') + '">' + eur(S.site[x.id]) + '</b></div>'; }).join('') +
+      '<div class="mvrow mclose"><span>Total</span><b>' + eur(S.total) + '</b></div></div>';
+    h += '<div class="sec">Lo que se acumula</div><div class="card">' +
+      '<div class="bud" style="--c:' + MY.cat('ahorro').color + '"><div class="bh"><i></i><span>Ahorro</span><b class="' + (S.ahorro < 0 ? 'neg' : 'pos') + '">' + eur(S.ahorro) + '</b></div>' +
+      '<small>Al cerrar el mes ' + (S.fijos + S.libres >= 0 ? 'se le suma ' : 'se le resta ') + eur(Math.abs(S.fijos + S.libres)) + ' (lo que quede en fijos y libres)</small></div>' +
+      '<div class="bud" style="--c:' + MY.cat('inversion').color + '"><div class="bh"><i></i><span>Inversión</span><b class="' + (S.inversion < 0 ? 'neg' : '') + '">' + eur(S.inversion) + '</b></div>' +
+      '<small>Se acumula de un mes a otro' + (S.invTot ? ' · invertido desde el inicio ' + eur(S.invTot) : '') + '</small></div></div>';
     h += perSubs(cur);
     var nMov = MY.movIn(M, S.period.start, S.period.end).length;
     h += '<div class="sec">Últimos movimientos <span class="sn">' + nMov + '</span></div>' + perMoves(M, S.period, 'Aún no hay movimientos este mes. Pulsa + para apuntar uno.');
     var nh = S.hist.length;
     h += '<div class="card set" style="margin-top:16px">' +
       mrow({ a: 'mohist', i: 'list', c: '#4a9bff', t: 'Registro de meses anteriores', sub: nh ? (nh === 1 ? '1 mes cerrado' : nh + ' meses cerrados') + ' · resumen y movimientos' : 'Aún no hay ningún mes cerrado' }) +
-      mrow({ a: 'moadj', i: 'bank', c: '#34c759', t: 'Cuadrar con el banco', sub: 'Si se te olvidó apuntar algo, ajusta los saldos reales' }) +
-      mrow({ a: 'moset', i: 'sliders', c: '#ff7a21', t: 'Ajustes del Gestor', sub: 'Reparto ' + S.cfg.split.fijos + '/' + S.cfg.split.libres + '/' + S.cfg.split.inversion + '/' + S.cfg.split.ahorro + ' (fijos/libres/inversión/ahorro) · punto de partida · subcategorías' }) + '</div>';
+      mrow({ a: 'moadj', i: 'bank', c: '#34c759', t: 'Cuadrar con el banco', sub: 'Escribe lo que hay de verdad en cada sitio y se ajusta la diferencia' }) +
+      mrow({ a: 'moset', i: 'sliders', c: '#ff7a21', t: 'Ajustes del Gestor', sub: 'Lo que tienes en cada sitio · reparto ' + S.cfg.split.fijos + '/' + S.cfg.split.libres + '/' + S.cfg.split.inversion + '/' + S.cfg.split.ahorro + ' · subcategorías' }) + '</div>';
     return h;
   }
   // Registro de meses anteriores
@@ -2534,13 +2563,18 @@
       perSummary(st, false, S) + perSubs(st) + '<div class="sec">Movimientos</div>' + perMoves(M, st, 'No hubo movimientos este mes.'), 'tall form2');
   }
 
-  // Formulario de movimiento
-  function openMov(id) {
+  // Formulario de movimiento: Gasto · Ingreso · Mover
+  function openMov(id, preset) {
     var M = MD(), m = id ? byId(M.mov, id) : null;
     if (!MY.cfgOf(M)) { openMset(); return; }
-    var k = m ? MY.cat(m.cat).kind : 'gasto';
-    mf = m ? { id: m.id, kind: k, cat: m.cat, sub: m.sub || '', acc: m.acc || 't', date: m.date, txt: m.txt || '', c: MY.plain(Math.abs(m.c)), to: m.to, raw: m.c } :
-      { id: null, kind: 'gasto', cat: ui.gLastCat || 'libres', sub: '', acc: ui.gLastAcc || 't', date: C.today(), txt: '', c: '' };
+    if (m) {
+      var k = MY.cat(m.cat).kind, en = k === 'mover' && m.cat !== 'reasignar' ? MY.moveEnds(m) : null;
+      mf = { id: m.id, kind: k, cat: m.cat === 'retirada' || m.cat === 'deposito' ? 'mover' : m.cat, sub: m.sub || '', acc: m.acc || 't', date: m.date, txt: m.txt || '',
+        c: MY.plain(Math.abs(m.c)), to: m.to, raw: m.c, b: m.b || 'libres', de: en ? en[0] : m.de, a: en ? en[1] : m.a };
+    } else {
+      mf = { id: null, kind: 'gasto', cat: ui.gLastCat || 'libres', sub: '', acc: ui.gLastAcc || 't', date: C.today(), txt: '', c: '', b: 'libres', de: 't', a: 'ah' };
+      if (preset) for (var key in preset) mf[key] = preset[key];
+    }
     drawMov();
     if (!m) setTimeout(function () { var el = $('mo-c'); if (el) el.focus(); }, 250);
   }
@@ -2549,35 +2583,55 @@
     var a = $('mo-c'), b = $('mo-txt'), d = $('mo-date');
     if (a) mf.c = a.value; if (b) mf.txt = b.value; if (d) mf.date = d.value;
   }
+  function moChips(act, list, sel, names, colors) {
+    return '<div class="chips">' + list.map(function (id) {
+      return '<button class="chip sc ' + (sel === id ? 'on' : '') + '" style="--c:' + colors(id) + '" data-a="' + act + '" data-v="' + id + '"><span class="sw"></span>' + names(id) + '</button>'; }).join('') + '</div>';
+  }
+  function siteChips(act, sel) { return moChips(act, MY.SITES.map(function (x) { return x.id; }), sel, siteN, function (x) { return ACC[x].c; }); }
+  function bagChips(act, sel) { return moChips(act, MY.BAGS, sel, function (x) { return BAGN[x]; }, function (x) { return MY.cat(x).color; }); }
   function drawMov() {
     var isNew = !mf.id, td = C.today(), cf = MY.cfgOf(MD());
     var h = '<div class="tkh"><button class="tkx" data-a="close">Cancelar</button><b>' + (isNew ? 'Nuevo movimiento' : 'Movimiento') + '</b>' +
       (mf.kind === 'ajuste' ? '<span style="min-width:70px"></span>' : '<button class="tks" data-a="mosave">' + (isNew ? 'Añadir' : 'Guardar') + '</button>') + '</div>';
     if (mf.kind === 'ajuste') {
-      h += '<div class="card" style="background:var(--card2)"><b>' + eur(mf.raw, true) + '</b> en ' + ACC[mf.acc].n.toLowerCase() +
+      h += '<div class="card" style="background:var(--card2)"><b>' + eur(mf.raw, true) + '</b> en ' + siteN(mf.acc).toLowerCase() +
         '<div class="note">Ajuste hecho con «Cuadrar con el banco» el ' + esc(longDate(mf.date)) + '. Si te equivocaste, bórralo y vuelve a cuadrar.</div></div>' +
         '<div class="actions"><button class="btn danger" data-a="model">Borrar ajuste</button><button class="btn" data-a="close">Cerrar</button></div>';
       openSheet(h, 'form2'); return;
     }
-    h += '<div class="seg mkind">' + [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['traspaso', 'Traspaso']].map(function (o) {
+    h += '<div class="seg mkind">' + [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['mover', 'Mover']].map(function (o) {
       return '<button class="' + (mf.kind === o[0] ? 'on' : '') + '" data-a="mokind" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
-    h += '<div class="mamtin ' + mf.kind + '"><span>' + (mf.kind === 'gasto' ? '−' : mf.kind === 'ingreso' ? '+' : '⇄') + '</span><input id="mo-c" inputmode="decimal" placeholder="0,00" value="' + esc(mf.c) + '" autocomplete="off"><span>€</span></div>';
-    h += '<input id="mo-txt" placeholder="' + (mf.kind === 'traspaso' ? 'Nota (opcional)' : 'Concepto (p. ej. Mercadona)') + '" value="' + esc(mf.txt) + '" autocomplete="off" enterkeyhint="done">';
-    h += '<div class="lbl">' + (mf.kind === 'traspaso' ? 'Qué haces' : 'Categoría') + '</div><div class="chips">' + KINDS[mf.kind].map(function (id) {
-      var ct = MY.cat(id);
-      return '<button class="chip sc ' + (mf.cat === id ? 'on' : '') + '" style="--c:' + ct.color + '" data-a="mocat" data-v="' + id + '"><span class="sw"></span>' + ct.name + '</button>'; }).join('') + '</div>';
-    if (mf.cat === 'fijos' || mf.cat === 'libres') {
-      h += '<div class="lbl">Subcategoría (opcional)</div><div class="chips fl">' + mSubs(mf.cat).map(function (s) {
-        return '<button class="chip ' + (mf.sub === s ? 'on' : '') + '" data-a="mosub" data-v="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') +
-        '<button class="chip dimc" data-a="mosubnew">＋ Otra</button></div>';
+    h += '<div class="mamtin ' + (mf.kind === 'mover' ? 'traspaso' : mf.kind) + '"><span>' + (mf.kind === 'gasto' ? '−' : mf.kind === 'ingreso' ? '+' : '⇄') + '</span><input id="mo-c" inputmode="decimal" placeholder="0,00" value="' + esc(mf.c) + '" autocomplete="off"><span>€</span></div>';
+    h += '<input id="mo-txt" placeholder="' + (mf.kind === 'mover' ? 'Nota (opcional)' : 'Concepto (p. ej. Mercadona)') + '" value="' + esc(mf.txt) + '" autocomplete="off" enterkeyhint="done">';
+    if (mf.kind === 'gasto') {
+      h += '<div class="lbl">De qué bolsa</div>' + bagChips('mocat', mf.cat);
+      if (mf.cat === 'fijos' || mf.cat === 'libres') {
+        h += '<div class="lbl">Subcategoría (opcional)</div><div class="chips fl">' + mSubs(mf.cat).map(function (s) {
+          return '<button class="chip ' + (mf.sub === s ? 'on' : '') + '" data-a="mosub" data-v="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') +
+          '<button class="chip dimc" data-a="mosubnew">＋ Otra</button></div>';
+      }
+      if (mf.cat === 'ahorro') h += '<div class="note">Un gasto o imprevisto que pagas con el ahorro (no toca fijos ni libres).</div>';
+      if (mf.cat === 'inversion') h += '<div class="note">Dinero que inviertes de verdad (un fondo, acciones…): baja la bolsa Inversión y suma al total invertido.</div>';
+      h += '<div class="lbl">Con qué pagas</div>' + siteChips('moacc', mf.acc);
+    } else if (mf.kind === 'ingreso') {
+      h += '<div class="lbl">Qué es</div>' + moChips('mocat', KINDS.ingreso, mf.cat, function (x) { return MY.cat(x).name; }, function (x) { return MY.cat(x).color; });
+      if (mf.cat === 'nomina') h += '<div class="note" id="mo-prev"></div>';
+      if (mf.cat === 'extra') h += '<div class="note">Va entero a la bolsa Ahorro.</div>';
+      if (mf.cat === 'devolucion') h += '<div class="lbl">A qué bolsa vuelve</div>' + bagChips('mob', mf.b) + '<div class="note">Una compra devuelta o lo que te pagan otros de algo que pagaste tú: no es un ingreso, vuelve a la bolsa del gasto.</div>';
+      h += '<div class="lbl">Dónde entra</div>' + siteChips('moacc', mf.acc);
+    } else {
+      h += '<div class="seg sm">' + [['mover', 'Dinero de un sitio a otro'], ['reasignar', 'Entre bolsas']].map(function (o) {
+        return '<button class="' + (mf.cat === o[0] ? 'on' : '') + '" data-a="mocat" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
+      if (mf.cat === 'reasignar') {
+        if (!MY.bagOk(mf.de)) mf.de = 'ahorro'; if (!MY.bagOk(mf.a) || mf.a === mf.de) mf.a = mf.de === 'libres' ? 'fijos' : 'libres';
+        h += '<div class="lbl">De la bolsa</div>' + bagChips('mode', mf.de) + '<div class="lbl">A la bolsa</div>' + bagChips('moa', mf.a) +
+          '<div class="note">No se mueve dinero del banco: cambias para qué es. Útil para un imprevisto o si te has pasado en una bolsa.</div>';
+      } else {
+        if (!MY.siteOk(mf.de)) mf.de = 't'; if (!MY.siteOk(mf.a) || mf.a === mf.de) mf.a = mf.de === 't' ? 'e' : 't';
+        h += '<div class="lbl">De</div>' + siteChips('mode', mf.de) + '<div class="lbl">A</div>' + siteChips('moa', mf.a) +
+          '<div class="note">Cajero, ingresar efectivo, pasar dinero a un apartado o sacarlo: el total no cambia.</div>';
+      }
     }
-    if (mf.kind === 'traspaso') h += '<div class="note">' + (mf.cat === 'retirada' ? 'Sacas dinero de la tarjeta (cajero): baja la tarjeta y sube el efectivo.' : 'Ingresas efectivo en el banco: baja el efectivo y sube la tarjeta.') + ' El total no cambia.</div>';
-    else h += '<div class="lbl">Cuenta</div><div class="seg sm">' + ['t', 'e'].map(function (k) {
-      return '<button class="' + (mf.acc === k ? 'on' : '') + '" data-a="moacc" data-v="' + k + '">' + ACC[k].n + '</button>'; }).join('') + '</div>';
-    if (mf.cat === 'nomina') h += '<div class="note" id="mo-prev"></div>';
-    if (mf.cat === 'extra') h += '<div class="note">Va entero al ahorro.</div>';
-    if (mf.cat === 'ahorro') h += '<div class="note">Un gasto que pagas con tus ahorros (no toca fijos ni libres). Para apartar dinero no hace falta apuntar nada: el ahorro se calcula solo.</div>';
-    if (mf.cat === 'inversion') h += '<div class="note">Dinero que sale para invertir: baja la inversión pendiente.</div>';
     h += '<div class="lbl">Fecha</div><input type="date" id="mo-date" value="' + esc(mf.date) + '" min="' + esc(cf.start) + '" max="' + td + '">';
     h += '<div class="note" id="mo-msg" style="color:#ff6b6b"></div>';
     if (!isNew) h += '<div class="actions"><button class="btn danger" data-a="model">Borrar movimiento</button></div>';
@@ -2600,58 +2654,80 @@
     if (!mf.date) { msg.textContent = 'Elige la fecha.'; return; }
     if (mf.date < cf.start) { msg.textContent = 'La fecha es anterior al inicio del Gestor (' + shortDate(cf.start) + ').'; return; }
     if (mf.date > C.today()) { msg.textContent = 'La fecha no puede ser futura.'; return; }
+    if (mf.kind === 'mover' && mf.de === mf.a) { msg.textContent = 'Elige un origen y un destino distintos.'; return; }
     var m = mf.id ? byId(M.mov, mf.id) : null;
     if (!m) { m = { id: C.uid(), at: Date.now() }; M.mov.push(m); }
     var wasNom = m.cat === 'nomina';
+    ['sub', 'sp', 'b', 'de', 'a', 'acc'].forEach(function (k) { if (k !== 'sp' || mf.cat !== 'nomina') delete m[k]; });
     m.date = mf.date; m.cat = mf.cat; m.c = c; m.txt = String(mf.txt || '').trim().slice(0, 80);
-    m.acc = mf.kind === 'traspaso' ? (mf.cat === 'retirada' ? 't' : 'e') : mf.acc;
-    if (mf.cat === 'fijos' || mf.cat === 'libres') { if (mf.sub) m.sub = mf.sub; else delete m.sub; } else delete m.sub;
-    if (mf.cat === 'nomina') { if (!wasNom || !m.sp) m.sp = JSON.parse(JSON.stringify(cf.split)); } else delete m.sp;
-    ui.gLastCat = mf.kind === 'gasto' ? mf.cat : ui.gLastCat; ui.gLastAcc = m.acc;
+    if (mf.kind === 'mover') { m.de = mf.de; m.a = mf.a; } else m.acc = mf.acc;
+    if ((mf.cat === 'fijos' || mf.cat === 'libres') && mf.sub) m.sub = mf.sub;
+    if (mf.cat === 'devolucion') m.b = mf.b;
+    if (mf.cat === 'nomina') { if (!wasNom || !m.sp) m.sp = JSON.parse(JSON.stringify(cf.split)); }
+    if (mf.kind === 'gasto') ui.gLastCat = mf.cat;
+    if (mf.kind !== 'mover') ui.gLastAcc = m.acc;
     save(); closeSheet(); mf = null; render();
+  }
+  // «Hecho» en un aviso de apartado: apunta el traspaso por la diferencia (tarjeta ↔ apartado)
+  function movePending(x) {
+    var M = MD(), S = MY.calc(M, C.today()); if (!S) return;
+    var d = x === 'iv' ? S.pendIv : S.pendAh; if (!d) return;
+    var n = x === 'iv' ? 'Apartado Inversión' : 'Apartado Ahorro';
+    if (!confirm(d > 0 ? '¿Has pasado ' + MY.eur(d) + ' de la tarjeta a ' + n + '? Se apunta el movimiento.' : '¿Has pasado ' + MY.eur(-d) + ' de ' + n + ' a la tarjeta? Se apunta el movimiento.')) return;
+    M.mov.push({ id: C.uid(), at: Date.now(), date: C.today(), cat: 'mover', c: Math.abs(d), de: d > 0 ? 't' : x, a: d > 0 ? x : 't', txt: d > 0 ? 'A ' + n : 'Desde ' + n });
+    save(); render();
+  }
+  // «Tapar con Ahorro»: una bolsa del mes en negativo se completa con la bolsa Ahorro
+  function coverBag(b) {
+    var M = MD(), S = MY.calc(M, C.today()); if (!S || !(S.bag[b] < 0)) return;
+    M.mov.push({ id: C.uid(), at: Date.now(), date: C.today(), cat: 'reasignar', c: -S.bag[b], de: 'ahorro', a: b, txt: 'Tapar ' + BAGN[b].toLowerCase() + ' con ahorro' });
+    save(); render();
   }
 
   // Cuadrar con el banco: escribe lo que tienes de verdad y la app crea el ajuste
   function openAdj() {
     var S = MY.calc(MD(), C.today()); if (!S) return openMset();
     ui.gAdjTo = ui.gAdjTo || 'libres';
-    openSheet('<h2>Cuadrar con el banco</h2><div class="note" style="margin:-6px 0 12px">Escribe lo que tienes de verdad ahora. Si no coincide con la app, se apunta un ajuste por la diferencia y todo vuelve a cuadrar. Si sabes qué gasto se te olvidó, mejor apúntalo como un movimiento normal.</div>' +
-      '<div class="row"><div style="flex:1"><div class="lbl">Tarjeta (banco)</div><input id="ad-t" inputmode="decimal" placeholder="' + MY.plain(S.t) + '"></div>' +
-      '<div style="flex:1"><div class="lbl">Efectivo (cartera)</div><input id="ad-e" inputmode="decimal" placeholder="' + MY.plain(S.e) + '"></div></div>' +
-      '<div class="note">En la app: tarjeta ' + eur(S.t) + ' · efectivo ' + eur(S.e) + '. Deja vacío lo que ya cuadra.</div>' +
-      '<div class="lbl">¿De dónde sale la diferencia?</div><div class="chips" id="ad-to">' + [['libres', 'Libres de culpa'], ['fijos', 'Gastos fijos'], ['ahorro', 'Ahorro']].map(function (o) {
+    openSheet('<h2>Cuadrar con el banco</h2><div class="note" style="margin:-6px 0 12px">Escribe lo que hay de verdad en cada sitio. Si no coincide con la app, se apunta un ajuste por la diferencia. Si sabes qué gasto se te olvidó, mejor apúntalo como un gasto normal.</div>' +
+      '<div class="row"><div style="flex:1"><div class="lbl">Tarjeta</div><input id="ad-t" inputmode="decimal" placeholder="' + MY.plain(S.site.t) + '"></div>' +
+      '<div style="flex:1"><div class="lbl">Efectivo</div><input id="ad-e" inputmode="decimal" placeholder="' + MY.plain(S.site.e) + '"></div></div>' +
+      '<div class="row"><div style="flex:1"><div class="lbl">Apartado Ahorro</div><input id="ad-ah" inputmode="decimal" placeholder="' + MY.plain(S.site.ah) + '"></div>' +
+      '<div style="flex:1"><div class="lbl">Apartado Inversión</div><input id="ad-iv" inputmode="decimal" placeholder="' + MY.plain(S.site.iv) + '"></div></div>' +
+      '<div class="note">Gris = lo que dice la app. Deja vacío lo que ya cuadra.</div>' +
+      '<div class="lbl">Si falta o sobra en tarjeta o efectivo, ¿de qué bolsa?</div><div class="chips" id="ad-to">' + [['libres', 'Libres de culpa'], ['fijos', 'Fijos'], ['ahorro', 'Ahorro']].map(function (o) {
         return '<button class="chip ' + (ui.gAdjTo === o[0] ? 'on' : '') + '" data-a="moadjto" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="note">Lo de los apartados va a su bolsa (Ahorro o Inversión).</div>' +
       '<div class="note" id="ad-prev"></div>' +
       '<div class="actions"><button class="btn primary" data-a="moadjgo">Cuadrar</button><button class="btn" data-a="close">Cancelar</button></div>');
     adjPreview();
   }
   function adjList() {
-    var S = MY.calc(MD(), C.today()), a = $('ad-t').value.trim(), b = $('ad-e').value.trim();
-    var rt = a ? MY.toCents(a) : null, re = b ? MY.toCents(b) : null;
-    if ((a && isNaN(rt)) || (b && isNaN(re))) return { err: 'Revisa los importes (por ejemplo 1.073,05).' };
-    return { list: MY.adjustFor(S, rt, re) };
+    var S = MY.calc(MD(), C.today()), real = {}, err = false;
+    MY.SITES.forEach(function (x) { var v = $('ad-' + x.id).value.trim(); real[x.id] = v ? MY.toCents(v) : null; if (v && isNaN(real[x.id])) err = true; });
+    if (err) return { err: 'Revisa los importes (por ejemplo 1.073,05).' };
+    return { list: MY.adjustFor(S, real) };
   }
+  function adjBag(acc) { return acc === 'ah' ? 'ahorro' : acc === 'iv' ? 'inversion' : ui.gAdjTo; }
   function adjPreview() {
     var el = $('ad-prev'); if (!el) return;
     var r = adjList();
     if (r.err) { el.textContent = r.err; return; }
     if (!r.list.length) { el.textContent = 'Todo cuadra: no hace falta ningún ajuste.'; return; }
-    el.textContent = r.list.map(function (x) { return ACC[x.acc].n + ': ' + eur(x.c, true) + (x.c < 0 ? ' (gasto sin apuntar)' : ' (dinero de más)'); }).join(' · ') +
-      '. Se carga a ' + ({ libres: 'libres de culpa', fijos: 'gastos fijos', ahorro: 'el ahorro' })[ui.gAdjTo] + '.';
+    el.textContent = r.list.map(function (x) { return siteN(x.acc) + ': ' + eur(x.c, true) + (x.c < 0 ? ' (falta)' : ' (sobra)') + ', a ' + BAGN[adjBag(x.acc)].toLowerCase(); }).join(' · ') + '.';
   }
   function saveAdj() {
     var r = adjList();
     if (r.err) return;
     if (!r.list.length) { closeSheet(); return; }
     var M = MD(), td = C.today(), now = Date.now();
-    r.list.forEach(function (x, i) { M.mov.push({ id: C.uid(), at: now + i, date: td, cat: 'ajuste', c: x.c, acc: x.acc, to: ui.gAdjTo, txt: 'Ajuste para cuadrar con el banco' }); });
+    r.list.forEach(function (x, i) { M.mov.push({ id: C.uid(), at: now + i, date: td, cat: 'ajuste', c: x.c, acc: x.acc, to: adjBag(x.acc), txt: 'Ajuste para cuadrar con el banco' }); });
     save(); closeSheet(); render();
   }
 
   // Ajustes del Gestor: punto de partida, reparto y subcategorías
   function openMset() {
     var M = MD(), cf = MY.cfgOf(M), first = !cf;
-    cf = cf || { start: nextStart(), split: MY.SPLIT, init: { t: 0, e: 0, f: 0, l: 0, i: 0 }, subs: MY.SUBS };
+    cf = cf || { start: nextStart(), split: MY.SPLIT, init: { t: 0, e: 0, ah: 0, iv: 0, f: 0, l: 0, i: 0 }, subs: MY.SUBS };
     var used = M.mov.length > 0, sp = cf.split, I = cf.init;
     var inp = function (id, v, ph) { return '<input id="' + id + '" inputmode="decimal" value="' + (v ? MY.plain(v) : '') + '" placeholder="' + (ph || '0,00') + '">'; };
     var day = cf.day || 5;
@@ -2662,10 +2738,12 @@
       '<div class="note" id="ms-daynote">' + (used ? 'No se puede cambiar porque ya hay movimientos.' : 'Cada mes va del día que cobras al día anterior del mes siguiente (del ' + day + ' al ' + (day === 1 ? 'último día del mes' : day - 1) + ').') + '</div>' +
       '<div class="lbl">Lo que tienes al empezar</div><div class="row"><div style="flex:1"><div class="lbl" style="margin-top:0">Tarjeta</div>' + inp('ms-t', I.t) + '</div>' +
       '<div style="flex:1"><div class="lbl" style="margin-top:0">Efectivo</div>' + inp('ms-e', I.e) + '</div></div>' +
-      '<div class="note">Pon lo que tienes ANTES de apuntar la nómina; después apunta la nómina con ＋ para que se reparta.</div>' +
-      '<details class="mdet"' + (I.f || I.l || I.i ? ' open' : '') + '><summary>¿Parte de ese dinero ya está reservada?</summary>' +
-      '<div class="row"><div style="flex:1"><div class="lbl">Para fijos</div>' + inp('ms-f', I.f) + '</div><div style="flex:1"><div class="lbl">Para libres</div>' + inp('ms-l', I.l) + '</div><div style="flex:1"><div class="lbl">Inversión</div>' + inp('ms-i', I.i) + '</div></div>' +
-      '<div class="note">Lo que no esté reservado cuenta como ahorro.</div></details>' +
+      '<div class="row"><div style="flex:1"><div class="lbl" style="margin-top:0">Apartado Ahorro</div>' + inp('ms-ah', I.ah) + '</div>' +
+      '<div style="flex:1"><div class="lbl" style="margin-top:0">Apartado Inversión</div>' + inp('ms-iv', I.iv) + '</div></div>' +
+      '<div class="note">Pon lo que tenías ANTES de apuntar la nómina; después apunta la nómina con ＋ para que se reparta. Lo del Apartado Inversión es tu bolsa Inversión.</div>' +
+      '<details class="mdet"' + (I.f || I.l || I.i ? ' open' : '') + '><summary>¿Parte de la tarjeta o el efectivo ya es para este mes?</summary>' +
+      '<div class="row"><div style="flex:1"><div class="lbl">Para fijos</div>' + inp('ms-f', I.f) + '</div><div style="flex:1"><div class="lbl">Para libres</div>' + inp('ms-l', I.l) + '</div><div style="flex:1"><div class="lbl">Más inversión</div>' + inp('ms-i', I.i) + '</div></div>' +
+      '<div class="note">Lo que no sea para fijos, libres o inversión cuenta como ahorro (y la app te avisará de llevarlo al apartado).</div></details>' +
       '<div class="note" id="ms-sum" style="color:var(--text)"></div>' +
       '<div class="lbl">Reparto de la nómina (%)</div><div class="row msplit">' + [['fijos', 'Fijos'], ['libres', 'Libres'], ['inversion', 'Inversión'], ['ahorro', 'Ahorro']].map(function (o) {
         return '<div style="flex:1"><div class="lbl" style="margin-top:0">' + o[1] + '</div><input id="ms-' + o[0] + '" inputmode="decimal" value="' + sp[o[0]] + '"></div>'; }).join('') + '</div>' +
@@ -2684,18 +2762,18 @@
   function msVal(id) { var el = $(id); if (!el) return 0; var v = el.value.trim(); return v ? MY.toCents(v) : 0; }
   function msPreview() {
     var el = $('ms-sum'); if (!el) return;
-    var t = msVal('ms-t'), e = msVal('ms-e'), f = msVal('ms-f'), l = msVal('ms-l'), i = msVal('ms-i');
-    if ([t, e, f, l, i].some(isNaN)) el.textContent = 'Revisa los importes (por ejemplo 1.073,05).';
-    else el.textContent = 'Total ' + eur(t + e) + ' · ahorro al empezar ' + eur(t + e - f - l - i);
+    var t = msVal('ms-t'), e = msVal('ms-e'), ah = msVal('ms-ah'), iv = msVal('ms-iv'), f = msVal('ms-f'), l = msVal('ms-l'), i = msVal('ms-i');
+    if ([t, e, ah, iv, f, l, i].some(isNaN)) el.textContent = 'Revisa los importes (por ejemplo 1.073,05).';
+    else el.textContent = 'Total ' + eur(t + e + ah + iv) + ' · bolsa Ahorro ' + eur(t + e + ah - f - l - i) + ' · bolsa Inversión ' + eur(iv + i);
     var s = 0; ['fijos', 'libres', 'inversion', 'ahorro'].forEach(function (k) { s += parseFloat(String($('ms-' + k).value).replace(',', '.')) || 0; });
     var ss = $('ms-ssum'); ss.textContent = 'Suma ' + (Math.round(s * 100) / 100) + ' %' + (Math.abs(s - 100) < 0.001 ? ' ✓' : ' (tiene que sumar 100)') + '. Vale para las nóminas nuevas; las ya apuntadas conservan su reparto.';
     ss.style.color = Math.abs(s - 100) < 0.001 ? '' : '#ff6b6b';
   }
   function saveMset() {
     var M = MD(), old = M.cfg || {}, msg = $('ms-msg');
-    var init = { t: msVal('ms-t'), e: msVal('ms-e'), f: msVal('ms-f'), l: msVal('ms-l'), i: msVal('ms-i') };
+    var init = { t: msVal('ms-t'), e: msVal('ms-e'), ah: msVal('ms-ah'), iv: msVal('ms-iv'), f: msVal('ms-f'), l: msVal('ms-l'), i: msVal('ms-i') };
     if (Object.keys(init).some(function (k) { return isNaN(init[k]); })) { msg.textContent = 'Revisa los importes.'; return; }
-    if (init.f < 0 || init.l < 0 || init.i < 0) { msg.textContent = 'Lo reservado no puede ser negativo.'; return; }
+    if (init.f < 0 || init.l < 0 || init.i < 0 || init.ah < 0 || init.iv < 0) { msg.textContent = 'Los apartados y lo reservado no pueden ser negativos.'; return; }
     var sp = {}; ['fijos', 'libres', 'inversion', 'ahorro'].forEach(function (k) { sp[k] = Math.round((parseFloat(String($('ms-' + k).value).replace(',', '.')) || 0) * 100) / 100; });
     if (!MY.splitOk(sp)) { msg.textContent = 'El reparto tiene que sumar 100 %.'; return; }
     var start = $('ms-start').value || old.start;
@@ -2965,8 +3043,14 @@
         closeSheet(); mf = null; break;
       /* Gestor */
       case 'moedit': openMov(id); break;
-      case 'mokind': moRead(); mf.kind = v; mf.cat = KINDS[v][0] === 'fijos' ? (ui.gLastCat || 'libres') : KINDS[v][0]; mf.sub = ''; drawMov(); break;
-      case 'mocat': moRead(); if (mf.cat !== v) mf.sub = ''; mf.cat = v; drawMov(); break;
+      case 'mokind': moRead(); mf.kind = v; mf.cat = v === 'gasto' ? (ui.gLastCat || 'libres') : KINDS[v][0]; mf.sub = ''; if (v === 'mover') { mf.de = 't'; mf.a = 'ah'; } drawMov(); break;
+      case 'mob': moRead(); mf.b = v; drawMov(); break;
+      case 'mode': moRead(); mf.de = v; if (mf.a === v) mf.a = null; drawMov(); break;
+      case 'moa': moRead(); mf.a = v; if (mf.de === v) mf.de = null; drawMov(); break;
+      case 'moquick': var qk = quicks(MD())[+v]; if (qk) openMov(null, { kind: 'gasto', cat: qk.cat, acc: qk.acc, sub: qk.sub, txt: qk.txt }); break;
+      case 'mopend': movePending(v); break;
+      case 'mocover': coverBag(v); break;
+      case 'mocat': moRead(); if (mf.cat !== v) { mf.sub = ''; if (mf.kind === 'mover') { mf.de = null; mf.a = null; } } mf.cat = v; drawMov(); break;
       case 'mosub': moRead(); mf.sub = mf.sub === v ? '' : v; drawMov(); break;
       case 'mosubnew': moRead(); var nsub = subEdit('add', mf.cat); if (nsub) mf.sub = nsub; drawMov(); break;
       case 'moacc': moRead(); mf.acc = v; drawMov(); break;
