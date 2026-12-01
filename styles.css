@@ -4,8 +4,8 @@
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 html,body{margin:0;background:var(--bg);color:var(--text);
-  font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-body{min-height:100vh}
+  font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;height:100%;overflow:hidden}
+body{min-height:100vh;display:flex;flex-direction:column}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 input,select{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--line);
   border-radius:12px;padding:11px 12px;width:100%;font-size:16px;min-width:0}
@@ -13,13 +13,13 @@ input[type=date],input[type=time]{min-height:46px}
 .hidden{display:none!important}
 
 #top{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(var(--sat) + 30px) 18px 8px 8px; /* v44: título más abajo, fuera de la franja empañada de iOS 26 */
-  display:flex;align-items:center;gap:6px}
+  display:flex;align-items:center;gap:6px;position:relative;flex:none}
 #top .tt{flex:1;min-width:0}
 #menuBtn{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:12px;color:var(--text)}
 #menuBtn svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 #title{margin:0;font-size:28px;font-weight:700}
 #subtitle{color:var(--muted);font-size:14px;margin-top:2px}
-#main{padding:4px 14px calc(150px + var(--sab))}
+#main{padding:4px 14px calc(150px + var(--sab));flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}
 
 /* navegación */
 #nav{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;background:var(--bar);
@@ -131,14 +131,14 @@ input[type=date],input[type=time]{min-height:46px}
 .now::before{content:"";position:absolute;left:-5px;top:-4px;width:10px;height:10px;border-radius:50%;background:var(--accent)}
 
 /* subcategorías */
-.subh{margin:12px 4px 4px;color:var(--muted);font-size:12.5px;font-weight:700}
+
 /* Buzón compacto: carpeta + ámbito, panel interior, subcategorías como texto y tareas sin tarjeta */
 .gico{flex:none;color:var(--c)}
 .grp .gbody{background:rgba(255,255,255,.04);border-radius:14px;padding:4px 12px 8px}
 .grp .gbody .task{background:none;border-radius:0;padding:7px 0;margin:0}
 .grp .task .bar,.grp .task .tag{display:none}
 .grp .task .chk{width:22px;height:22px;border-radius:6px;border-color:var(--muted)}
-.grp .subh{margin:10px 0 2px;font-size:14px;font-weight:500}
+
 .grp .gbody .task.drag{background:var(--card2);border-radius:10px;padding:7px 8px}
 
 /* arrastrar */
@@ -165,37 +165,27 @@ body.dragging{overscroll-behavior:none}
 .task .tag{flex:none;align-self:flex-end;color:var(--muted);font-size:13px}
 
 /* Formulario de tarea compacto */
-.tk-top{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+
 .pill{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:999px;background:var(--card2);font-size:14.5px;max-width:100%;flex:none}
 .pill.dim{color:var(--muted)}
 .pill.sq{padding:8px 14px}
 .pill b{font-weight:700;letter-spacing:1px}
-.pill .ch,.tk-date .ch{color:var(--muted);font-size:11px}
+.pill .ch{color:var(--muted);font-size:11px}
 .sw{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
-.tk-menu{background:var(--card2);border-radius:14px;padding:4px;margin-bottom:10px}
-.tk-menu .mi{display:flex;align-items:center;gap:10px;width:100%;padding:12px;border-radius:10px;text-align:left;font-size:15.5px}
-.tk-menu .mi.on{color:var(--accent)}
-.tk-menu .mi.danger{color:#ff6b6b}
-.tk-menu .mi .ck{margin-left:auto}
-.tk-daterow{display:flex;align-items:center;gap:6px}
-.tk-date{display:flex;align-items:center;gap:8px;flex:1;min-width:0;padding:8px 2px;font-size:15px;text-align:left}
-.tk-date span:nth-child(2){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
 .tk-timebox{display:flex;align-items:center;gap:4px;flex:none}
 .tchip{position:relative;display:flex;align-items:center;gap:5px;padding:7px 10px;border-radius:12px;background:var(--card2);font-size:14.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tchip.dim{color:var(--muted)}
 .tchip.bad{color:#ff5d5d}
 .tchip input{position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;margin:0;border:0;-webkit-appearance:none;appearance:none}
 .tclr{color:var(--muted);font-size:13px;padding:7px 6px}
-.tk-date span:nth-child(2){flex:1}
-.tk-date.late{color:#ff5d5d}
-.tk-datepanel{background:var(--card2);border-radius:16px;padding:10px;margin:4px 0 8px}
+
 .qd{display:flex;gap:6px;margin-bottom:8px}
 .qd button{flex:1;padding:9px 2px;border-radius:12px;background:var(--card);font-size:13.5px;border:1.5px solid transparent}
 .qd button.on{border-color:var(--accent);color:var(--accent)}
 .mini .calgrid{background:none;padding:0}
 .mini .day{height:38px}
-.acr{display:flex;align-items:center;justify-content:space-between;width:100%;padding:13px 4px;border-top:1px solid var(--line);font-size:15.5px}
-.acr .v{color:var(--muted);font-size:14.5px}
+
 #f-title{background:none;border:0;padding:8px 2px;font-size:21px;font-weight:600}
 .tk-notesbtn{display:flex;align-items:flex-start;width:100%;text-align:left;gap:8px;padding:8px 2px;color:var(--muted);font-size:15px}
 .tk-notesbtn.has{color:var(--text)}
@@ -210,18 +200,14 @@ body.noscroll{overflow:hidden}
 .nrich ul,.nrich ol{margin:.3em 0;padding-left:1.4em}
 .nrich div{min-height:1.2em}
 .tk-notesbtn .np{flex:1;min-width:0}
-.tk-notesbtn .npl{font-size:12.5px;color:var(--muted);margin-bottom:3px}
+
 .tk-notesbtn .npv{color:var(--text);font-size:14.5px;line-height:1.4;max-height:6.2em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}
 .tk-notesbtn .npv h3{font-size:15px;margin:0}
 .nrich ul.cl{list-style:none;padding-left:0}
 .nrich ul.cl li{position:relative;padding-left:1.9em;min-height:1.4em}
-.nrich ul.cl li::before{content:'';position:absolute;left:0;top:.2em;width:1.05em;height:1.05em;border:2px solid var(--muted);border-radius:4px;box-sizing:border-box}
+.nrich ul.cl li::before{content:'';position:absolute;left:0;top:.2em;width:1.05em;height:1.05em;border:2px solid var(--muted);border-radius:4px;box-sizing:border-box;touch-action:none}
 .nrich ul.cl li.done::before{background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/82% no-repeat;border-color:var(--accent)}
 .nrich ul.cl li.done{color:var(--muted);text-decoration:line-through}
-.tk-menu .mi.se{flex-wrap:wrap;gap:6px}
-.tk-menu .mi.se>span{flex:1 1 100%}
-.mini-b{padding:6px 10px;border-radius:9px;background:var(--card);font-size:13.5px}
-.mini-b.danger{color:#ff6b6b}
 
 .goal .m{font-size:12.5px;color:var(--muted);margin-top:2px}
 .goal.cumplido .tt{text-decoration:line-through}
@@ -305,8 +291,8 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .dhint{color:var(--muted);font-size:12px;padding:0 10px 0 44px;margin-top:-4px}
 /* v25: vista de ámbito con buscador y filtros */
 input.search{margin:0 0 8px;border-radius:12px}
-.seg.sm{margin:0 0 8px}
-.seg.sm button{padding:7px 0;font-size:14px}
+.seg.sm{margin:0 0 8px;margin:0 0 10px}
+.seg.sm button{padding:7px 0;font-size:14px;padding:7px 0;font-size:13.5px}
 .chips.fl{gap:6px;margin:0 0 6px}
 .chips.fl .chip{padding:6px 11px;font-size:13.5px}
 /* v25: buzón de objetivos */
@@ -362,8 +348,6 @@ input.search{margin:0 0 8px;border-radius:12px}
 .fcol i{display:block;width:100%;border-radius:6px 6px 3px 3px;background:var(--accent);opacity:.85}
 .fd{font-size:12px;color:var(--muted);font-weight:600}
 .fb.today .fd{color:var(--accent)}
-.seg.sm{margin:0 0 10px}
-.seg.sm button{padding:7px 0;font-size:13.5px}
 .frow{padding:8px 0;border-top:1px solid var(--line)}
 .frow:first-of-type{border-top:0}
 .ft{display:flex;align-items:center;gap:8px;font-size:15px}
@@ -384,7 +368,7 @@ input.search{margin:0 0 8px;border-radius:12px}
 .fpick.on{background:var(--card2);color:var(--accent)}
 .fpick span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fpick small{color:var(--muted);font-size:12.5px}
-.pill.fpl{color:var(--accent)}
+
 #fbar{position:fixed;left:12px;right:12px;bottom:calc(70px + var(--sab));z-index:8;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:14px;background:color-mix(in srgb,var(--accent) 10%,#1c1c20);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);box-shadow:0 6px 18px rgba(0,0,0,.4);font-size:14.5px;text-align:left}
 #fbar b{font-variant-numeric:tabular-nums;color:var(--accent)}
 #fbar .fl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -398,9 +382,7 @@ input.search{margin:0 0 8px;border-radius:12px}
 .chips.rems{gap:6px;margin:2px 0 0}
 .chips.rems .chip{padding:7px 11px;font-size:13.5px}
 body.hasfbar #fab{bottom:calc(134px + var(--sab))}
-.tk-top{flex-wrap:nowrap;gap:6px}
-.tk-top .pill{padding:8px 11px}
-.tk-top .pill.sq{padding:8px 12px}
+
 #tp-scope,#tp-sub{flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap}
 #tp-scope{flex-shrink:0}
 #tp-sub{flex:1 1 auto;max-width:max-content}
@@ -413,10 +395,9 @@ body.hasfbar #fab{bottom:calc(134px + var(--sab))}
 .gsec{display:flex;align-items:center;gap:8px}
 .gsec i{width:9px;height:9px;border-radius:50%;flex:none}
 /* v28: formulario con ámbito, prioridad y fecha abajo */
-.panel.tall .tk-bottom{flex:none;border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
-.tk-bottom .tk-top{margin-bottom:4px}
+
 .panel.tall #f-title{flex:none}
-.tk-menu,.tk-datepanel{flex:none;margin-top:8px}
+
 /* v28: buzón plegable */
 .grp.shut{padding-bottom:4px}
 .grp .gch{transition:transform .15s}
@@ -467,7 +448,7 @@ button:active,.gh:active,.sbh:active{opacity:.62}
 .fic.acc{background:color-mix(in srgb,var(--accent) 20%,transparent);color:var(--accent)}
 .fic.acc svg{fill:currentColor;stroke:none}
 .frw .fl{flex:none;color:var(--text)}
-.frw .fv{flex:1;min-width:0;text-align:right;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;justify-content:flex-end;gap:6px}
+.frw .fv{flex:1;min-width:0;text-align:right;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;justify-content:flex-end;gap:6px;font-size:15px;height:auto;overflow:visible}
 .frw .fv .sw{width:10px;height:10px}
 .frw .fv .late{color:#ff5d5d}
 .frw .fv.dim,.frw .fv .dim{opacity:.7}
@@ -539,9 +520,7 @@ button:active,.gh:active,.sbh:active{opacity:.62}
 .bh b{font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .bud .qbar{display:block;height:7px;margin:7px 0 0 18px}
 .bud small{display:block;color:var(--muted);font-size:12.5px;margin:5px 0 0 18px}
-.mper{margin:18px 2px 6px}
-.mper .name{font-size:15.5px;text-transform:none}
-.mper .ar[disabled]{pointer-events:none}
+
 .msum .mvrow span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap}
 .mclose{border-top:1px solid var(--line);margin-top:6px;padding-top:10px!important;font-weight:600}
 .mday{margin:12px 4px 6px;color:var(--muted);font-size:13px;font-weight:600}
@@ -609,8 +588,7 @@ button:active,.gh:active,.sbh:active{opacity:.62}
 .tcli span{min-width:0;overflow-wrap:anywhere}
 .goal.hascl{flex-wrap:wrap;row-gap:4px}
 .gcl{margin-left:0}
-.tk-notesbtn.gnb{background:var(--card2);border-radius:12px;padding:12px 14px;min-height:46px}
-.tk-notesbtn.gnb .nt{color:var(--muted)}
+
 /* v38: zonas del día en «Día por horas» */
 .zone{position:absolute;left:50px;right:0;background:color-mix(in srgb,var(--c) 13%,transparent);pointer-events:none}
 .zone span{position:absolute;left:6px;top:3px;font-size:11px;font-weight:600;color:var(--c);opacity:.95}
@@ -639,10 +617,6 @@ button:active,.gh:active,.sbh:active{opacity:.62}
 .fdone-list .task{opacity:.7}
 /* v42: Hoy con selector de fecha, sin rebote al desplazar */
 /* v43: la página no se desplaza entera; solo el contenido bajo el título (así iOS 26 no difumina el título) */
-html,body{height:100%;overflow:hidden}
-body{display:flex;flex-direction:column}
-#top{position:relative;flex:none}
-#main{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}
 #title.pick{cursor:pointer}
 #title.pick::after{content:' ▾';font-size:18px;color:var(--muted);font-weight:500}
 .hoycal{margin:0 0 10px}
@@ -660,8 +634,7 @@ body{display:flex;flex-direction:column}
 /* v45: tocar el círculo para cambiar los minutos */
 .fring[data-a]{cursor:pointer}
 .fring[data-a] .fin span:empty{display:none}
-.gdonebtn{margin-top:14px;color:#34c759;background:rgba(52,199,89,.13);font-weight:600}
-.gdonebtn.undo{color:var(--muted);background:var(--card2)}
+
 .goal.cumplido{opacity:.75}
 /* v46: formulario de objetivo con el formato del de tareas */
 .form2 #g-title{background:none;border:0;padding:6px 2px 4px;font-size:22px;font-weight:600;flex:none}
@@ -675,7 +648,6 @@ body{display:flex;flex-direction:column}
 #sheet .panel.form2 .tkh{position:sticky;top:-18px;z-index:4;background:var(--card);margin:-18px -16px 8px;padding:12px 12px 6px;border-radius:22px 22px 0 0}
 #sheet::after{content:'';position:absolute;left:0;right:0;top:100%;height:70vh;background:var(--card);pointer-events:none}
 #sheet.hidden::after{display:none}
-.frw .fv{font-size:15px;height:auto;overflow:visible}
 .fpill{display:inline-flex;align-items:center;gap:7px;max-width:100%;min-width:0;padding:6px 12px;border-radius:999px;font-size:15px;font-weight:600;color:var(--text);
   background:color-mix(in srgb,var(--c,#8d8d96) 20%,transparent);border:1px solid color-mix(in srgb,var(--c,#8d8d96) 45%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fpill .sw{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
@@ -695,7 +667,6 @@ body{display:flex;flex-direction:column}
 .chips.dpre .chip{padding:6px 11px;font-size:13px}
 /* v47: mover casillas y soltar tareas sin hora en el horario */
 .nrich ul.cl li.lift{background:var(--card2);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.5);transform:scale(1.02)}
-.nrich ul.cl li::before{touch-action:none}
 .tcli.drag{background:var(--card2);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.5);transform:scale(1.02);position:relative;z-index:3}
 .task.ghosted{opacity:.35}
 .ev.ghost{z-index:6;opacity:.92;pointer-events:none}
