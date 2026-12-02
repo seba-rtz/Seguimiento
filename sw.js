@@ -1,6 +1,6 @@
 /* Service worker: la app funciona sin conexión. Con conexión, usa siempre la versión más nueva. */
-var V = 'seguimiento-v58';
-var FILES = ['./', 'index.html', 'styles.css?v=58', 'core.js?v=58', 'sync.js?v=58', 'money.js?v=58', 'app.js?v=58', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+var V = 'seguimiento-v59';
+var FILES = ['./', 'index.html', 'styles.css?v=59', 'core.js?v=59', 'sync.js?v=59', 'money.js?v=59', 'app.js?v=59', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(V).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
@@ -29,7 +29,7 @@ self.addEventListener('fetch', function (e) {
 self.addEventListener('push', function (e) {
   var d = {};
   try { d = e.data ? e.data.json() : {}; } catch (x) {}
-  e.waitUntil(self.registration.showNotification(d.titulo || 'Seguimiento', {
+  e.waitUntil(self.registration.showNotification(d.titulo || 'Tareas', {
     body: d.cuerpo || '', icon: 'icon-192.png', badge: 'icon-192.png', tag: (d.titulo || '') + '|' + (d.cuerpo || '')
   }));
 });
