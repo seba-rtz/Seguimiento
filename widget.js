@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v20 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v21 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -21,7 +21,7 @@ async function getData(Core) {
     if (!config.runsInApp) return { error: 'Abre el script en Scriptable e inicia sesión una vez.' };
     const a = new Alert();
     a.title = 'Iniciar sesión';
-    a.message = 'Escribe el correo y la contraseña de tu app de seguimiento. Se guardan solo en el llavero de este iPhone.';
+    a.message = 'Escribe el correo y la contraseña de tu app Tareas. Se guardan solo en el llavero de este iPhone.';
     a.addTextField('Correo', '');
     a.addSecureTextField('Contraseña', '');
     a.addAction('Entrar');
