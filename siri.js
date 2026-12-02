@@ -1,4 +1,4 @@
-// SEGUIMIENTO-SIRI v2 · Hablar con la app desde Siri (atajo «Tarea» + Scriptable).
+// SEGUIMIENTO-SIRI v3 · Hablar con la app desde Siri (atajo «Tarea» + Scriptable).
 // El atajo pregunta «¿Qué quieres hacer?», pasa lo dictado a este script y Siri lee la respuesta.
 // Entiende: tareas nuevas, gastos, hábitos, completar una tarea y «qué tengo hoy/mañana».
 // Escribe en Supabase con la misma comprobación que la app (solo si nadie ha cambiado los datos entre medias).
@@ -391,6 +391,11 @@ const SiriSeg = (function () {
   async function run() {
     var text = args.shortcutParameter || (args.plainTexts && args.plainTexts[0]) || '';
     if (Array.isArray(text)) text = text.join(' ');
+    // v3: el atajo copia lo dictado al portapapeles (la lista «Text Input» de Scriptable no guarda la variable).
+    // Se lee y se vacía, para que un uso posterior no repita lo mismo.
+    if (!String(text || '').trim() && typeof Pasteboard !== 'undefined') {
+      try { text = Pasteboard.pasteString() || ''; if (text) Pasteboard.copyString(''); } catch (e) { text = ''; }
+    }
     var out;
     try {
       var C = new Function(await loadLib('core.js') + '\nreturn globalThis.Core;')();
