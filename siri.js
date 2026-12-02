@@ -1,4 +1,4 @@
-// SEGUIMIENTO-SIRI v1 · Hablar con la app desde Siri (atajo «Tarea» + Scriptable).
+// SEGUIMIENTO-SIRI v2 · Hablar con la app desde Siri (atajo «Tarea» + Scriptable).
 // El atajo pregunta «¿Qué quieres hacer?», pasa lo dictado a este script y Siri lee la respuesta.
 // Entiende: tareas nuevas, gastos, hábitos, completar una tarea y «qué tengo hoy/mañana».
 // Escribe en Supabase con la misma comprobación que la app (solo si nadie ha cambiado los datos entre medias).
@@ -353,7 +353,7 @@ const SiriSeg = (function () {
   async function login() {
     var email = Keychain.contains('seg.email') ? Keychain.get('seg.email') : null;
     var pass = Keychain.contains('seg.pass') ? Keychain.get('seg.pass') : null;
-    if (!email || !pass) throw new Error('Primero abre el widget de Seguimiento en Scriptable e inicia sesión una vez.');
+    if (!email || !pass) throw new Error('Primero abre el widget de Tareas en Scriptable e inicia sesión una vez.');
     var r = new Request(SB + '/auth/v1/token?grant_type=password');
     r.method = 'POST';
     r.headers = { apikey: KEY, 'Content-Type': 'application/json' };
@@ -413,7 +413,7 @@ const SiriSeg = (function () {
       if (/network|offline|internet|conexi/i.test(out)) out = 'No hay conexión a internet. Inténtalo luego.';
     }
     Script.setShortcutOutput(out);
-    if (config.runsInApp) { var a = new Alert(); a.title = 'Seguimiento'; a.message = out; a.addAction('Vale'); await a.present(); }
+    if (config.runsInApp) { var a = new Alert(); a.title = 'Tareas'; a.message = out; a.addAction('Vale'); await a.present(); }
     Script.complete();
     return out;
   }
