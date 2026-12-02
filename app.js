@@ -1734,7 +1734,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 58</div>';
+    return h + '<div class="ver">Versión 59</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -1966,7 +1966,7 @@
   function enableAvisos() {
     if (!pushSupported()) { alert('Este navegador no permite avisos. En el iPhone hay que abrir la app desde el icono de la pantalla de inicio (iOS 16.4 o superior).'); return; }
     Notification.requestPermission().then(function (p) {
-      if (p !== 'granted') { alert('No has dado permiso. Puedes cambiarlo en Ajustes > Notificaciones > Seguimiento.'); return; }
+      if (p !== 'granted') { alert('No has dado permiso. Puedes cambiarlo en Ajustes > Notificaciones > Tareas.'); return; }
       return Promise.all([navigator.serviceWorker.ready, Sync.pushKey()]).then(function (a) {
         var reg = a[0];
         return reg.pushManager.getSubscription().then(function (sub) {
@@ -2327,7 +2327,7 @@
     var el = $('welcome'); if (!el) return;
     var h = '<div class="wzin">';
     if (wz.step === 0) {
-      h += '<div class="wzhero"><div class="wzlogo"><svg viewBox="0 0 24 24"><path d="' + MI.check + '"/></svg></div><h1>Seguimiento</h1>' +
+      h += '<div class="wzhero"><div class="wzlogo"><svg viewBox="0 0 24 24"><path d="' + MI.check + '"/></svg></div><h1>Tareas</h1>' +
         '<p>Tus tareas, tu horario, tus objetivos y tu dinero, en un solo sitio.</p></div>' +
         '<div class="wzfeat">' + [['check', 'Tareas por días y horas, con repeticiones y avisos'], ['tag', 'Organizadas por ámbitos de tu vida'], ['target', 'Objetivos y registro diario con rachas'], ['timer', 'Enfoque y control de tu dinero']].map(function (x) {
           return '<div><svg class="i" viewBox="0 0 24 24"><path d="' + MI[x[0]] + '"/></svg><span>' + x[1] + '</span></div>'; }).join('') + '</div>' +
@@ -2418,7 +2418,7 @@
     var pendHoy = C.tasksOn(D, td).filter(function (x) { return !C.getState(x.t, x.d); }).length;
     var inb = inboxTasks().length, ideas = (D.ideas || []).length;
     var bin = D.tasks.filter(function (t) { return t.deleted; }).length;
-    var h = '<div class="dov" data-a="dclose"></div><div class="dpanel"><div class="dtitle">Seguimiento</div>' +
+    var h = '<div class="dov" data-a="dclose"></div><div class="dpanel"><div class="dtitle">Tareas</div>' +
       drow({ v: 'hoy', i: 'M5 12l5 5 9-10', t: 'Hoy', n: pendHoy, on: v === 'hoy' }) +
       drow({ v: 'buzon', i: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5', t: 'Buzón', n: inb + ideas, on: v === 'buzon' }) +
       (secOn('enfoque') ? drow({ v: 'enfoque', i: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 1.5M10 2h4', t: 'Enfoque', on: v === 'enfoque' }) : '') +
