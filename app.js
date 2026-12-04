@@ -476,9 +476,10 @@
     else h += '<span class="chev">›</span>';
     return h + '</div>';
   }
-  function iblk(k, name, n, body) {
+  // v61: cada categoría es una cabecera plegable con fondo claro y su número; «Por revisar» empieza plegada y «Activas» abierta
+  function iblk(k, name, n, body, late) {
     var open = !!(ui.iblk || {})[k];
-    return '<button class="sec fold' + (open ? ' open' : '') + '" data-a="iblk" data-v="' + k + '"><span>' + name + '</span><span class="sn">' + n + '</span><span class="fch">›</span></button>' + (open ? body : '');
+    return '<button class="sec fold ihd' + (open ? ' open' : '') + (late ? ' late' : '') + '" data-a="iblk" data-v="' + k + '"><span>' + name + '</span><span class="sn">' + n + '</span><span class="fch">›</span></button>' + (open ? '<div class="ibody">' + body + '</div>' : '');
   }
   function viewBuzon() {
     if (!ui.iblk) ui.iblk = { act: 1 };
@@ -488,10 +489,10 @@
     rev.sort(function (a, b) { var ea = ideaEntry(a), eb = ideaEntry(b); return ea !== eb ? (ea < eb ? 1 : -1) : (b.created || 0) - (a.created || 0); });
     fut.sort(function (a, b) { return (a.until || '9999') < (b.until || '9999') ? -1 : (a.until || '9999') > (b.until || '9999') ? 1 : (b.created || 0) - (a.created || 0); });
     des.sort(function (a, b) { return (a.at || '') < (b.at || '') ? 1 : (a.at || '') > (b.at || '') ? -1 : (b.created || 0) - (a.created || 0); });
-    var h = '<div class="sec"><span>Por revisar</span>' + (rev.length ? '<span class="sn">' + rev.length + '</span>' : '') + '</div>';
-    if (ideasLate()) h += '<div class="note ilate">Hace más de una semana que no revisas tus ideas.</div>';
-    h += rev.length ? '<div class="ilist">' + rev.map(function (x) { return ideaRow(x, 'rev'); }).join('') + '</div>' :
-      '<div class="empty iempty">Nada por revisar. Apunta una idea con el + (o con la bombilla al crear una tarea).</div>';
+    var late = ideasLate();
+    var h = iblk('rev', 'Por revisar', rev.length, (late ? '<div class="note ilate">Hace más de una semana que no revisas tus ideas.</div>' : '') +
+      (rev.length ? '<div class="ilist">' + rev.map(function (x) { return ideaRow(x, 'rev'); }).join('') + '</div>' :
+      '<div class="empty iempty">Nada por revisar. Apunta una idea con el + (o con la bombilla al crear una tarea).</div>'), late);
     h += iblk('act', 'Activas', act.length, activasHtml(act));
     h += iblk('fut', 'Futuro', fut.length, fut.length ? '<div class="ilist">' + fut.map(function (x) { return ideaRow(x, 'fut'); }).join('') + '</div>' : '<div class="note" style="margin:0 4px 6px">Sin ideas para más adelante.</div>');
     h += iblk('des', 'Descartadas', des.length, des.length ? '<div class="ilist">' + des.map(function (x) { return ideaRow(x, 'desc'); }).join('') + '</div>' : '<div class="note" style="margin:0 4px 6px">Sin ideas descartadas.</div>');
@@ -1832,7 +1833,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 60</div>';
+    return h + '<div class="ver">Versión 61</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
