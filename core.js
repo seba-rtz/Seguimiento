@@ -311,6 +311,68 @@
     return sortItems(out);
   }
 
+  /* v62: cómo se ve una lista (Agrupar y ordenar) y la lista de Hoy, compartido por la app y el widget:
+     así el widget siempre enseña lo mismo y en el mismo orden que la pantalla Hoy. */
+  var VS_DEF = { hoy: { g: 'none', o: 'auto' }, proximos: { g: 'fecha', o: 'auto' }, todo: { g: 'fecha', o: 'auto' }, buzon: { g: 'none', o: 'auto' }, ambito: { g: 'sub', o: 'auto' } };
+  function listView(data, k) {
+    var all = (data.meta && data.meta.vs) || {}, v = all[k] || {}, d = VS_DEF[k] || { g: 'none', o: 'auto' };
+    return { g: v.g || d.g, o: (data.meta && data.meta.ordV47 && v.o) || d.o, hd: !!v.hd };
+  }
+  function sortWith(o) {
+    return function (a, b) {
+      var r = 0;
+      if (o === 'prioridad') r = (b.t.priority || 0) - (a.t.priority || 0);
+      else if (o === 'hora') {
+        var da = a.d || '9999', db = b.d || '9999';
+        r = da < db ? -1 : da > db ? 1 : 0;
+        if (!r) { var ta = a.t.time || '99', tb = b.t.time || '99'; r = ta < tb ? -1 : ta > tb ? 1 : 0; }
+      } else if (o === 'titulo') r = String(a.t.title).localeCompare(String(b.t.title), 'es', { sensitivity: 'base' });
+      else if (o === 'creacion') r = (b.t.created || 0) - (a.t.created || 0);
+      return r || cmp(a, b);
+    };
+  }
+  // Atrasadas: tareas sin repetir con fecha pasada y, de las repetidas, solo la primera vez que pasó sin hacerse (con cuántos días lleva)
+  function overdue(data, td) {
+    td = td || today();
+    var items = [];
+    data.tasks.forEach(function (t) {
+      if (t.deleted) return;
+      if (t.rec) { var ms = missed(t, td); if (ms.length) items.push({ t: t, d: ms[0], n: ms.length }); }
+      else if (t.date && t.date < td && !getState(t)) items.push({ t: t, d: t.date });
+    });
+    return sortItems(items).sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
+  }
+  var PRIO_NAME = { 3: 'Prioridad alta', 2: 'Prioridad media', 1: 'Prioridad baja', 0: 'Sin prioridad' };
+  // Ordena y agrupa una lista como la pinta la app: { groups: [{ key, kind, val, title, c, items }], fin: hechas/descartadas, v }
+  function listGroups(data, k, items) {
+    var v = listView(data, k), st = function (x) { return getState(x.t, x.d || x.t.date); };
+    if (v.hd) items = items.filter(function (x) { return !st(x); });
+    items = layer(items.slice().sort(sortWith(v.o)));
+    var fin = items.filter(st);
+    items = items.filter(function (x) { return !st(x); });
+    var groups = [], by = {};
+    function put(key, kind, val, title, x, c) { if (!by[key]) { by[key] = { key: key, kind: kind, val: val, title: title, c: c, items: [] }; groups.push(by[key]); } by[key].items.push(x); }
+    if (v.g === 'ambito') {
+      SCOPES.forEach(function (s) { items.forEach(function (x) { if (x.t.scope === s.id) put(s.id, 'ambito', s.id, s.name, x, s.color); }); });
+      items.forEach(function (x) { if (!SCOPES.some(function (s) { return s.id === x.t.scope; })) put('?', 'ambito', '?', 'Otros', x); });
+    } else if (v.g === 'prioridad') {
+      [3, 2, 1, 0].forEach(function (pr) { items.forEach(function (x) { if ((x.t.priority || 0) === pr) put('p' + pr, 'prioridad', pr, PRIO_NAME[pr], x); }); });
+    } else if (v.g === 'fecha') {
+      var keys = [];
+      items.forEach(function (x) { var kk = x.d || ''; if (keys.indexOf(kk) < 0) keys.push(kk); });
+      keys.sort(function (a, b) { if (!a) return 1; if (!b) return -1; return a < b ? -1 : 1; });
+      keys.forEach(function (kk) { items.forEach(function (x) { if ((x.d || '') === kk) put('d' + kk, 'fecha', kk, '', x); }); });
+    } else if (items.length) groups.push({ key: 'all', kind: 'none', val: '', title: '', items: items });
+    return { groups: groups, fin: fin, v: v };
+  }
+  // Lo que enseña la pantalla Hoy de un día: atrasadas (solo si es hoy), las del día agrupadas y ordenadas, y las hechas
+  function hoyList(data, d) {
+    var td = today(); d = d || td;
+    var items = tasksOn(data, d), lg = listGroups(data, 'hoy', items);
+    return { day: d, items: items, overdue: d === td ? overdue(data, td) : [], groups: lg.groups, fin: lg.fin, v: lg.v,
+      pending: items.filter(function (x) { return !getState(x.t, x.d); }).length };
+  }
+
   /* ---------- Datos ---------- */
   function emptyData() { return { v: 1, tasks: [], log: {}, goals: [], meta: {} }; }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
@@ -391,7 +453,7 @@
 
   root.Core = {
     SCOPES: SCOPES, DEF_SCOPES: DEF_SCOPES, MAX_SCOPES: MAX_SCOPES, PALETTE: PALETTE, TEMPLATES: TEMPLATES, templateScopes: templateScopes,
-    applyPrefs: applyPrefs, normalize: normalize, layer: layer, pinTask: pinTask, unpin: unpin, ctxOf: ctxOf, regStart: regStart, scopeIndex: scopeIndex, GOAL_STATES: GOAL_STATES, KEY: KEY,
+    applyPrefs: applyPrefs, normalize: normalize, layer: layer, listView: listView, sortWith: sortWith, overdue: overdue, listGroups: listGroups, hoyList: hoyList, PRIO_NAME: PRIO_NAME, pinTask: pinTask, unpin: unpin, ctxOf: ctxOf, regStart: regStart, scopeIndex: scopeIndex, GOAL_STATES: GOAL_STATES, KEY: KEY,
     scopeById: scopeById, pad: pad, fmt: fmt, parse: parse, today: today, addDays: addDays,
     diffDays: diffDays, weekday: weekday, dim: dim, mondayOf: mondayOf, quarterOf: quarterOf,
     shiftQuarter: shiftQuarter, quarterStart: quarterStart, quarterEnd: quarterEnd, goalStart: goalStart, goalEnd: goalEnd,
