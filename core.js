@@ -326,6 +326,12 @@
     var ok = function (x) { return x && typeof x === 'object' && !Array.isArray(x); };
     d.tasks = d.tasks.filter(ok); d.goals = d.goals.filter(ok);
     if (d.ideas != null) d.ideas = Array.isArray(d.ideas) ? d.ideas.filter(ok) : [];
+    // v60: ideas con estado (por revisar / futuro / descartada); las antiguas (ideas de objetivo) pasan a «por revisar»
+    (d.ideas || []).forEach(function (x) {
+      if (x.st !== 'rev' && x.st !== 'fut' && x.st !== 'desc') x.st = 'rev';
+      str(x, 'sub'); if (x.at != null && !RX_DAY.test(x.at)) delete x.at;
+      if (x.st === 'fut') { if (x.until == null || (x.until !== '' && !RX_DAY.test(String(x.until)))) x.until = ''; } else { delete x.until; delete x.h; }
+    });
     d.tasks.concat(d.goals, d.ideas || []).forEach(function (t) {
       if (t.id == null) t.id = uid();
       str(t, 'id'); str(t, 'title', 500); str(t, 'scope'); str(t, 'notes', 100000);
