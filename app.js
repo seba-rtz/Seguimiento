@@ -295,48 +295,21 @@
     var v = D.meta.vs[k] || {}, d = VS_DEF[k] || { g: 'none', o: 'auto' };
     return { g: v.g || d.g, o: v.o || d.o, hd: !!v.hd };
   }
-  function sortWith(o) {
-    return function (a, b) {
-      var r = 0;
-      if (o === 'prioridad') r = (b.t.priority || 0) - (a.t.priority || 0);
-      else if (o === 'hora') {
-        var da = a.d || '9999', db = b.d || '9999';
-        r = da < db ? -1 : da > db ? 1 : 0;
-        if (!r) { var ta = a.t.time || '99', tb = b.t.time || '99'; r = ta < tb ? -1 : ta > tb ? 1 : 0; }
-      } else if (o === 'titulo') r = a.t.title.localeCompare(b.t.title, 'es', { sensitivity: 'base' });
-      else if (o === 'creacion') r = (b.t.created || 0) - (a.t.created || 0);
-      return r || C.cmp(a, b);
-    };
-  }
+  // v62: el orden y el agrupado están en core.js (los usa también el widget)
+  var sortWith = C.sortWith, PRIO_NAME = C.PRIO_NAME;
   function sortList(items, o) { return items.slice().sort(sortWith(o)); }
-  var PRIO_NAME = { 3: 'Prioridad alta', 2: 'Prioridad media', 1: 'Prioridad baja', 0: 'Sin prioridad' };
   // Pinta una lista según su forma de agrupar y ordenar. Cada grupo va en su caja (arrastrar no mezcla grupos).
   function renderList(k, items, showDate, empty, dateTitle) {
-    var v = vs(k), tail = '';
+    var v = vs(k), tail = ''; // vs() hace la migración de la v47; el cálculo es el mismo que usa el widget (Core.listGroups)
     if (v.hd) items = items.filter(function (x) { return !C.getState(x.t, x.d || x.t.date); });
     if (!items.length) return empty ? '<div class="empty">' + empty + '</div>' : '';
-    // v52: primero el orden normal y, encima, lo que has movido a mano (con las hechas dentro, para que no se descoloque nada al marcar)
-    items = C.layer(sortList(items, v.o));
+    var lg = C.listGroups(D, k, items), fin = lg.fin, groups = lg.groups;
     // v40: las hechas y descartadas van a un desplegable «Completadas» al final, cerrado por defecto
-    var fin = items.filter(function (x) { return C.getState(x.t, x.d || x.t.date); });
     if (fin.length) {
-      items = items.filter(function (x) { return !C.getState(x.t, x.d || x.t.date); });
       tail = doneFold(k + ':' + (k === 'proximos' && v.g === 'fecha' ? fin[0].d : ''), fin, showDate);
-      if (!items.length) return '<div class="empty">' + (k === 'hoy' ? 'No te quedan tareas pendientes hoy.' : 'No queda nada pendiente.') + '</div>' + tail;
+      if (!groups.length) return '<div class="empty">' + (k === 'hoy' ? 'No te quedan tareas pendientes hoy.' : 'No queda nada pendiente.') + '</div>' + tail;
     }
-    var groups = [], by = {};
-    function put(key, title, x, c) { if (!by[key]) { by[key] = { key: key, title: title, c: c, items: [] }; groups.push(by[key]); } by[key].items.push(x); }
-    if (v.g === 'ambito') {
-      C.SCOPES.forEach(function (s) { items.forEach(function (x) { if (x.t.scope === s.id) put(s.id, s.name, x, s.color); }); });
-      items.forEach(function (x) { if (!C.SCOPES.some(function (s) { return s.id === x.t.scope; })) put('?', 'Otros', x); });
-    } else if (v.g === 'prioridad') {
-      [3, 2, 1, 0].forEach(function (pr) { items.forEach(function (x) { if ((x.t.priority || 0) === pr) put('p' + pr, PRIO_NAME[pr], x); }); });
-    } else if (v.g === 'fecha') {
-      var keys = [];
-      items.forEach(function (x) { var kk = x.d || ''; if (keys.indexOf(kk) < 0) keys.push(kk); });
-      keys.sort(function (a, b) { if (!a) return 1; if (!b) return -1; return a < b ? -1 : 1; });
-      keys.forEach(function (kk) { items.forEach(function (x) { if ((x.d || '') === kk) put('d' + kk, dateTitle ? dateTitle(kk) : (kk ? longDate(kk) : 'Sin fecha'), x); }); });
-    } else groups.push({ key: 'all', title: '', items: items });
+    groups.forEach(function (g) { if (g.kind === 'fecha') g.title = dateTitle ? dateTitle(g.val) : (g.val ? longDate(g.val) : 'Sin fecha'); });
     var showD = showDate && v.g !== 'fecha';
     return groups.map(function (g) {
       var rows = doneLast(g.items).map(function (x) { return taskRow(x.t, x.d, showD).replace(/data-group="[^"]*"/, 'data-group="' + esc(g.key) + '"'); }).join('');
@@ -366,15 +339,7 @@
 
   /* ---------- Consultas ---------- */
   // Atrasadas: tareas sin repetir con fecha pasada y, de las repetidas, solo la primera vez que pasó sin hacerse (con cuántos días lleva).
-  function overdue() {
-    var td = C.today(), items = [];
-    D.tasks.forEach(function (t) {
-      if (t.deleted) return;
-      if (t.rec) { var ms = C.missed(t, td); if (ms.length) items.push({ t: t, d: ms[0], n: ms.length }); }
-      else if (t.date && t.date < td && !C.getState(t)) items.push({ t: t, d: t.date });
-    });
-    return C.sortItems(items).sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
-  }
+  function overdue() { return C.overdue(D); } // v62: en core.js (lo usa también el widget)
   function allPending(scope) {
     var td = C.today(), out = [];
     D.tasks.forEach(function (t) {
@@ -476,7 +441,7 @@
     else h += '<span class="chev">›</span>';
     return h + '</div>';
   }
-  // v61: cada categoría es una cabecera plegable con fondo claro y su número; «Por revisar» empieza plegada y «Activas» abierta
+  // v61-v62: cada categoría es una cabecera plegable (fondo gris) y su número; «Por revisar» empieza plegada y «Activas» abierta
   function iblk(k, name, n, body, late) {
     var open = !!(ui.iblk || {})[k];
     return '<button class="sec fold ihd' + (open ? ' open' : '') + (late ? ' late' : '') + '" data-a="iblk" data-v="' + k + '"><span>' + name + '</span><span class="sn">' + n + '</span><span class="fch">›</span></button>' + (open ? '<div class="ibody">' + body + '</div>' : '');
@@ -1833,7 +1798,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 61</div>';
+    return h + '<div class="ver">Versión 62</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
