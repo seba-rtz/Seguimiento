@@ -912,3 +912,87 @@ input:focus,select:focus{border-color:var(--accent)}
 .sec.fold.ihd .sn{background:var(--card2)}
 .sec.fold.ihd.late .sn{background:#ff453a;color:#fff}
 .ibody{margin-bottom:6px}
+
+/* v63: Entreno (fuerza) */
+.gyempty b{display:block;font-size:18px;margin-bottom:6px}
+.gyempty p{color:var(--muted);font-size:14.5px;margin:0 0 6px}
+.gynext{display:flex;flex-direction:column;gap:2px;padding:16px}
+.gynext .gyk{color:var(--muted);font-size:13px;font-weight:600}
+.gynext b{font-size:26px}
+.gynext .gys{color:var(--muted);font-size:14px;margin-bottom:6px}
+.gylist{padding:2px 14px}
+.gyrow{display:flex;align-items:center;gap:10px;width:100%;padding:12px 0;text-align:left;border-top:1px solid var(--line)}
+.gylist>.gyrow:first-child{border-top:0}
+.gyrow>span:first-child,.gyrowm{flex:1;min-width:0;display:flex;flex-direction:column;text-align:left}
+.gyrow small,.gyrowm small{color:var(--muted);font-size:13px;margin-top:2px}
+.gyrow .chev{color:var(--muted)}
+.gygo{color:var(--accent);font-size:14px;font-weight:600}
+.gymv{flex:none;width:34px;height:34px;border-radius:10px;background:var(--card2);color:var(--text)}
+.gymv[disabled]{opacity:.3}
+.gyedit{margin-top:14px}
+.gyd{font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap}
+.gyd.up{color:#34c759}.gyd.dn{color:#ff6b6b}.gyd.eq{color:var(--muted)}
+.gyrest{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;background:var(--card2);border-radius:14px;padding:10px 12px 14px;margin-bottom:10px;overflow:hidden}
+.gyrest .gyrl{color:var(--muted);font-size:14px;flex:1}
+.gyrest b{font-size:26px;font-variant-numeric:tabular-nums;margin-right:6px}
+.gyrb{padding:7px 10px;border-radius:10px;background:var(--card);font-size:14px;font-weight:600}
+.gyrest .gybar{position:absolute;left:0;right:0;bottom:0;height:4px;background:var(--line)}
+.gyrest .gybar i{display:block;height:100%;background:var(--accent)}
+.gyrest.go{background:#17301f;padding:12px}
+.gyrest.go b{flex:1;font-size:20px;color:#34c759}
+.gymov{display:flex;align-items:center;gap:12px;width:100%;text-align:left;font-size:17px;padding:14px}
+.gymov b{flex:1}
+.gyck{flex:none;width:28px;height:28px;border-radius:50%;border:2px solid var(--muted);display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;color:#fff}
+.gymov.ok .gyck,.gyex.done .gyck{background:#34c759;border-color:#34c759}
+.gyex{display:block;width:100%;text-align:left;padding:12px 14px}
+.gyex.done{display:flex;align-items:center;gap:12px;opacity:.75}
+.gyexh{display:flex;align-items:flex-start;gap:10px}
+.gyexn{flex:1;min-width:0;display:flex;flex-direction:column}
+.gyexn b{font-size:17px}
+.gyexn small{color:var(--muted);font-size:13px;margin-top:2px}
+.gyok{flex:none;width:36px;height:36px;border-radius:50%;border:2px solid var(--line);color:var(--muted);font-weight:800;font-size:16px}
+.gyok.on{background:#34c759;border-color:#34c759;color:#fff}
+.gykg{display:flex;align-items:center;gap:10px;margin:10px 0 4px}
+.gypm{flex:none;width:44px;height:44px;border-radius:50%;background:var(--card2);font-size:24px;line-height:1}
+.gykgv{min-width:92px;text-align:center;font-size:15px;color:var(--muted)}
+.gykgv b{font-size:26px;color:var(--text)}
+.gykg .gyd{margin-left:4px;font-size:15px}
+.gysets{display:flex;gap:8px;margin-top:10px}
+.gyset{flex:1;min-width:0;height:58px;border-radius:12px;background:var(--card2);border:1.5px solid transparent;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.gyset b{font-size:22px;color:var(--muted)}
+.gyset small{font-size:11.5px;color:var(--muted)}
+.gyset.ok{background:#17301f;border-color:#34c759}
+.gyset.ok b{color:#34c759}
+.gyfin{margin-top:16px}
+.gydisc{color:var(--muted);background:none}
+.gypick{display:grid;grid-template-columns:34px repeat(5,1fr) 34px;gap:8px}
+.gypick .gyarr{grid-row:span 2;align-self:stretch;border-radius:12px;background:var(--card2);font-size:24px;color:var(--muted)}
+.gypick .gyarr:first-child{grid-column:1}
+.gypick .gyarr:last-child{grid-column:7;grid-row:1 / span 2}
+.gyn{height:52px;border-radius:12px;background:var(--card2);font-size:21px;font-weight:700}
+.gyn.prev{box-shadow:inset 0 0 0 1.5px var(--muted)}
+.gyn.on{background:var(--accent);color:#fff}
+.gymovl{margin:0;padding:0 0 0 20px}
+.gymovl li{padding:7px 0;font-size:16px;border-bottom:1px solid var(--line)}
+.gymovl li:last-child{border-bottom:0}
+.gysum{display:flex;gap:8px}
+.gysum div{flex:1;background:var(--card2);border-radius:12px;padding:12px;text-align:center;display:flex;flex-direction:column}
+.gysum b{font-size:22px}.gysum small{color:var(--muted);font-size:12.5px}
+.gytiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.gytiles div{background:var(--card2);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}
+.gytiles small{color:var(--muted);font-size:12.5px}
+.gytiles b{font-size:20px;margin:2px 0}
+.gytiles b.up{color:#34c759}.gytiles b.dn{color:#ff6b6b}
+.gytiles span{color:var(--muted);font-size:12px}
+.gychart{position:relative;margin:14px 0 4px;background:var(--card2);border-radius:12px;padding:8px 8px 8px 52px}
+.gychart svg{width:100%;height:110px;display:block;overflow:visible}
+.gychart polyline{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.gychart circle{fill:var(--accent)}
+.gyax{position:absolute;left:8px;top:8px;bottom:8px;display:flex;flex-direction:column;justify-content:space-between;font-size:11.5px;color:var(--muted)}
+.gyhist div{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:15px}
+.gyhist div span:first-child{flex:1;min-width:0}
+.gyhist small{color:var(--muted)}
+.gyhist b{min-width:60px;text-align:right}
+.gyhist div span:last-child{min-width:84px;text-align:right;color:var(--muted)}
+.gy2{display:flex;gap:10px}.gy2>div{flex:1;min-width:0}
+.gyta{width:100%;min-height:300px;font:inherit;font-size:16px;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:11px 12px}
