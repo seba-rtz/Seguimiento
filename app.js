@@ -2,7 +2,7 @@
    1. Estado y utilidades · 2. Pintar la pantalla y hoja inferior · 3. Listas de tareas y subcategorías
    4. Formulario de tarea, notas y mover · 5. Objetivos e ideas
    6. Ajustes (cuenta, calendarios, avisos, zonas, copia, personalización, bienvenida) · 7. Enfoque · 8. Gestor
-   9. Eventos y arranque. La lógica sin pantalla está en core.js (tareas y fechas), money.js (dinero) y sync.js (nube). */
+   9. Eventos y arranque · 10. Entreno (antes de la 9). La lógica sin pantalla está en core.js (tareas y fechas), money.js (dinero) y sync.js (nube). */
 (function () {
   'use strict';
   /* ============ 1. ESTADO Y UTILIDADES ============ */
@@ -15,7 +15,7 @@
   var $ = function (id) { return document.getElementById(id); };
 
   var ui = {
-    view: 'hoy', scope: C.SCOPES[0].id, calSel: C.today(), calMonth: C.today().slice(0, 7),
+    gopen: {}, view: 'hoy', scope: C.SCOPES[0].id, calSel: C.today(), calMonth: C.today().slice(0, 7),
     weekOff: 0, quarter: C.quarterOf(C.today()), lastScope: C.scopeIndex('tareas') >= 0 ? 'tareas' : C.SCOPES[0].id, tlScroll: true // v45: al abrir la app en «Horario», ir a la hora actual
   };
   var form = null; // estado del formulario abierto
@@ -72,7 +72,7 @@
 
   /* ============ 2. PINTAR LA PANTALLA Y HOJA INFERIOR ============ */
   var VIEWS = { enfoque: viewFocus, hoy: viewHoy, buzon: viewBuzon, proximos: viewProximos, todo: viewTodo, ambito: viewAmbito,
-    objetivos: viewObj, papelera: viewPapelera, mas: viewMas, gestor: viewGestor };
+    objetivos: viewObj, papelera: viewPapelera, mas: viewMas, gestor: viewGestor, entreno: viewEntreno };
   var NAVMAP = {};
 
   function setTop(t, s) { $('title').textContent = t; $('title').classList.remove('pick'); $('subtitle').textContent = s || ''; }
@@ -101,9 +101,9 @@
     if (tr && tr.innerHTML !== ta) tr.innerHTML = ta;
     var on = NAVMAP[ui.view] || ui.view;
     [].forEach.call(document.querySelectorAll('#nav button'), function (b) { b.classList.toggle('on', b.dataset.view === on); });
-    $('fab').classList.toggle('hidden', ui.view === 'mas' || ui.view === 'papelera' || ui.view === 'enfoque' || ui.view === 'gestor');
+    $('fab').classList.toggle('hidden', ui.view === 'mas' || ui.view === 'papelera' || ui.view === 'enfoque' || ui.view === 'gestor' || ui.view === 'entreno');
     drawFbar();
-    if (ui.view !== 'enfoque' || !(D.focus && D.focus.run) || D.focus.run.pz) wake(false); else wake(true);
+    if ((ui.view === 'enfoque' && D.focus && D.focus.run && !D.focus.run.pz) || (ui.view === 'entreno' && D.gym && D.gym.cur)) wake(true); else wake(false); // v63: también durante un entreno
     ensureG();
     planAvisos();
     var tl = $('tl');
@@ -1798,7 +1798,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 62</div>';
+    return h + '<div class="ver">Versión 63</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -2177,16 +2177,18 @@
   MI.inbox = 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5';
   MI.bulb = P_BULB;
   MI.check = 'M5 12l5 5 9-10';
+  MI.gym = 'M3 10v4M6.5 7.5v9M17.5 7.5v9M21 10v4M6.5 12h11';
   var SECS = [
     { id: 'objetivos', t: 'Objetivos', sub: 'Metas con fecha límite y pasos, y el registro diario con rachas' },
     { id: 'enfoque', t: 'Enfoque', sub: 'Pomodoro y cronómetro, con registro de horas' },
-    { id: 'gestor', t: 'Gestor', sub: 'Tu dinero: ingresos, presupuestos y ahorro' }
+    { id: 'gestor', t: 'Gestor', sub: 'Tu dinero: ingresos, presupuestos y ahorro' },
+    { id: 'entreno', t: 'Entreno', sub: 'Rutinas de fuerza: pesos, series, descanso y progreso' }
   ];
   var NAVV = {
     hoy: { t: 'Hoy', i: MI.check }, buzon: { t: 'Ideas', i: P_BULB }, proximos: { t: 'Próximos', i: MI.next }, todo: { t: 'Todo', i: MI.list },
-    enfoque: { t: 'Enfoque', i: MI.timer }, objetivos: { t: 'Objetivos', i: MI.target }, gestor: { t: 'Gestor', i: MI.wallet }
+    enfoque: { t: 'Enfoque', i: MI.timer }, objetivos: { t: 'Objetivos', i: MI.target }, gestor: { t: 'Gestor', i: MI.wallet }, entreno: { t: 'Entreno', i: MI.gym }
   };
-  var NAV_ORDER = ['hoy', 'objetivos', 'gestor', 'enfoque', 'buzon', 'proximos', 'todo'];
+  var NAV_ORDER = ['hoy', 'objetivos', 'gestor', 'entreno', 'enfoque', 'buzon', 'proximos', 'todo'];
   function secOn(v) { return !(D.meta.off && D.meta.off[v]); }
   function navList() {
     var L = Array.isArray(D.meta.nav) ? D.meta.nav : NAV_ORDER;
@@ -2364,6 +2366,7 @@
       it('list', '#a56bff', 'Ordenar y mover', 'Mantén pulsada una tarea para cambiarla de sitio, o arrástrala a una hora en el «Horario». El icono de arriba a la derecha agrupa y ordena cada lista.') +
       (secOn('objetivos') ? it('target', '#ff4d4d', 'Objetivos', 'Metas con fecha límite y pasos. Debajo está el registro diario: marca cada día si cumpliste con cada ámbito y mira tus rachas.') : '') +
       (secOn('enfoque') ? it('timer', '#ff7a21', 'Enfoque', 'Pomodoro o cronómetro, solo o con una tarea. Lleva la cuenta de tus horas. Está en el menú ☰.') : '') +
+      (secOn('entreno') ? it('gym', '#34c759', 'Entreno', 'Tus rutinas de fuerza. Cada ejercicio empieza con el peso de la última vez; toca una serie, elige las repeticiones y empieza el descanso con pitido. Abajo ves cómo progresas.') : '') +
       (secOn('gestor') ? it('wallet', '#2ec4b6', 'Gestor', 'Apunta lo que entra y lo que gastas. Reparte cada ingreso entre presupuestos y te dice cuánto te queda.') : '') +
       it('cal', '#4a9bff', 'Calendarios y avisos', 'Con una cuenta, en Ajustes puedes ver tus calendarios de Google en el «Horario» y activar avisos de tus tareas.') +
       it('palette', '#ff6fa8', 'Hazla tuya', 'En Ajustes › Personalización cambias los ámbitos, el color, las secciones y la barra de abajo.');
@@ -2487,6 +2490,7 @@
       (secOn('enfoque') ? drow({ v: 'enfoque', i: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 1.5M10 2h4', t: 'Enfoque', on: v === 'enfoque' }) : '') +
       (secOn('objetivos') ? drow({ v: 'objetivos', i: 'M12 4a8 8 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0', t: 'Objetivos', on: v === 'objetivos' }) : '') +
       (secOn('gestor') ? drow({ v: 'gestor', i: MI.wallet, t: 'Gestor', on: v === 'gestor' }) : '') +
+      (secOn('entreno') ? drow({ v: 'entreno', i: MI.gym, t: 'Entreno', on: v === 'entreno' }) : '') +
       '<div class="dsec">Ámbitos</div>';
     C.SCOPES.forEach(function (s) {
       var n = D.tasks.filter(function (t) { return !t.deleted && t.scope === s.id && (t.rec || !C.getState(t)); }).length;
@@ -2622,6 +2626,7 @@
     if (document.visibilityState !== 'visible') return;
     if (focusCheck(false)) render();
     if (D.focus && D.focus.run && !D.focus.run.pz && ui.view === 'enfoque') wake(true);
+    if (ui.view === 'entreno' && D.gym && D.gym.cur) { wake(true); render(); }
   });
   var RING = 2 * Math.PI * 108;
   function ringOff(r) {
@@ -3207,6 +3212,421 @@
     if (a === 'del' && L[i] != null) { if (!confirm('¿Quitar «' + L[i] + '» de la lista? Los movimientos que ya la tienen la conservan.')) return; L.splice(i, 1); save(); }
   }
 
+  /* ============ 10. ENTRENO (FUERZA) ============ */
+  /* v63: rutinas que se repiten (Pecho, Espalda, Pierna). D.gym = { rut: [rutina], mov: [texto], ses: [sesión], cur: entreno en marcha o null }
+     rutina: { id, n, ex: [ejercicio] } · ejercicio: { id, n, sets, r (rango de reps, texto), rir, rest (s), kg (null = sin peso), step (kg), last: [reps de la última vez] }
+     sesión: { id, rut, n, d, st, en, mov, ex: [{ id, n, kg, reps: [hechas] }], src? ('notion' = punto de partida) }
+     cur: { id, rut, d, st, mov, ex: [{ id, kg, reps: [n o null], ok }], rest: { end, len } | null }
+     Al abrir la app no se escribe nada: la plantilla solo se carga cuando el usuario lo pide. */
+  var GTPL = [
+    ['pecho', 'Pecho', [
+      ['pinc', 'Press inclinado', 3, '6-10', '1', 150, 28, 2, [10, 10, 8]],
+      ['pplano', 'Press plano', 3, '8-10', '1', 150, 24, 2, [10, 12, 10]],
+      ['elat', 'Elevaciones laterales', 3, '12-15', '0', 90, 5, 1, [12, 13, 10]],
+      ['pfran', 'Press francés mancuerna', 2, '10-12', '1', 90, 5, 1, [12, 10]],
+      ['extri', 'Extensión tríceps cuerda', 2, '8-10', '0', 90, 10, 1, [10, 9]],
+      ['rueda', 'Rueda abdominal', 2, '8-10', '0', 90, null, 1, [12]]]],
+    ['espalda', 'Espalda', [
+      ['remo', 'Remo barra prono', 3, '8-10', '1', 150, 20, 2, [10, 10, 10]],
+      ['jalon', 'Jalón al pecho amplio', 3, '8-10', '0', 150, 30, 2, [10, 10, 10]],
+      ['face', 'Face pull', 2, '10-12', '0', 90, 14, 1, [12, 12]],
+      ['curl', 'Curl bíceps alterno', 2, '16-18', '1', 90, 8, 1, [16, 16]],
+      ['martillo', 'Curl martillo', 2, '10-12', '1', 90, 7, 1, []],
+      ['pallof', 'Press pallof', 2, '12-15', '0', 90, null, 1, []]]],
+    ['pierna', 'Pierna', [
+      ['sent', 'Sentadilla', 3, '6-8', '1', 150, 25, 2, [8, 8, 5]],
+      ['pmr', 'Peso muerto rumano', 3, '8-10', '1', 150, 20, 2, [12, 12, 10]],
+      ['hip', 'Hip thrust', 3, '10-12', '1', 120, 20, 2, [12, 12, 6]],
+      ['sumo', 'Sentadilla sumo isquios', 3, '12-14', '0', 90, 15, 1, [12, null, 7]],
+      ['crunch', 'Crunch en polea', 2, '10-12', '0', 90, 15, 1, [10, 7]]]]
+  ];
+  var GTPL_D = { pecho: '2026-11-11', espalda: '2026-11-11', pierna: '2026-11-03' }; // fecha de lo apuntado en Notion
+  var GMOV = ['Acostarse hacia atrás + rodilla al pecho', 'Quitar arco + puente de glúteo', 'Gato-vaca', 'Cobra + postura del niño', 'Y-T-W', '90-90 de cadera',
+    'Zancada profunda', 'Estiramiento de isquios', 'Abrirme de piernas', 'Bear walk', 'Monkey walk lateral', 'Gorilla walk', 'Lizard crawl'];
+  var GREST = [45, 60, 75, 90, 105, 120, 150, 180, 210, 240, 300];
+  function GY() {
+    var g = D.gym;
+    if (!g || typeof g !== 'object' || Array.isArray(g)) return null;
+    if (!Array.isArray(g.rut)) g.rut = [];
+    if (!Array.isArray(g.mov)) g.mov = [];
+    if (!Array.isArray(g.ses)) g.ses = [];
+    g.rut.forEach(function (r) { if (!Array.isArray(r.ex)) r.ex = []; r.ex.forEach(function (e) { if (!Array.isArray(e.last)) e.last = []; if (!(e.sets >= 1)) e.sets = 3; if (!(e.rest > 0)) e.rest = 90; if (!(e.step > 0)) e.step = 1; }); });
+    if (g.cur && (typeof g.cur !== 'object' || !Array.isArray(g.cur.ex))) g.cur = null;
+    return g;
+  }
+  function gymTemplate() {
+    var g = { rut: [], mov: GMOV.slice(), ses: [], cur: null };
+    GTPL.forEach(function (r) {
+      var rr = { id: r[0], n: r[1], ex: r[2].map(function (e) { return { id: e[0], n: e[1], sets: e[2], r: e[3], rir: e[4], rest: e[5], kg: e[6], step: e[7], last: e[8].slice() }; }) };
+      g.rut.push(rr);
+      g.ses.push({ id: C.uid(), rut: rr.id, n: rr.n, d: GTPL_D[rr.id], st: 0, en: 0, mov: false, src: 'notion',
+        ex: rr.ex.filter(function (e) { return e.last.length; }).map(function (e) { return { id: e.id, n: e.n, kg: e.kg, reps: e.last.filter(function (x) { return x != null; }) }; }) });
+    });
+    return g;
+  }
+  function rutById(id) { var g = GY(); return g ? byId(g.rut, id) : null; }
+  function gExFind(id) { var g = GY(), r = null; (g ? g.rut : []).forEach(function (x) { var e = byId(x.ex, id); if (e && !r) r = { r: x, e: e }; }); return r; }
+  function kgTxt(k) { return k == null ? '' : String(Math.round(k * 100) / 100).replace('.', ','); }
+  function mmss(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + C.pad(s % 60); }
+  function gCurEx(id, mk) {
+    var cur = GY().cur, s = byId(cur.ex, id);
+    if (!s && mk) { var f = gExFind(id); s = { id: id, kg: f ? f.e.kg : null, reps: [], ok: false }; cur.ex.push(s); }
+    return s;
+  }
+  function gNext() {
+    var g = GY(); if (!g || !g.rut.length) return null;
+    var real = g.ses.filter(function (s) { return !s.src; }), last = real[real.length - 1] || g.ses[g.ses.length - 1];
+    var i = last ? g.rut.map(function (r) { return r.id; }).indexOf(last.rut) : -1;
+    return g.rut[(i + 1) % g.rut.length];
+  }
+  function gLastOf(rid) { var g = GY(), L = g.ses.filter(function (s) { return s.rut === rid; }); return L[L.length - 1] || null; }
+  // Historial de un ejercicio: [{ d, kg, reps }] de más antiguo a más nuevo
+  function gHist(eid) {
+    var out = [];
+    GY().ses.slice().sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : a.st - b.st; }).forEach(function (s) {
+      s.ex.forEach(function (x) { if (x.id === eid && x.reps && x.reps.length) out.push({ d: s.d, kg: x.kg, reps: x.reps, src: s.src }); });
+    });
+    return out;
+  }
+  function gDelta(a, b) { // a = ahora, b = antes
+    if (a == null || b == null) return '';
+    var d = Math.round((a - b) * 100) / 100;
+    return d === 0 ? '=' : (d > 0 ? '+' : '−') + kgTxt(Math.abs(d)) + ' kg';
+  }
+  function gDeltaCls(t) { return t === '=' ? 'eq' : t.charAt(0) === '+' ? 'up' : t ? 'dn' : ''; }
+  var gEl = 0; // reloj del descanso
+
+  function viewEntreno() {
+    var g = GY(), td = C.today();
+    if (!g) {
+      setTop('Entreno', 'Fuerza');
+      return '<div class="card gyempty"><b>Registro de fuerza</b><p>Tus rutinas se repiten y cada ejercicio empieza con el peso de la última vez. Marca las series con dos toques, descansa con un pitido y mira cómo progresas.</p>' +
+        '<button class="btn primary block" data-a="gtpl">Cargar mis rutinas (Pecho, Espalda, Pierna)</button><button class="btn block" data-a="gblank">Empezar en blanco</button></div>';
+    }
+    if (g.cur && rutById(g.cur.rut)) return viewGymRun(g);
+    var nx = gNext();
+    setTop('Entreno', g.ses.filter(function (s) { return !s.src && s.d === td; }).length ? 'Hoy ya has entrenado' : 'Fuerza');
+    var h = '';
+    if (nx) h += '<div class="card gynext"><span class="gyk">Te toca</span><b>' + esc(nx.n) + '</b><span class="gys">' + nx.ex.length + ' ejercicios' + (gLastOf(nx.id) ? ' · última vez ' + esc(dayWordAbs(gLastOf(nx.id).d)) : '') + '</span>' +
+      '<button class="btn primary block" data-a="gstart" data-id="' + nx.id + '">Empezar</button></div>';
+    h += '<div class="sec"><span>Rutinas</span></div><div class="card gylist">';
+    g.rut.forEach(function (r) {
+      var l = gLastOf(r.id);
+      h += '<button class="gyrow" data-a="gstart" data-id="' + r.id + '"><span><b>' + esc(r.n) + '</b><small>' + (l ? 'Última: ' + esc(dayWordAbs(l.d)) : 'Sin hacer') + '</small></span><span class="gygo">Empezar ›</span></button>';
+    });
+    if (!g.rut.length) h += '<div class="note" style="margin:4px">No tienes rutinas. Créalas en «Editar rutinas».</div>';
+    h += '</div>';
+    // Progreso por ejercicio
+    g.rut.forEach(function (r) {
+      if (!r.ex.length) return;
+      h += '<div class="sec"><span>Progreso · ' + esc(r.n) + '</span></div><div class="card gylist">';
+      r.ex.forEach(function (e) {
+        var H = gHist(e.id), first = H[0], dl = e.kg != null && first ? gDelta(e.kg, first.kg) : '';
+        h += '<button class="gyrow" data-a="gprog" data-id="' + e.id + '"><span><b>' + esc(e.n) + '</b><small>' + (e.kg != null ? kgTxt(e.kg) + ' kg' : 'Sin peso') + (e.last.length ? ' · ' + e.last.join(' · ') : '') + '</small></span>' +
+          (dl && dl !== '=' ? '<span class="gyd ' + gDeltaCls(dl) + '">' + dl + '</span>' : '') + '<span class="chev">›</span></button>';
+      });
+      h += '</div>';
+    });
+    var real = g.ses.filter(function (s) { return !s.src; }).slice(-8).reverse();
+    if (real.length) {
+      h += '<div class="sec"><span>Últimos entrenos</span></div><div class="card gylist">';
+      real.forEach(function (s) {
+        var n = 0; s.ex.forEach(function (x) { n += x.reps.length; });
+        h += '<button class="gyrow" data-a="gses" data-id="' + s.id + '"><span><b>' + esc(s.n) + '</b><small>' + esc(dayWordAbs(s.d)) + ' · ' + n + ' series' + (s.en && s.st ? ' · ' + fmtDur((s.en - s.st) / 60000) : '') + '</small></span><span class="chev">›</span></button>';
+      });
+      h += '</div>';
+    }
+    h += '<button class="btn block gyedit" data-a="gedit">Editar rutinas y movilidad</button>';
+    return h;
+  }
+  function viewGymRun(g) {
+    var cur = g.cur, r = rutById(cur.rut);
+    setTop(r.n, '');
+    $('subtitle').innerHTML = '<span data-gel>' + fmtDur((Date.now() - cur.st) / 60000) + '</span>';
+    var h = gRestBar(cur);
+    h += '<button class="card gymov' + (cur.mov ? ' ok' : '') + '" data-a="gmov"><span class="gyck">' + (cur.mov ? '✓' : '') + '</span><b>Movilidad</b><span class="chev">›</span></button>';
+    r.ex.forEach(function (e) {
+      var s = byId(cur.ex, e.id) || { kg: e.kg, reps: [], ok: false }, n = Math.max(e.sets, s.reps.length);
+      var info = (e.r ? e.r : '') + (e.rir !== '' && e.rir != null ? (e.r ? ' · ' : '') + 'RIR ' + esc(e.rir) : '');
+      if (s.ok && !ui.gopen[e.id]) {
+        var dn = s.reps.filter(function (x) { return x != null; });
+        h += '<button class="card gyex done" data-a="gexopen" data-id="' + e.id + '"><span class="gyck">✓</span><span class="gyexn"><b>' + esc(e.n) + '</b><small>' + (s.kg != null ? kgTxt(s.kg) + ' kg · ' : '') + (dn.length ? dn.join(' · ') : 'sin series') + '</small></span></button>';
+        return;
+      }
+      var dl = e.kg != null && s.kg != null ? gDelta(s.kg, e.kg) : '';
+      h += '<div class="card gyex"><div class="gyexh"><span class="gyexn"><b>' + esc(e.n) + '</b><small>' + info + '</small></span>' +
+        '<button class="gyok' + (s.ok ? ' on' : '') + '" data-a="gexok" data-id="' + e.id + '" aria-label="Ejercicio completado">✓</button></div>';
+      if (s.kg != null) h += '<div class="gykg"><button class="gypm" data-a="gkg" data-id="' + e.id + '" data-v="-1" aria-label="Bajar peso">−</button>' +
+        '<button class="gykgv" data-a="gkgset" data-id="' + e.id + '"><b>' + kgTxt(s.kg) + '</b> kg</button>' +
+        '<button class="gypm" data-a="gkg" data-id="' + e.id + '" data-v="1" aria-label="Subir peso">+</button><span class="gyd ' + gDeltaCls(dl) + '">' + dl + '</span></div>';
+      h += '<div class="gysets">';
+      for (var i = 0; i < n; i++) {
+        var v = s.reps[i], pv = e.last[i];
+        h += '<button class="gyset' + (v != null ? ' ok' : '') + '" data-a="gset" data-id="' + e.id + '" data-v="' + i + '"><b>' + (v != null ? v : '–') + '</b><small>ant. ' + (pv != null ? pv : '–') + '</small></button>';
+      }
+      h += '</div></div>';
+    });
+    h += '<button class="btn primary block gyfin" data-a="gfin">Terminar entreno</button><button class="btn block gydisc" data-a="gdiscard">Descartar entreno</button>';
+    return h;
+  }
+  function gRestBar(cur) {
+    var rs = cur.rest;
+    if (!rs) return '<div id="gyrest" class="hidden"></div>';
+    var left = (rs.end - Date.now()) / 1000;
+    if (left <= 0) return '<div id="gyrest" class="gyrest go"><b>¡Siguiente serie!</b><button class="gyrb" data-a="grestskip" aria-label="Cerrar">✕</button></div>';
+    var p = Math.max(0, Math.min(1, 1 - left / rs.len));
+    return '<div id="gyrest" class="gyrest"><span class="gyrl">Descanso</span><b data-grt>' + mmss(left) + '</b><button class="gyrb" data-a="grest30">+30 s</button><button class="gyrb" data-a="grestskip">Saltar</button>' +
+      '<i class="gybar"><i data-grp style="width:' + (p * 100).toFixed(1) + '%"></i></i></div>';
+  }
+  // Pitido corto (dos notas). Mezcla con la música: durante el pitido se baja un momento.
+  function gBeep() {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'transient'; } catch (e) {}
+    try {
+      var A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+      var ac = beep.ac || (beep.ac = new A()); if (ac.state === 'suspended' && ac.resume) ac.resume();
+      [[0, 880], [0.22, 1175]].forEach(function (x) {
+        var o = ac.createOscillator(), gn = ac.createGain(); o.type = 'sine'; o.frequency.value = x[1]; o.connect(gn); gn.connect(ac.destination);
+        gn.gain.setValueAtTime(0.0001, ac.currentTime + x[0]); gn.gain.exponentialRampToValueAtTime(0.3, ac.currentTime + x[0] + 0.02); gn.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + x[0] + 0.2);
+        o.start(ac.currentTime + x[0]); o.stop(ac.currentTime + x[0] + 0.22);
+      });
+    } catch (e) {}
+    setTimeout(function () { try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch (e) {} }, 1200);
+  }
+  function gUnlock() { // iOS: el sonido solo se desbloquea con un toque
+    try { var A = window.AudioContext || window.webkitAudioContext; if (A && !beep.ac) beep.ac = new A(); if (beep.ac && beep.ac.state === 'suspended') beep.ac.resume(); } catch (e) {}
+  }
+  setInterval(function () {
+    if (document.visibilityState !== 'visible' || ui.view !== 'entreno') return;
+    var g = D.gym, cur = g && g.cur; if (!cur) return;
+    [].forEach.call(document.querySelectorAll('[data-gel]'), function (e) { e.textContent = fmtDur((Date.now() - cur.st) / 60000); });
+    var rs = cur.rest; if (!rs) return;
+    var left = (rs.end - Date.now()) / 1000;
+    if (left <= 0) {
+      if (ui.gbeep !== rs.end) { ui.gbeep = rs.end; if (left > -3) gBeep(); var b = $('gyrest'); if (b) b.outerHTML = gRestBar(cur); }
+      return;
+    }
+    var t = document.querySelector('[data-grt]'), p = document.querySelector('[data-grp]');
+    if (!t) { var b2 = $('gyrest'); if (b2) b2.outerHTML = gRestBar(cur); return; }
+    t.textContent = mmss(left); if (p) p.style.width = ((1 - left / rs.len) * 100).toFixed(1) + '%';
+  }, 250);
+  function gRepaintRest() { var b = $('gyrest'), cur = GY() && GY().cur; if (b && cur) b.outerHTML = gRestBar(cur); }
+
+  function gStart(rid) {
+    var g = GY(), r = rutById(rid); if (!g || !r) return;
+    if (g.cur) { alert('Ya tienes un entreno en marcha.'); return; }
+    gUnlock();
+    g.cur = { id: C.uid(), rut: r.id, d: C.today(), st: Date.now(), mov: false, ex: r.ex.map(function (e) { return { id: e.id, kg: e.kg, reps: [], ok: false }; }), rest: null };
+    ui.gopen = {}; save(); render(); $('main').scrollTop = 0;
+  }
+  function gMovSheet() {
+    var g = GY(), cur = g.cur;
+    openSheet('<h2>Movilidad</h2><ul class="gymovl">' + g.mov.map(function (m) { return '<li>' + esc(m) + '</li>'; }).join('') + '</ul>' +
+      (g.mov.length ? '' : '<div class="note">Tu lista está vacía. Escríbela en «Editar rutinas y movilidad».</div>') +
+      '<div class="actions"><button class="btn primary block" data-a="gmovok">' + (cur && cur.mov ? 'Quitar la marca' : 'Hecho') + '</button><button class="btn block" data-a="close">Cerrar</button></div>', 'tall');
+  }
+  function gPicker() {
+    var p = ui.gp, f = gExFind(p.ex); if (!f) return;
+    var s = gCurEx(p.ex), cur = s && s.reps[p.i], prev = f.e.last[p.i];
+    var h = '<h2>' + esc(f.e.n) + ' · serie ' + (p.i + 1) + '</h2><div class="note" style="margin:-6px 0 12px">' + (prev != null ? 'La vez anterior: ' + prev + ' reps' : 'Sin dato de la vez anterior') + (f.e.r ? ' · objetivo ' + esc(f.e.r) : '') + '</div><div class="gypick">' +
+      '<button class="gyarr" data-a="gshift" data-v="-5" aria-label="Menos">‹</button>';
+    for (var n = p.from; n < p.from + 10; n++) h += '<button class="gyn' + (n === prev ? ' prev' : '') + (n === cur ? ' on' : '') + '" data-a="gpick" data-v="' + n + '">' + n + '</button>';
+    h += '<button class="gyarr" data-a="gshift" data-v="5" aria-label="Más">›</button></div>' +
+      '<div class="actions">' + (cur != null ? '<button class="btn danger block" data-a="gunset">Quitar esta serie</button>' : '') + '<button class="btn block" data-a="close">Cancelar</button></div>';
+    openSheet(h);
+  }
+  function gOpenPicker(eid, i) {
+    var f = gExFind(eid); if (!f) return;
+    var s = gCurEx(eid), base = (s && s.reps[i] != null) ? s.reps[i] : f.e.last[i] != null ? f.e.last[i] : (s && s.reps[i - 1] != null) ? s.reps[i - 1] : parseInt(f.e.r, 10) || 10;
+    ui.gp = { ex: eid, i: i, from: Math.max(1, base - 4) };
+    gUnlock(); gPicker();
+  }
+  function gSetReps(n) {
+    var p = ui.gp, f = gExFind(p.ex), cur = GY().cur; if (!f || !cur) return;
+    var s = gCurEx(p.ex, true), was = s.reps[p.i] != null;
+    while (s.reps.length < p.i) s.reps.push(null);
+    s.reps[p.i] = n;
+    var need = Math.max(f.e.sets, s.reps.length), all = true;
+    for (var i = 0; i < need; i++) if (s.reps[i] == null) all = false;
+    if (all) s.ok = true;
+    if (!was) { cur.rest = { end: Date.now() + f.e.rest * 1000, len: f.e.rest }; ui.gbeep = 0; }
+    if (all) delete ui.gopen[p.ex];
+    closeSheet(); save(); render();
+  }
+  function gFinish() {
+    var g = GY(), cur = g.cur, r = rutById(cur.rut), n = 0;
+    cur.ex.forEach(function (s) { s.reps.forEach(function (x) { if (x != null) n++; }); });
+    if (!n) { if (confirm('No has marcado ninguna serie. ¿Salir sin guardar este entreno?')) { g.cur = null; save(); render(); } return; }
+    var marks = [], chg = [], sx = [];
+    r.ex.forEach(function (e) {
+      var s = byId(cur.ex, e.id); if (!s) return;
+      var reps = s.reps.filter(function (x) { return x != null; });
+      if (!reps.length) return;
+      var H = gHist(e.id), best = Math.max.apply(null, reps);
+      if (s.kg != null) {
+        var mx = -1, atMx = 0; H.forEach(function (x) { if (x.kg != null && x.kg > mx) { mx = x.kg; atMx = 0; } if (x.kg === mx) atMx = Math.max(atMx, Math.max.apply(null, x.reps)); });
+        if (H.length && s.kg > mx) marks.push(esc(e.n) + ': nuevo peso máximo, ' + kgTxt(s.kg) + ' kg');
+        else if (H.length && s.kg === mx && best > atMx) marks.push(esc(e.n) + ': más reps con ' + kgTxt(s.kg) + ' kg (' + best + ')');
+        var d = gDelta(s.kg, e.kg); if (d && d !== '=') chg.push(esc(e.n) + ' <span class="gyd ' + gDeltaCls(d) + '">' + d + '</span>');
+        e.kg = s.kg;
+      } else if (H.length) {
+        var mr = 0; H.forEach(function (x) { mr = Math.max(mr, Math.max.apply(null, x.reps)); });
+        if (best > mr) marks.push(esc(e.n) + ': récord de reps (' + best + ')');
+      }
+      e.last = reps.slice();
+      sx.push({ id: e.id, n: e.n, kg: s.kg, reps: reps });
+    });
+    var en = Date.now();
+    g.ses.push({ id: cur.id, rut: r.id, n: r.n, d: cur.d, st: cur.st, en: en, mov: !!cur.mov, ex: sx });
+    g.cur = null; save(); render();
+    openSheet('<h2>Entreno guardado</h2><div class="gysum"><div><b>' + fmtDur((en - cur.st) / 60000) + '</b><small>duración</small></div><div><b>' + n + '</b><small>series</small></div><div><b>' + (cur.mov ? '✓' : '–') + '</b><small>movilidad</small></div></div>' +
+      (marks.length ? '<div class="lbl">Nuevas marcas</div><ul class="gymovl">' + marks.map(function (m) { return '<li>' + m + '</li>'; }).join('') + '</ul>' : '') +
+      (chg.length ? '<div class="lbl">Pesos cambiados</div><ul class="gymovl">' + chg.map(function (m) { return '<li>' + m + '</li>'; }).join('') + '</ul>' : '') +
+      '<div class="actions"><button class="btn primary block" data-a="close">Listo</button></div>');
+  }
+  // Progreso de un ejercicio: gráfica del peso, marcas e historial
+  function gProg(eid) {
+    var f = gExFind(eid), H = gHist(eid), e = f ? f.e : null;
+    var name = e ? e.n : (H[0] && H[0].n) || 'Ejercicio';
+    var h = '<h2>' + esc(name) + '</h2>';
+    if (!H.length) { openSheet(h + '<div class="empty">Aún no hay registros de este ejercicio.</div><div class="actions"><button class="btn block" data-a="close">Cerrar</button></div>', 'tall'); return; }
+    var wkg = H.some(function (x) { return x.kg != null; });
+    var val = function (x) { return wkg ? (x.kg || 0) : Math.max.apply(null, x.reps); };
+    var first = H[0], last = H[H.length - 1], prev = H[H.length - 2];
+    var tiles = [];
+    if (wkg) {
+      var mx = H.reduce(function (a, x) { return x.kg != null && (a == null || x.kg > a.kg || (x.kg === a.kg && Math.max.apply(null, x.reps) > Math.max.apply(null, a.reps))) ? x : a; }, null);
+      var rm = 0; H.forEach(function (x) { x.reps.forEach(function (r) { if (x.kg != null) rm = Math.max(rm, x.kg * (1 + r / 30)); }); });
+      tiles.push(['Peso máximo', kgTxt(mx.kg) + ' kg × ' + Math.max.apply(null, mx.reps), dayWordAbs(mx.d)]);
+      tiles.push(['Máximo estimado', '≈ ' + kgTxt(Math.round(rm)) + ' kg', 'a 1 repetición']);
+      tiles.push(['Desde el principio', gDelta(last.kg, first.kg), 'desde ' + dayWordAbs(first.d)]);
+      tiles.push(['Con la anterior', prev ? gDelta(last.kg, prev.kg) : '—', prev ? dayWordAbs(prev.d) : 'solo hay un registro']);
+    } else {
+      var br = 0; H.forEach(function (x) { br = Math.max(br, Math.max.apply(null, x.reps)); });
+      tiles.push(['Mejor serie', br + ' reps', '']);
+      tiles.push(['Registros', String(H.length), 'desde ' + dayWordAbs(first.d)]);
+    }
+    h += '<div class="gytiles">' + tiles.map(function (t) { return '<div><small>' + t[0] + '</small><b class="' + (/kg$/.test(t[1]) && /^[+−=]/.test(t[1]) ? gDeltaCls(t[1]) : t[1] === '=' ? 'eq' : '') + '">' + t[1] + '</b>' + (t[2] ? '<span>' + esc(t[2]) + '</span>' : '') + '</div>'; }).join('') + '</div>';
+    if (H.length > 1) {
+      var vs = H.map(val), lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs); if (hi === lo) { hi += 1; lo -= 1; }
+      var W = 300, Hh = 110, pts = vs.map(function (v, i) { return [12 + i * (W - 24) / (vs.length - 1), 10 + (1 - (v - lo) / (hi - lo)) * (Hh - 20)]; });
+      h += '<div class="gychart"><svg viewBox="0 0 ' + W + ' ' + Hh + '" preserveAspectRatio="none"><polyline points="' + pts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ') + '"/>' +
+        pts.map(function (p) { return '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.5"/>'; }).join('') + '</svg>' +
+        '<div class="gyax"><span>' + (wkg ? kgTxt(Math.max.apply(null, vs)) + ' kg' : Math.max.apply(null, vs) + ' reps') + '</span><span>' + (wkg ? kgTxt(Math.min.apply(null, vs)) + ' kg' : Math.min.apply(null, vs) + ' reps') + '</span></div></div>';
+    }
+    h += '<div class="lbl">Historial</div><div class="gyhist">' + H.slice().reverse().map(function (x) {
+      return '<div><span>' + esc(dayWordAbs(x.d)) + (x.src ? ' <small>(Notion)</small>' : '') + '</span><b>' + (x.kg != null ? kgTxt(x.kg) + ' kg' : '') + '</b><span>' + x.reps.join(' · ') + '</span></div>';
+    }).join('') + '</div><div class="actions"><button class="btn block" data-a="close">Cerrar</button></div>';
+    openSheet(h, 'tall');
+  }
+  function gSes(id) {
+    var s = byId(GY().ses, id); if (!s) return;
+    openSheet('<h2>' + esc(s.n) + '</h2><div class="note" style="margin:-6px 0 10px">' + esc(longDate(s.d)) + (s.en && s.st ? ' · ' + fmtDur((s.en - s.st) / 60000) : '') + (s.mov ? ' · movilidad ✓' : '') + '</div><div class="gyhist">' +
+      s.ex.map(function (x) { return '<div><span>' + esc(x.n) + '</span><b>' + (x.kg != null ? kgTxt(x.kg) + ' kg' : '') + '</b><span>' + x.reps.join(' · ') + '</span></div>'; }).join('') +
+      '</div><div class="actions"><button class="btn danger block" data-a="gsesdel" data-id="' + s.id + '">Borrar este entreno</button><button class="btn block" data-a="close">Cerrar</button></div>', 'tall');
+  }
+  /* ---------- Editar rutinas, ejercicios y movilidad ---------- */
+  function gEdit() {
+    var g = GY();
+    openSheet('<h2>Rutinas</h2><div class="gylist">' + g.rut.map(function (r) {
+      return '<button class="gyrow" data-a="gred" data-id="' + r.id + '"><span><b>' + esc(r.n) + '</b><small>' + r.ex.length + ' ejercicios</small></span><span class="chev">›</span></button>';
+    }).join('') + '<button class="gyrow" data-a="gradd"><span><b>＋ Añadir rutina</b></span></button>' +
+      '<button class="gyrow" data-a="gmoved"><span><b>Movilidad</b><small>' + g.mov.length + ' ejercicios</small></span><span class="chev">›</span></button></div>' +
+      '<div class="actions"><button class="btn block" data-a="close">Cerrar</button></div>', 'tall');
+  }
+  function gRutEd(rid) {
+    var r = rutById(rid); if (!r) return;
+    ui.gred = rid;
+    openSheet('<h2>Rutina</h2><div class="lbl">Nombre</div><input id="gy-rn" maxlength="40" value="' + esc(r.n) + '">' +
+      '<div class="lbl">Ejercicios</div><div class="gylist">' + r.ex.map(function (e, i) {
+        return '<div class="gyrow"><button class="gyrowm" data-a="gexed" data-id="' + e.id + '"><b>' + esc(e.n) + '</b><small>' + e.sets + ' × ' + esc(e.r || '—') + ' · ' + mmss(e.rest) + (e.kg != null ? ' · ' + kgTxt(e.kg) + ' kg' : ' · sin peso') + '</small></button>' +
+          '<button class="gymv" data-a="gexmv" data-id="' + e.id + '" data-v="-1"' + (i ? '' : ' disabled') + ' aria-label="Subir">↑</button><button class="gymv" data-a="gexmv" data-id="' + e.id + '" data-v="1"' + (i < r.ex.length - 1 ? '' : ' disabled') + ' aria-label="Bajar">↓</button></div>';
+      }).join('') + '<button class="gyrow" data-a="gexadd"><span><b>＋ Añadir ejercicio</b></span></button></div>' +
+      '<div class="actions"><button class="btn primary block" data-a="grutsave">Hecho</button><button class="btn danger block" data-a="grutdel">Eliminar rutina</button></div>', 'tall');
+  }
+  function gRutName() { var r = rutById(ui.gred), i = $('gy-rn'); if (r && i && i.value.trim()) r.n = i.value.trim().slice(0, 40); }
+  function gExEd(eid) {
+    var f = gExFind(eid), e = f ? f.e : { n: '', sets: 3, r: '8-10', rir: '1', rest: 90, kg: 10, step: 1 };
+    ui.gee = eid || null;
+    var sel = function (id, L, v, lab) { return '<select id="' + id + '">' + L.map(function (x) { return '<option value="' + x + '"' + (x === v ? ' selected' : '') + '>' + lab(x) + '</option>'; }).join('') + '</select>'; };
+    openSheet('<h2>' + (eid ? 'Ejercicio' : 'Nuevo ejercicio') + '</h2><div class="lbl">Nombre</div><input id="gy-en" maxlength="50" value="' + esc(e.n) + '" placeholder="Press militar">' +
+      '<div class="gy2"><div><div class="lbl">Series</div>' + sel('gy-es', [1, 2, 3, 4, 5, 6], e.sets, String) + '</div><div><div class="lbl">Reps (objetivo)</div><input id="gy-er" maxlength="12" value="' + esc(e.r || '') + '" placeholder="8-10"></div></div>' +
+      '<div class="gy2"><div><div class="lbl">RIR</div><input id="gy-ei" maxlength="6" value="' + esc(e.rir == null ? '' : e.rir) + '" placeholder="1"></div><div><div class="lbl">Descanso</div>' + sel('gy-et', GREST.indexOf(e.rest) < 0 ? GREST.concat([e.rest]).sort(function (a, b) { return a - b; }) : GREST, e.rest, mmss) + '</div></div>' +
+      '<div class="gy2"><div><div class="lbl">Peso (kg; vacío = sin peso)</div><input id="gy-ek" inputmode="decimal" value="' + kgTxt(e.kg) + '" placeholder="sin peso"></div><div><div class="lbl">Al tocar − / +</div>' + sel('gy-ep', [0.5, 1, 1.25, 2, 2.5, 5], e.step, function (x) { return kgTxt(x) + ' kg'; }) + '</div></div>' +
+      '<div class="actions"><button class="btn primary block" data-a="gexsave">Guardar</button>' + (eid ? '<button class="btn danger block" data-a="gexdel">Eliminar ejercicio</button>' : '') + '<button class="btn block" data-a="gexback">Cancelar</button></div>', 'tall');
+  }
+  function gNum(s) { s = String(s || '').trim().replace(',', '.'); if (!s) return null; var n = parseFloat(s); return isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : NaN; }
+  function gExSave() {
+    var r = rutById(ui.gred); if (!r) return;
+    var n = $('gy-en').value.trim().slice(0, 50), kg = gNum($('gy-ek').value);
+    if (!n) { alert('Ponle un nombre al ejercicio.'); return; }
+    if (kg !== kg) { alert('El peso tiene que ser un número (por ejemplo 22,5) o quedar vacío.'); return; }
+    var e = ui.gee ? byId(r.ex, ui.gee) : null;
+    if (!e) { e = { id: C.uid(), last: [] }; r.ex.push(e); }
+    e.n = n; e.sets = +$('gy-es').value || 3; e.r = $('gy-er').value.trim().slice(0, 12); e.rir = $('gy-ei').value.trim().slice(0, 6);
+    e.rest = +$('gy-et').value || 90; e.kg = kg; e.step = +$('gy-ep').value || 1;
+    var cur = GY().cur; if (cur && cur.rut === r.id) { var s = byId(cur.ex, e.id); if (!s) cur.ex.push({ id: e.id, kg: e.kg, reps: [], ok: false }); else if (!s.reps.some(function (x) { return x != null; })) s.kg = e.kg; }
+    save(); render(); gRutEd(r.id);
+  }
+
+  function gymAct(a, el) {
+    var g = GY(), id = el.dataset.id, v = el.dataset.v, cur = g && g.cur, s, f;
+    switch (a) {
+      case 'gtpl': D.gym = gymTemplate(); save(); render(); break;
+      case 'gblank': D.gym = { rut: [{ id: C.uid(), n: 'Rutina 1', ex: [] }], mov: [], ses: [], cur: null }; save(); render(); gEdit(); break;
+      case 'gstart': gStart(id); break;
+      case 'gmov': gMovSheet(); break;
+      case 'gmovok': if (cur) { cur.mov = !cur.mov; save(); } closeSheet(); render(); break;
+      case 'gkg':
+        f = gExFind(id); if (!f || !cur) break; s = gCurEx(id, true);
+        s.kg = Math.max(0, Math.round(((s.kg || 0) + (+v) * (f.e.step || 1)) * 100) / 100); save(); render(); break;
+      case 'gkgset':
+        f = gExFind(id); s = cur && gCurEx(id); if (!f || !cur) break; ui.gk = id;
+        openSheet('<h2>' + esc(f.e.n) + '</h2><div class="lbl">Peso (kg)</div><input id="gy-kg" inputmode="decimal" value="' + kgTxt(s ? s.kg : f.e.kg) + '">' +
+          '<div class="actions"><button class="btn primary block" data-a="gkgsave">Guardar</button><button class="btn block" data-a="close">Cancelar</button></div>');
+        setTimeout(function () { var i = $('gy-kg'); if (i) { i.focus(); i.select(); } }, 50); break;
+      case 'gkgsave':
+        var k = gNum($('gy-kg').value); if (k == null || k !== k) { alert('Escribe un número, por ejemplo 22,5.'); break; }
+        gCurEx(ui.gk, true).kg = k; closeSheet(); save(); render(); break;
+      case 'gset': gOpenPicker(id, +v); break;
+      case 'gshift': ui.gp.from = Math.max(1, ui.gp.from + (+v)); gPicker(); break;
+      case 'gpick': gSetReps(+v); break;
+      case 'gunset':
+        s = gCurEx(ui.gp.ex); if (s) { s.reps[ui.gp.i] = null; while (s.reps.length && s.reps[s.reps.length - 1] == null) s.reps.pop(); s.ok = false; }
+        closeSheet(); save(); render(); break;
+      case 'gexok': s = gCurEx(id, true); s.ok = !s.ok; delete ui.gopen[id]; save(); render(); break;
+      case 'gexopen': ui.gopen[id] = 1; render(); break;
+      case 'grest30': if (cur && cur.rest) { cur.rest.end += 30000; cur.rest.len += 30; save(); gRepaintRest(); } break;
+      case 'grestskip': if (cur) { cur.rest = null; save(); gRepaintRest(); } break;
+      case 'gfin': if (cur) gFinish(); break;
+      case 'gdiscard': if (cur && confirm('¿Descartar este entreno? No se guardará nada de lo marcado hoy.')) { g.cur = null; save(); render(); } break;
+      case 'gprog': gProg(id); break;
+      case 'gses': gSes(id); break;
+      case 'gsesdel': if (confirm('¿Borrar este entreno del historial?')) { g.ses = g.ses.filter(function (x) { return x.id !== id; }); save(); closeSheet(); render(); } break;
+      case 'gedit': gEdit(); break;
+      case 'gred': gRutEd(id); break;
+      case 'gradd': var nr = { id: C.uid(), n: 'Rutina ' + (g.rut.length + 1), ex: [] }; g.rut.push(nr); save(); render(); gRutEd(nr.id); break;
+      case 'grutsave': gRutName(); save(); render(); gEdit(); break;
+      case 'grutdel':
+        if (cur && cur.rut === ui.gred) { alert('Esta rutina está en marcha. Termina o descarta el entreno antes de eliminarla.'); break; }
+        if (confirm('¿Eliminar esta rutina? Su historial se conserva.')) { g.rut = g.rut.filter(function (x) { return x.id !== ui.gred; }); save(); render(); gEdit(); } break;
+      case 'gexed': gRutName(); gExEd(id); break;
+      case 'gexadd': gRutName(); gExEd(null); break;
+      case 'gexback': gRutEd(ui.gred); break;
+      case 'gexsave': gExSave(); break;
+      case 'gexdel':
+        var rr = rutById(ui.gred); if (rr && confirm('¿Eliminar este ejercicio de la rutina? Su historial se conserva.')) { rr.ex = rr.ex.filter(function (x) { return x.id !== ui.gee; }); save(); render(); gRutEd(rr.id); } break;
+      case 'gexmv':
+        gRutName(); var r2 = rutById(ui.gred), i = r2 ? r2.ex.map(function (x) { return x.id; }).indexOf(id) : -1, j = i + (+v);
+        if (i >= 0 && j >= 0 && j < r2.ex.length) { var tmp = r2.ex[i]; r2.ex[i] = r2.ex[j]; r2.ex[j] = tmp; save(); render(); } gRutEd(ui.gred); break;
+      case 'gmoved':
+        openSheet('<h2>Movilidad</h2><div class="note" style="margin:-6px 0 8px">Un ejercicio por línea.</div><textarea id="gy-mv" class="gyta">' + esc(g.mov.join('\n')) + '</textarea>' +
+          '<div class="actions"><button class="btn primary block" data-a="gmovsave">Guardar</button><button class="btn block" data-a="gedit">Cancelar</button></div>', 'tall'); break;
+      case 'gmovsave': g.mov = $('gy-mv').value.split('\n').map(function (x) { return x.trim().slice(0, 80); }).filter(Boolean).slice(0, 60); save(); gEdit(); break;
+      default: return false;
+    }
+    return true;
+  }
+
   /* ============ 9. EVENTOS (TOQUES, ARRASTRAR, TECLADO) Y ARRANQUE ============ */
   /* ---------- Eventos ---------- */
   // v36: al marcar (hecha o «No lo haré») la primera vez atrasada de una repetida, se marcan igual todas las veces sin hacer hasta ayer.
@@ -3483,6 +3903,7 @@
     var el = e.target.closest('[data-a]');
     if (!el) return;
     var a = el.dataset.a, id = el.dataset.id, d = el.dataset.date, v = el.dataset.v, t;
+    if (a.charAt(0) === 'g' && /^g[a-z0-9]+$/.test(a) && gymAct(a, el)) return;
     switch (a) {
       case 'nav': closeSheet(); go(el.dataset.view); break;
       case 'fab': ui.view === 'gestor' ? openMov() : ui.view === 'objetivos' ? openGoal() : ui.view === 'buzon' ? openTask(null, null, { nodate: true, idea: true }) : openTask(); break;
