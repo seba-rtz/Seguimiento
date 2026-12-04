@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v21 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v22 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -108,34 +108,58 @@ async function main() {
   const today = Core.today(), pd = Core.parse(today);
   const big = kind !== 'todo';
 
-  /* Tareas de hoy */
+  /* Tareas de hoy. v22: misma lista, mismo orden y mismos filtros que la pantalla Hoy de la app (Core.hoyList, en core.js):
+     Atrasadas arriba, luego las de hoy con su forma de agrupar y ordenar («Agrupar y ordenar»), lo movido a mano y lo fijado arriba.
+     Como el widget descarga core.js cada vez, si cambia cómo se ve Hoy en la app, el widget cambia igual. */
   function tareas() {
-    const items = Core.tasksOn(D, today);
-    // Con hora primero (por hora) y después las que no tienen hora (prioridad y ámbito, como en la app)
-    // v20: con el orden a mano de la app (lo movido se queda donde lo dejaste; lo demás, por ámbito y prioridad)
-    const pending = (Core.layer ? Core.layer(items) : items).filter(function (x) { return !Core.getState(x.t, x.d); })
-      .sort(function (p, q) { const a = p.t.time || '99:99', b = q.t.time || '99:99'; return a < b ? -1 : a > b ? 1 : 0; });
-    const done = items.filter(function (x) { return Core.getState(x.t, x.d) === 'done'; });
-    // En el widget de Tareas (solo tareas) las hechas no salen: abajo se dice cuántas van (como el desplegable «Completadas» de la app)
-    const list = big ? pending : pending.concat(done);
+    const RED = new Color('#ff6b6b');
+    let HL;
+    if (Core.hoyList) HL = Core.hoyList(D, today);
+    else { // core.js antiguo (copia guardada): como antes
+      const it = Core.tasksOn(D, today), pend = Core.layer(it).filter(function (x) { return !Core.getState(x.t, x.d); });
+      HL = { items: it, overdue: [], groups: pend.length ? [{ kind: 'none', title: '', items: pend }] : [], fin: it.filter(function (x) { return Core.getState(x.t, x.d); }), v: { hd: false }, pending: pend.length };
+    }
+    const done = HL.fin.filter(function (x) { return Core.getState(x.t, x.d) === 'done'; });
+    // Filas: secciones (Atrasadas, grupos) y tareas, en el orden de la app
+    const rows = [];
+    if (HL.overdue.length) {
+      rows.push({ h: 'Atrasadas', c: RED });
+      HL.overdue.forEach(function (x) { rows.push({ x: x, late: true }); });
+      if (HL.groups.length && HL.groups[0].kind === 'none') rows.push({ h: 'Hoy', c: GREY });
+    }
+    HL.groups.forEach(function (g) {
+      if (g.title) rows.push({ h: g.title, c: g.c ? new Color(g.c) : GREY, n: g.items.length });
+      g.items.forEach(function (x) { rows.push({ x: x }); });
+    });
+    if (!big) done.forEach(function (x) { rows.push({ x: x, done: true }); });
     const head = w.addStack();
     head.centerAlignContent();
     txt(head, 'Hoy', big ? 17 : 16, TXT, true);
     head.addSpacer(6);
     txt(head, big ? DIAS[Core.weekday(pd)].slice(0, 3) + ' ' + pd.getDate() + ' ' + MES[pd.getMonth()] : DIAS[Core.weekday(pd)] + ' ' + pd.getDate() + ' ' + MES[pd.getMonth()], 12, GREY);
     head.addSpacer();
-    txt(head, res.stale ? 'sin conexión' : (pending.length === 1 ? '1 pendiente' : pending.length + ' pendientes'), 12, res.stale ? GREY : ORANGE);
+    txt(head, res.stale ? 'sin conexión' : (HL.pending === 1 ? '1 pendiente' : HL.pending + ' pendientes'), 12, res.stale ? GREY : ORANGE);
     if (zn && kind === 'tareas') {
       const zc = Core.scopeById(zn.z.k).color, e = zn.e >= 1440 ? 'medianoche' : 'las ' + Core.pad(Math.floor(zn.e / 60)) + ':' + Core.pad(zn.e % 60);
       w.addSpacer(2);
       txt(w, Core.scopeById(zn.z.k).name + ' · hasta ' + e, 11, new Color(mix(zc, 0.55, 'ffffff')));
     }
     w.addSpacer(big ? 8 : 6);
-    const MAX = big ? (fam === 'large' ? 12 : 4) : 5, FS = big ? 15 : 13; // grande solo con tareas: hasta 12
-    const more = list.length > MAX ? list.length - MAX + 1 : 0;
-    const shown = more ? list.slice(0, MAX - 1) : list;
-    shown.forEach(function (x) {
-      const t = x.t, isDone = Core.getState(t, x.d) === 'done', sc = Core.scopeById(t.scope);
+    const MAX = big ? (fam === 'large' ? 12 : 4) : 5, FS = big ? 15 : 13; // filas que caben (las cabeceras de sección cuentan)
+    let shown = rows;
+    if (rows.length > MAX) { shown = rows.slice(0, MAX - 1); while (shown.length && shown[shown.length - 1].h) shown.pop(); }
+    const more = rows.slice(shown.length).filter(function (r) { return r.x; }).length;
+    shown.forEach(function (r0) {
+      if (r0.h) { // cabecera de sección (Atrasadas, ámbito, prioridad…)
+        const hs = w.addStack();
+        hs.centerAlignContent(); hs.spacing = 5;
+        if (r0.n != null && r0.c !== GREY) { const dot = hs.addStack(); dot.size = new Size(7, 7); dot.cornerRadius = 3.5; dot.backgroundColor = r0.c; }
+        txt(hs, r0.h.toUpperCase(), 10, r0.n != null && r0.c !== GREY ? GREY : r0.c, true);
+        if (r0.n != null) txt(hs, String(r0.n), 10, GREY);
+        w.addSpacer(big ? 4 : 3);
+        return;
+      }
+      const x = r0.x, t = x.t, isDone = !!r0.done, sc = Core.scopeById(t.scope);
       const r = w.addStack();
       r.centerAlignContent();
       r.spacing = 8;
@@ -143,17 +167,19 @@ async function main() {
       bar.size = new Size(big ? 4 : 3, big ? 18 : 16);
       bar.cornerRadius = 2;
       bar.backgroundColor = new Color(sc.color, isDone ? 0.4 : 1);
-      const tt = txt(r, (isDone ? '✓ ' : '') + t.title, FS, TXT);
+      if (t.priority) txt(r, '•'.repeat(t.priority), 9, GREY); // prioridad con puntos, como en la app
+      const tt = txt(r, (isDone ? '✓ ' : '') + (t.top ? '📌 ' : '') + t.title, FS, r0.late ? RED : TXT);
       if (isDone) tt.textOpacity = 0.45;
       r.addSpacer();
-      if (t.time) { const hb = r.addStack(); hb.size = new Size(big ? 42 : 66, 16); hb.addSpacer(); txt(hb, t.end && !big ? t.time + '–' + t.end : t.time, big ? 12 : 11, GREY); }
-      if (!big) { const d = r.addStack(); d.size = new Size(24, 14); d.addSpacer(); txt(d, '•'.repeat(t.priority || 0), 11, GREY); }
+      if (r0.late) { const hb = r.addStack(); hb.addSpacer(); txt(hb, x.n > 1 ? x.n + ' días' : DIAS[Core.weekday(Core.parse(x.d))].slice(0, 3) + ' ' + Core.parse(x.d).getDate(), big ? 12 : 11, RED); }
+      else if (t.time) { const hb = r.addStack(); hb.size = new Size(big ? 42 : 66, 16); hb.addSpacer(); txt(hb, t.end && !big ? t.time + '–' + t.end : t.time, big ? 12 : 11, GREY); }
       w.addSpacer(big ? 7 : 4);
     });
     if (more) txt(w, '+' + more + ' más', 12, GREY);
-    if (!list.length) txt(w, items.length ? 'No te quedan tareas pendientes hoy.' : 'No hay tareas para hoy.', FS, GREY);
+    if (!rows.length) txt(w, HL.items.length ? 'No te quedan tareas pendientes hoy.' : 'No hay tareas para hoy.', FS, GREY);
     w.addSpacer();
-    if (big && done.length) txt(w, '✓ ' + (done.length === 1 ? '1 completada' : done.length + ' completadas'), 12, GREY);
+    // Las hechas no salen en el widget de Tareas: abajo se dice cuántas van (como el desplegable «Completadas»), salvo que en la app las ocultes
+    if (big && done.length && !HL.v.hd) txt(w, '✓ ' + (done.length === 1 ? '1 completada' : done.length + ' completadas'), 12, GREY);
   }
 
   /* Registro de cumplimiento de la semana, con la racha a la derecha */
