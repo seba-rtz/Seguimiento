@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v22 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v23 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -109,7 +109,7 @@ async function main() {
   const big = kind !== 'todo';
 
   /* Tareas de hoy. v22: misma lista, mismo orden y mismos filtros que la pantalla Hoy de la app (Core.hoyList, en core.js):
-     Atrasadas arriba, luego las de hoy con su forma de agrupar y ordenar («Agrupar y ordenar»), lo movido a mano y lo fijado arriba.
+     Atrasadas arriba, luego las de hoy con su forma de agrupar y ordenar («Agrupar y ordenar»), lo movido a mano y lo fijado arriba. Sin puntos de prioridad (v23).
      Como el widget descarga core.js cada vez, si cambia cómo se ve Hoy en la app, el widget cambia igual. */
   function tareas() {
     const RED = new Color('#ff6b6b');
@@ -167,7 +167,7 @@ async function main() {
       bar.size = new Size(big ? 4 : 3, big ? 18 : 16);
       bar.cornerRadius = 2;
       bar.backgroundColor = new Color(sc.color, isDone ? 0.4 : 1);
-      if (t.priority) txt(r, '•'.repeat(t.priority), 9, GREY); // prioridad con puntos, como en la app
+      // v23: sin puntos de prioridad (descuadraban las filas; pedido por el usuario)
       const tt = txt(r, (isDone ? '✓ ' : '') + (t.top ? '📌 ' : '') + t.title, FS, r0.late ? RED : TXT);
       if (isDone) tt.textOpacity = 0.45;
       r.addSpacer();
