@@ -907,3 +907,9 @@ input:focus,select:focus{border-color:var(--accent)}
 #tk-main.idea #tk-desc,#tk-main.idea .ctbb{display:none}
 .tb.late{color:#ff453a}
 .dr svg.i.late{color:#ff453a}
+/* v61: cabeceras de Ideas con fondo claro (Por revisar, Activas, Futuro, Descartadas) */
+.sec.fold.ihd{width:100%;margin:12px 0 8px;padding:13px 14px;border-radius:14px;background:var(--text);color:var(--bg);font-size:14px;letter-spacing:.03em}
+.sec.fold.ihd .sn{background:color-mix(in srgb,var(--bg) 14%,transparent);color:var(--bg)}
+.sec.fold.ihd .fch{color:var(--bg);opacity:.55}
+.sec.fold.ihd.late .sn{background:#ff453a;color:#fff}
+.ibody{margin-bottom:6px}
