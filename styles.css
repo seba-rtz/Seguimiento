@@ -881,3 +881,29 @@ input:focus,select:focus{border-color:var(--accent)}
 .ctbb.sc.none .sw{background:transparent;border:1.5px solid var(--muted)}
 .ctbb.sc.need{animation:needShake .35s;border-color:#ff6b6b;color:#ff6b6b}
 .ev.gcal.past{opacity:.55}
+/* v60: Ideas (Por revisar con tres botones, bloques plegables), bombilla al crear tarea, icono en rojo */
+.ilist{background:var(--card);border-radius:14px;padding:2px 6px 2px 12px;margin-bottom:6px}
+.irow{display:flex;align-items:center;gap:4px;padding:6px 0;border-top:1px solid var(--line);position:relative;background:var(--card);z-index:1}
+.irow:first-child{border-top:0}
+.irow.swiping{border-radius:0}
+.irow .ib{flex:1;min-width:0;padding:6px 4px 6px 0;cursor:pointer}
+.irow .it{display:block;font-size:16px;overflow-wrap:anywhere}
+.irow small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.irow small .sw{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.irow .iback{color:var(--accent)}
+.irow .chev{padding:0 6px}
+.ibt{flex:none;width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--muted);background:var(--card2)}
+.ibt svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.ibt.ok{color:#34c759}
+.ilate{color:#ff6b6b;margin:-2px 4px 8px}
+.iempty{padding:18px 12px;font-size:14.5px}
+.ifut .mr{width:100%}
+.isubs{margin-top:8px}
+.compose .ctt{display:flex;align-items:center;gap:6px}
+.compose .ctt #f-title{flex:1;min-width:0}
+.cbulb{flex:none;width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--muted);background:var(--card2)}
+.cbulb svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.cbulb.on{background:#ffd60a;color:#1c1c20}
+#tk-main.idea #tk-desc,#tk-main.idea .ctbb{display:none}
+.tb.late{color:#ff453a}
+.dr svg.i.late{color:#ff453a}
