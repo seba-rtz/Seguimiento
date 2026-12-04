@@ -1,4 +1,4 @@
-// SEGUIMIENTO-SIRI v3 · Hablar con la app desde Siri (atajo «Tarea» + Scriptable).
+// SEGUIMIENTO-SIRI v4 · Hablar con la app desde Siri (atajo «Tarea» + Scriptable).
 // El atajo pregunta «¿Qué quieres hacer?», pasa lo dictado a este script y Siri lee la respuesta.
 // Entiende: tareas nuevas, gastos, hábitos, completar una tarea y «qué tengo hoy/mañana».
 // Escribe en Supabase con la misma comprobación que la app (solo si nadie ha cambiado los datos entre medias).
@@ -342,7 +342,7 @@ const SiriSeg = (function () {
       var s = 'Apuntada «' + title + '» en ' + sc0.name;
       if (rec) s += rec.type === 'daily' ? ', todos los días' : ', todos los ' + DIAS_TXT[rec.days[0]] + (rec.days[0] < 5 ? '' : '');
       else if (date) s += ', ' + dayTxt(C, date, td);
-      else s += ', en el Buzón';
+      else s += ', sin fecha, en Ideas › Activas';
       if (tm.time) s += ' a las ' + tm.time + (tm.end ? ' hasta las ' + tm.end : '');
       if (pr === 3) s += ', prioridad alta';
       return s + '.';
