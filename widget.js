@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v35 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v36 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -290,8 +290,9 @@ async function main() {
     let left = budget;
     // v33 (pedido por el usuario): en el grande, el bloque de tareas mide SIEMPRE 5 líneas (5 tareas de una línea, o 4 si una ocupa dos),
     // así la semana y el margen de abajo quedan iguales en todos los casos
-    const TB = 5 * LH + 4 * 9;
-    let linesLeft = 5, blockUsed = 0;
+    // v36 (pedido por el usuario): sitio para 5 tareas aunque una ocupe 2 líneas (6 líneas en total); la semana se hace más baja
+    const TB = 6 * LH + 4 * 9;
+    let linesLeft = 6, blockUsed = 0;
     const fShow = [];
     if (GRID) fij.forEach(function (x) { const l = lines(x, tw(x) - 28); if (l + (fShow.length ? 0 : 1) <= linesLeft) { fShow.push(x); linesLeft -= l + (fShow.length === 1 ? 1 : 0); } });
     else fij.forEach(function (x) { const h = rowH(x, true); if (left - h - 21 >= 0) { fShow.push(x); left -= h; } });
@@ -322,9 +323,9 @@ async function main() {
       // (medido en sus capturas: ancho útil ~360). La cuadrícula empieza donde las tareas y acaba a 34 pt del borde útil;
       // el número de racha va pegado a la derecha (a 7 pt), entre la cuadrícula y el borde.
       const CWR = (sw >= 428 ? 384 : W) - 24;
-      const monday = Core.mondayOf(today), CWd = Math.floor((CWR - 34 - 6 * 4) / 7);
+      const monday = Core.mondayOf(today), CWd = Math.floor((CWR - 34 - 12 - 6 * 4) / 7); // v36: empieza donde acaba la rayita de color (alineada con el texto)
       SC.forEach(function (sc, k) {
-        const r = w.addStack(); r.centerAlignContent(); r.size = new Size(0, GH);
+        const r = w.addStack(); r.centerAlignContent(); r.size = new Size(0, GH); r.addSpacer(12);
         const g = r.addStack(); g.centerAlignContent(); g.spacing = 4;
         for (let i = 0; i < 7; i++) {
           const day = Core.addDays(monday, i), on = !!(D.log[day] && D.log[day][sc.id]), c = g.addStack();
