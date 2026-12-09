@@ -84,7 +84,7 @@
   function topActions() {
     var v = ui.view, h = '', k = VS_VIEW[v];
     if (k) h += '<button class="tb" data-a="vsopen" data-v="' + k + '" aria-label="Agrupar y ordenar">' + IC_SORT + '</button>';
-    if (v !== 'buzon' && v !== 'mas' && v !== 'papelera') {
+    if (v === 'hoy') { // v68: la bombilla de Ideas solo en Tareas (pedido por el usuario)
       // v60: sin número; en rojo si hace más de una semana que no revisas las ideas
       h += '<button class="tb' + (ideasLate() ? ' late' : '') + '" data-a="dnav" data-view="buzon" aria-label="Ideas">' + IC_BULB + '</button>';
     }
@@ -1862,7 +1862,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 67</div>';
+    return h + '<div class="ver">Versión 68</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -2246,17 +2246,19 @@
     { id: 'objetivos', t: 'Objetivos', sub: 'Metas con fecha límite y pasos, y el registro diario con rachas' },
     { id: 'enfoque', t: 'Enfoque', sub: 'Pomodoro y cronómetro, con registro de horas' },
     { id: 'gestor', t: 'Gestor', sub: 'Tu dinero: ingresos, presupuestos y ahorro' },
-    { id: 'entreno', t: 'Entreno', sub: 'Rutinas de fuerza: pesos, series, descanso y progreso' }
+    { id: 'entreno', t: 'Entrenamiento', sub: 'Rutinas de fuerza: pesos, series, descanso y progreso' }
   ];
   var NAVV = {
-    hoy: { t: 'Hoy', i: MI.check }, buzon: { t: 'Ideas', i: P_BULB }, proximos: { t: 'Próximos', i: MI.next }, todo: { t: 'Todo', i: MI.list },
-    enfoque: { t: 'Enfoque', i: MI.timer }, objetivos: { t: 'Objetivos', i: MI.target }, gestor: { t: 'Gestor', i: MI.wallet }, entreno: { t: 'Entreno', i: MI.gym }
+    hoy: { t: 'Tareas', i: MI.check }, buzon: { t: 'Ideas', i: P_BULB }, proximos: { t: 'Próximos', i: MI.next }, todo: { t: 'Todo', i: MI.list },
+    enfoque: { t: 'Enfoque', i: MI.timer }, objetivos: { t: 'Objetivos', i: MI.target }, gestor: { t: 'Gestor', i: MI.wallet }, entreno: { t: 'Entrenamiento', i: MI.gym }
   };
-  var NAV_ORDER = ['hoy', 'objetivos', 'gestor', 'entreno', 'enfoque', 'buzon', 'proximos', 'todo'];
+  // v68 (pedido por el usuario): barra de 4 botones, por defecto Tareas · Enfoque · Gestor · Entrenamiento. Se guarda en D.meta.nav4
+  // (la preferencia antigua de 3 botones, D.meta.nav, ya no se usa).
+  var NAV_ORDER = ['hoy', 'enfoque', 'gestor', 'entreno', 'objetivos', 'buzon', 'proximos', 'todo'];
   function secOn(v) { return !(D.meta.off && D.meta.off[v]); }
   function navList() {
-    var L = Array.isArray(D.meta.nav) ? D.meta.nav : NAV_ORDER;
-    L = L.filter(function (v, i) { return NAVV[v] && secOn(v) && L.indexOf(v) === i; }).slice(0, 3);
+    var L = Array.isArray(D.meta.nav4) ? D.meta.nav4 : NAV_ORDER;
+    L = L.filter(function (v, i) { return NAVV[v] && secOn(v) && L.indexOf(v) === i; }).slice(0, 4);
     return L.length ? L : ['hoy'];
   }
   function homeView() { var h = D.meta.home; return h && NAVV[h] && secOn(h) ? h : 'hoy'; }
@@ -2369,18 +2371,18 @@
     var sel = function (k) {
       return '<select id="pn-' + k + '"><option value="">—</option>' + opts.map(function (v) { return '<option value="' + v + '"' + (nav[k] === v ? ' selected' : '') + '>' + NAVV[v].t + '</option>'; }).join('') + '</select>';
     };
-    var h = '<h2>Secciones y barra</h2><div class="note" style="margin:0 0 10px">Apaga lo que no uses: desaparece del menú y de la barra (tus datos se conservan). Hoy e Ideas siempre están.</div><div class="card set">' +
+    var h = '<h2>Secciones y barra</h2><div class="note" style="margin:0 0 10px">Apaga lo que no uses: desaparece del menú y de la barra (tus datos se conservan). Tareas e Ideas siempre están.</div><div class="card set">' +
       SECS.map(function (x) { return '<button class="mr" data-a="psec" data-v="' + x.id + '" role="switch" aria-checked="' + secOn(x.id) + '"><span class="mt"><b>' + x.t + '</b><small>' + x.sub + '</small></span><span class="tog' + (secOn(x.id) ? ' on' : '') + '"><i></i></span></button>'; }).join('') + '</div>' +
-      '<div class="lbl">Barra de abajo</div><div class="row">' + sel(0) + sel(1) + sel(2) + '</div>' +
+      '<div class="lbl">Barra de abajo</div><div class="row">' + sel(0) + sel(1) + '</div><div class="row" style="margin-top:8px">' + sel(2) + sel(3) + '</div>' +
       '<div class="lbl">Al abrir la app</div><select id="pn-home">' + opts.map(function (v) { return '<option value="' + v + '"' + (homeView() === v ? ' selected' : '') + '>' + NAVV[v].t + '</option>'; }).join('') + '</select>' +
       '<div class="actions"><button class="btn primary" data-a="psecsave">Guardar</button><button class="btn" data-a="close">Cancelar</button></div>';
     openSheet(h);
   }
   function saveSecs() {
-    var L = [0, 1, 2].map(function (k) { return $('pn-' + k).value; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+    var L = [0, 1, 2, 3].map(function (k) { return $('pn-' + k).value; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
     if (!L.length) L = ['hoy'];
-    var def = NAV_ORDER.filter(secOn).slice(0, 3);
-    if (L.join() === def.join() && !D.meta.nav) { /* sin cambios: se deja lo de siempre */ } else D.meta.nav = L;
+    var def = NAV_ORDER.filter(secOn).slice(0, 4);
+    if (L.join() === def.join() && !D.meta.nav4) { /* sin cambios: se deja lo de siempre */ } else D.meta.nav4 = L;
     var hv = $('pn-home').value; if (hv === 'hoy') delete D.meta.home; else D.meta.home = hv;
     closeSheet(); prefsChanged();
   }
@@ -2549,12 +2551,12 @@
     var pendHoy = C.tasksOn(D, td).filter(function (x) { return !C.getState(x.t, x.d); }).length;
     var bin = D.tasks.filter(function (t) { return t.deleted; }).length;
     var h = '<div class="dov" data-a="dclose"></div><div class="dpanel"><div class="dtitle">Tareas</div>' +
-      drow({ v: 'hoy', i: 'M5 12l5 5 9-10', t: 'Hoy', n: pendHoy, on: v === 'hoy' }) +
+      drow({ v: 'hoy', i: 'M5 12l5 5 9-10', t: 'Tareas', n: pendHoy, on: v === 'hoy' }) +
       drow({ v: 'buzon', i: P_BULB, t: 'Ideas', late: ideasLate(), on: v === 'buzon' }) +
       (secOn('enfoque') ? drow({ v: 'enfoque', i: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 1.5M10 2h4', t: 'Enfoque', on: v === 'enfoque' }) : '') +
       (secOn('objetivos') ? drow({ v: 'objetivos', i: 'M12 4a8 8 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0', t: 'Objetivos', on: v === 'objetivos' }) : '') +
       (secOn('gestor') ? drow({ v: 'gestor', i: MI.wallet, t: 'Gestor', on: v === 'gestor' }) : '') +
-      (secOn('entreno') ? drow({ v: 'entreno', i: MI.gym, t: 'Entreno', on: v === 'entreno' }) : '') +
+      (secOn('entreno') ? drow({ v: 'entreno', i: MI.gym, t: 'Entrenamiento', on: v === 'entreno' }) : '') +
       '<div class="dsec">Ámbitos</div>';
     C.SCOPES.forEach(function (s) {
       var n = D.tasks.filter(function (t) { return !t.deleted && t.scope === s.id && (t.rec || !C.getState(t)); }).length;
@@ -3364,13 +3366,13 @@
   function viewEntreno() {
     var g = GY(), td = C.today();
     if (!g) {
-      setTop('Entreno', 'Fuerza');
+      setTop('Entrenamiento', 'Fuerza');
       return '<div class="card gyempty"><b>Registro de fuerza</b><p>Tus rutinas se repiten y cada ejercicio empieza con el peso de la última vez. Marca las series con dos toques, descansa con un pitido y mira cómo progresas.</p>' +
         '<button class="btn primary block" data-a="gtpl">Cargar mis rutinas (Pecho, Espalda, Pierna)</button><button class="btn block" data-a="gblank">Empezar en blanco</button></div>';
     }
     if (g.cur && rutById(g.cur.rut)) return viewGymRun(g);
     var nx = gNext();
-    setTop('Entreno', g.ses.filter(function (s) { return !s.src && s.d === td; }).length ? 'Hoy ya has entrenado' : 'Fuerza');
+    setTop('Entrenamiento', g.ses.filter(function (s) { return !s.src && s.d === td; }).length ? 'Hoy ya has entrenado' : 'Fuerza');
     var h = '';
     if (nx) h += '<div class="card gynext"><span class="gyk">Te toca</span><b>' + esc(nx.n) + '</b><span class="gys">' + nx.ex.length + ' ejercicios' + (gLastOf(nx.id) ? ' · última vez ' + esc(dayWordAbs(gLastOf(nx.id).d)) : '') + '</span>' +
       '<button class="btn primary block" data-a="gstart" data-id="' + nx.id + '">Empezar</button></div>';
