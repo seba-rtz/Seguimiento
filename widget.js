@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v26 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v27 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -292,24 +292,27 @@ async function main() {
       w.addSpacer(12); left -= 12;
     }
     let n = 0;
-    list.forEach(function (x) { const h = rowH(x, false); if (h <= left) { left -= h; row(w, x, CW); w.addSpacer(9); n++; } else left = -1; });
+    let stop = false;
+    list.forEach(function (x) { if (stop) return; const h = rowH(x, false); if (h <= left) { left -= h; row(w, x, CW); w.addSpacer(9); n++; } else stop = true; });
     if (!fShow.length && !n && empty) txt(w, empty, 14, GREY);
     w.addSpacer();
-    if (GRID) { // v26: semana compacta (sin la fila de días ni el fuego): nombre del ámbito, 7 casillas (hoy con borde naranja) y la racha
-      const monday = Core.mondayOf(today), LW = 70, RW = 22, CWd = Math.floor((CW - LW - RW - 16 - 6 * 3) / 7);
+    if (GRID) { // v27: la semana crece para ocupar el hueco que dejan las tareas (filas de 13 a 26 pt)
+      const GH = Math.max(GRH, Math.min(26, GRH + Math.floor(Math.max(0, left + 10) / 5))), GF = Math.round(10 + (GH - GRH) * 0.25);
+      // v26: semana compacta (sin la fila de días ni el fuego): nombre del ámbito, 7 casillas (hoy con borde naranja) y la racha
+      const monday = Core.mondayOf(today), LW = 80, RW = 24, CWd = Math.floor((CW - LW - RW - 16 - 6 * 3) / 7);
       SC.forEach(function (sc, k) {
-        const r = w.addStack(); r.centerAlignContent(); r.size = new Size(CW, GRH);
-        const l = r.addStack(); l.size = new Size(LW, GRH); l.centerAlignContent(); txt(l, sc.name, 10, new Color(sc.color)); l.addSpacer();
+        const r = w.addStack(); r.centerAlignContent(); r.size = new Size(CW, GH);
+        const l = r.addStack(); l.size = new Size(LW, GH); l.centerAlignContent(); txt(l, sc.name, GF, new Color(sc.color)); l.addSpacer();
         r.addSpacer();
         const g = r.addStack(); g.centerAlignContent(); g.spacing = 3;
         for (let i = 0; i < 7; i++) {
           const day = Core.addDays(monday, i), on = !!(D.log[day] && D.log[day][sc.id]), c = g.addStack();
-          c.size = new Size(CWd, GRH); c.cornerRadius = 3; c.backgroundColor = on ? new Color(sc.color) : OFF;
+          c.size = new Size(CWd, GH); c.cornerRadius = 4; c.backgroundColor = on ? new Color(sc.color) : OFF;
           if (day === today) { c.borderColor = ORANGE; c.borderWidth = 1.2; }
         }
         r.addSpacer();
-        const q = r.addStack(); q.size = new Size(RW, GRH); q.centerAlignContent(); q.addSpacer();
-        const rk = Core.streak(D, sc.id, today); txt(q, String(rk), 10, rk ? new Color(sc.color) : GREY, true);
+        const q = r.addStack(); q.size = new Size(RW, GH); q.centerAlignContent(); q.addSpacer();
+        const rk = Core.streak(D, sc.id, today); txt(q, String(rk), GF, rk ? new Color(sc.color) : GREY, true);
         if (k < SC.length - 1) w.addSpacer(GRS);
       });
     }
