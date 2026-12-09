@@ -357,22 +357,21 @@
   function weekGrid() {
     var monday = C.addDays(C.mondayOf(C.today()), ui.weekOff * 7), td = C.today();
     var h = '<div class="card"><div class="wkhead"><button data-a="wk" data-n="-1" aria-label="Semana anterior">‹</button><span>' +
-      (ui.weekOff === 0 ? 'Esta semana' : shortDate(monday) + ' – ' + shortDate(C.addDays(monday, 6))) +
-      '</span><button data-a="wk" data-n="1" aria-label="Semana siguiente">›</button></div><div class="grid"><span></span>';
+      shortDate(monday) + ' – ' + shortDate(C.addDays(monday, 6)) +
+      '</span><button data-a="wk" data-n="1" aria-label="Semana siguiente">›</button></div><div class="grid wka4">';
     for (var i = 0; i < 7; i++) {
       var day = C.addDays(monday, i);
       h += '<span class="h ' + (day === td ? 'today' : '') + '">' + DL[i] + '<br>' + C.parse(day).getDate() + '</span>';
     }
     h += '<span></span>';
     C.SCOPES.forEach(function (s) {
-      h += '<button class="name" style="--c:' + s.color + '" data-a="hbedit" data-scope="' + s.id + '" aria-label="Editar lo que repasas en ' + esc(s.name) + '"><i></i>' + s.name + '</button>';
       for (var j = 0; j < 7; j++) {
         var dd = C.addDays(monday, j), on = D.log[dd] && D.log[dd][s.id];
         h += '<button class="cell ' + (on ? 'on' : '') + (dd === td ? ' today' : '') + '" style="--c:' + s.color +
           '" data-a="cell" data-date="' + dd + '" data-scope="' + s.id + '" aria-label="' + s.name + ' ' + dd + '">' + (on ? '✓' : '') + '</button>';
       }
       var rk = C.streak(D, s.id, td);
-      h += '<span class="tot' + (rk ? '' : ' z') + '" style="--c:' + s.color + '" title="Racha: ' + rk + ' días seguidos">' + rk + '</span>';
+      h += '<button class="tot' + (rk ? '' : ' z') + '" style="--c:' + s.color + '" data-a="hbedit" data-scope="' + s.id + '" aria-label="' + esc(s.name) + ': racha de ' + rk + ' días. Editar lo que repasas">' + rk + '</button>';
     });
     return h + '</div></div>';
   }
@@ -455,6 +454,7 @@
     if (hv.g === 'none') h += '<div class="sec"><span>' + (bk ? esc(C.scopeById(bk).name) + ' y fijadas' : isT ? 'Tareas de hoy' : 'Tareas de este día') + '</span></div>';
     h += renderList('hoy', items, false, hv.hd && items.length ? 'No te quedan tareas pendientes hoy.' : isT ? 'No hay tareas para hoy.' : 'No hay tareas este día.');
     CL_ON = false;
+    if (isT && secOn('objetivos')) h += objSections(td); // v67: la semana, los objetivos y el trimestre al final de Hoy
     h += '<div class="note">Mantén pulsada una tarea y arrástrala para ordenarla dentro de su día: se queda donde la dejes. Todo lo demás, también lo nuevo, se ordena solo: primero por ámbito (' + C.SCOPES.map(function (x) { return esc(x.name); }).join(', ') + ') y dentro por prioridad.</div>';
     return h;
   }
@@ -1566,24 +1566,29 @@
       var n = st.scopes[s.id], p = Math.round(100 * n / st.days);
       h += '<div class="qrow" style="--c:' + s.color + '"><span class="qn"><i></i>' + s.name + '</span><span class="qbar"><b style="width:' + p + '%"></b></span><span class="qp">' + p + ' %<small>' + n + '/' + st.days + '</small></span></div>';
     });
-    var hasta = st.to === td ? 'hoy' : 'el ' + shortDate(st.to);
-    return h + '<div class="note">' + (st.from > st.qs ? 'Cuenta desde tu primer día registrado, el ' + shortDate(st.from) + ', hasta ' + hasta : 'Del ' + shortDate(st.from) + ' hasta ' + hasta) +
-      '. Sale del registro de cumplimiento de arriba.</div></div>';
+    return h + '</div>'; // v67: sin la nota «Cuenta desde…» (pedido por el usuario)
   }
-  function viewObj() {
-    var td = C.today();
+  // v67 (pedido por el usuario): orden Esta semana → Objetivos → Cumplimiento del trimestre, sin textos de ayuda; se ven también al final de Hoy
+  function goalLists() {
     var act = D.goals.filter(function (g) { return g.status !== 'cumplido'; });
     var done = D.goals.filter(function (g) { return g.status === 'cumplido'; });
     var k1 = function (g) { return C.goalEnd(g) || '9999-99-99'; }, k2 = function (g) { return C.goalEnd(g) || '0000-00-00'; };
     act.sort(function (a, b) { return k1(a) < k1(b) ? -1 : k1(a) > k1(b) ? 1 : a.title.localeCompare(b.title, 'es'); });
     done.sort(function (a, b) { return k2(a) < k2(b) ? 1 : k2(a) > k2(b) ? -1 : 0; });
-    setTop('Objetivos', act.length === 1 ? '1 objetivo activo' : act.length + ' objetivos activos');
-    var h = '<div class="sec">Activos</div>';
-    h += act.length ? act.map(function (g) { return goalRow(g, td); }).join('') : '<div class="empty">No hay objetivos activos. Pulsa + para añadir uno.</div>';
-    h += '<div class="sec">Registro de cumplimiento</div>' + weekGrid() +
-      '<div class="note">Toca una casilla para marcar si cumpliste el objetivo del día en ese ámbito. Es independiente de las tareas.</div>';
+    return { act: act, done: done };
+  }
+  function objSections(td) {
+    var L = goalLists();
+    var h = '<div class="sec">Esta semana</div>' + weekGrid();
+    h += '<div class="sec">Objetivos</div>' + (L.act.length ? L.act.map(function (g) { return goalRow(g, td); }).join('') : '<div class="empty">No hay objetivos activos.</div>');
     h += '<div class="sec">Cumplimiento del trimestre</div>' + quarterCard(td);
-    if (done.length) h += '<div class="sec">Cumplidos</div>' + done.map(function (g) { return goalRow(g, td); }).join('');
+    return h;
+  }
+  function viewObj() {
+    var td = C.today(), L = goalLists();
+    setTop('Objetivos', L.act.length === 1 ? '1 objetivo activo' : L.act.length + ' objetivos activos');
+    var h = objSections(td);
+    if (L.done.length) h += '<div class="sec">Cumplidos</div>' + L.done.map(function (g) { return goalRow(g, td); }).join('');
     return h;
   }
 
@@ -1857,7 +1862,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 66</div>';
+    return h + '<div class="ver">Versión 67</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
