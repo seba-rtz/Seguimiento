@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v25 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v26 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -230,7 +230,9 @@ async function main() {
     }
     const CW = W - 24; // ancho útil (relleno de 12 a cada lado)
     const H = fam === 'large' ? Math.round(W * 1.05) : Math.round(W * 0.47);
-    const FS = fam === 'large' ? 16 : 14, LH = Math.round(FS * 1.3);
+    const FS = fam === 'large' ? 17 : 14, LH = Math.round(FS * 1.3);
+    // v26: en el grande, la semana con rachas va abajo en pequeño (un solo widget con todo); se reserva su alto
+    const GRID = fam === 'large', GRH = 13, GRS = 3, GRIDH = GRID ? 5 * GRH + 4 * GRS + 12 : 0;
 
     // Cabecera: Hoy · miércoles 9 de diciembre
     const head = w.addStack();
@@ -276,7 +278,7 @@ async function main() {
         const ht = hs.addText(t.time); ht.font = Font.systemFont(12); ht.textColor = GREY; ht.lineLimit = 1;
       }
     };
-    const budget = H - used - 8;
+    const budget = H - used - 8 - GRIDH;
     let left = budget;
     // Fijadas: cajita gris aparte
     const fShow = [];
@@ -293,6 +295,24 @@ async function main() {
     list.forEach(function (x) { const h = rowH(x, false); if (h <= left) { left -= h; row(w, x, CW); w.addSpacer(9); n++; } else left = -1; });
     if (!fShow.length && !n && empty) txt(w, empty, 14, GREY);
     w.addSpacer();
+    if (GRID) { // v26: semana compacta (sin la fila de días ni el fuego): nombre del ámbito, 7 casillas (hoy con borde naranja) y la racha
+      const monday = Core.mondayOf(today), LW = 70, RW = 22, CWd = Math.floor((CW - LW - RW - 16 - 6 * 3) / 7);
+      SC.forEach(function (sc, k) {
+        const r = w.addStack(); r.centerAlignContent(); r.size = new Size(CW, GRH);
+        const l = r.addStack(); l.size = new Size(LW, GRH); l.centerAlignContent(); txt(l, sc.name, 10, new Color(sc.color)); l.addSpacer();
+        r.addSpacer();
+        const g = r.addStack(); g.centerAlignContent(); g.spacing = 3;
+        for (let i = 0; i < 7; i++) {
+          const day = Core.addDays(monday, i), on = !!(D.log[day] && D.log[day][sc.id]), c = g.addStack();
+          c.size = new Size(CWd, GRH); c.cornerRadius = 3; c.backgroundColor = on ? new Color(sc.color) : OFF;
+          if (day === today) { c.borderColor = ORANGE; c.borderWidth = 1.2; }
+        }
+        r.addSpacer();
+        const q = r.addStack(); q.size = new Size(RW, GRH); q.centerAlignContent(); q.addSpacer();
+        const rk = Core.streak(D, sc.id, today); txt(q, String(rk), 10, rk ? new Color(sc.color) : GREY, true);
+        if (k < SC.length - 1) w.addSpacer(GRS);
+      });
+    }
   }
 
   /* Registro de cumplimiento de la semana, con la racha a la derecha */
