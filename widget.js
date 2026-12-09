@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v31 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v32 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -232,7 +232,7 @@ async function main() {
     const H = fam === 'large' ? Math.round(W * 1.05) : Math.round(W * 0.47);
     const FS = fam === 'large' ? 17 : 14, LH = Math.round(FS * 1.3);
     // v26: en el grande, la semana con rachas va abajo en pequeño (un solo widget con todo); se reserva su alto
-    const GRID = fam === 'large', GRH = 13, GRS = 3, GRIDH = GRID ? 5 * GRH + 4 * GRS + 12 : 0;
+    const GRID = fam === 'large', GRH = 17, GRS = 0, GRIDH = GRID ? 5 * GRH + 4 * GRS + 10 : 0; // v32: semana de alto fijo (filas de 17 con casillas de 13)
 
     // Cabecera: Hoy · miércoles 9 de diciembre
     const head = w.addStack();
@@ -290,7 +290,7 @@ async function main() {
     let left = budget;
     // Fijadas: cajita gris aparte
     const fShow = [];
-    fij.forEach(function (x) { const h = rowH(x, true); if (left - h - 21 - (fam === 'large' ? 20 : 0) >= 0) { fShow.push(x); left -= h; } }); // v30: deja sitio a «+N más»
+    fij.forEach(function (x) { const h = rowH(x, true); if (left - h - 21 >= 0) { fShow.push(x); left -= h; } });
     if (fShow.length) {
       left -= 21;
       const box = w.addStack();
@@ -301,29 +301,28 @@ async function main() {
     }
     let n = 0;
     let stop = false;
-    const MAXT = fam === 'large' ? 4 : 99; // v30 (opción H): en el grande, 4 tareas enteras y «+N más»
-    list.forEach(function (x) { if (stop || n >= MAXT) return; const h = rowH(x, false); if (h <= left - 20) { left -= h; row(w, x, CW); w.addSpacer(9); n++; } else stop = true; });
-    if (fam === 'large' && Z && list.length > n) { const mr = w.addStack(); mr.addSpacer(12); txt(mr, '+' + (list.length - n) + ' más en ' + Z.title, 12, GREY); left -= 20; }
+    const MAXT = fam === 'large' ? 5 : 99; // v32 (pedido por el usuario): hasta 5 tareas y sin «+N más»
+    list.forEach(function (x) { if (stop || n >= MAXT) return; const h = rowH(x, false); if (h <= left) { left -= h; row(w, x, CW); w.addSpacer(9); n++; } else stop = true; });
     if (!fShow.length && !n && empty) txt(w, empty, 14, GREY);
     w.addSpacer();
     if (GRID) { // v27: la semana crece para ocupar el hueco que dejan las tareas (filas de 13 a 26 pt)
-      const GH = Math.max(GRH, Math.min(28, GRH + Math.floor(Math.max(0, left + 50) / 5))), GF = Math.round(10 + (GH - GRH) * 0.25);
+      // v32: ya no crece con el hueco (la v30–v31 se pasaba de alto y el iPhone cortaba arriba y abajo); casillas bajas y alargadas
+      const GH = GRH, CH = 13;
       // v28 (opción A4 elegida por el usuario): sin nombres; las casillas vacías llevan un tono suave del color de su ámbito,
       // las hechas el color entero, hoy con borde naranja, y la racha a la derecha en su color (el 0 más apagado)
       // v29: fila centrada; v30: más holgura (el iPhone apretaba el número de racha hasta dejarlo en una rayita)
-      const monday = Core.mondayOf(today), RW = 24, CWd = Math.floor((CW - 36 - RW - 8 - 6 * 4) / 7);
+      const monday = Core.mondayOf(today), RW = 30, CWd = Math.floor((CW - 18 - RW - 6 - 6 * 4) / 7);
       SC.forEach(function (sc, k) {
         const r = w.addStack(); r.centerAlignContent(); r.addSpacer();
         const g = r.addStack(); g.centerAlignContent(); g.spacing = 4;
         for (let i = 0; i < 7; i++) {
           const day = Core.addDays(monday, i), on = !!(D.log[day] && D.log[day][sc.id]), c = g.addStack();
-          c.size = new Size(CWd, GH); c.cornerRadius = 4; c.backgroundColor = on ? new Color(sc.color) : new Color(sc.color, 0.16);
+          c.size = new Size(CWd, CH); c.cornerRadius = 3; c.backgroundColor = on ? new Color(sc.color) : new Color(sc.color, 0.16);
           if (day === today) { c.borderColor = ORANGE; c.borderWidth = 1.2; }
         }
-        r.addSpacer(8);
+        r.addSpacer(6);
         const q = r.addStack(); q.size = new Size(RW, GH); q.centerAlignContent(); q.addSpacer();
-        const rk = Core.streak(D, sc.id, today); const rt = txt(q, String(rk), Math.max(15, GF + 3), new Color(sc.color, rk ? 1 : 0.55), true);
-        if (rt) { rt.lineLimit = 1; rt.minimumScaleFactor = 0.6; }
+        const rk = Core.streak(D, sc.id, today); txt(q, String(rk), 15, new Color(sc.color, rk ? 1 : 0.6), true); // v32: tamaño fijo, sin encoger
         q.addSpacer(); r.addSpacer();
         if (k < SC.length - 1) w.addSpacer(GRS);
       });
