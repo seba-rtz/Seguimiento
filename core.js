@@ -373,6 +373,38 @@
       pending: items.filter(function (x) { return !getState(x.t, x.d); }).length };
   }
 
+  /* v64: Bloques del día, sin horas (pedido por el usuario el 9 dic: su horario cambia cada 2 semanas).
+     Cada ámbito es un bloque y van en un orden fijo (D.meta.blk.order; por defecto Formación → Salud → Proyectos → Tareas → Descanso).
+     El bloque actual es el primero que tiene tareas pendientes hoy y no se ha saltado. Solo para ese día, el usuario puede elegir otro
+     bloque o saltar uno (D.meta.blk.day = { d, cur, skip: [] }). Las fijadas no cuentan en ningún bloque (van aparte, arriba).
+     Solo calcula: no escribe datos. Lo usan la tarjeta de Hoy de la app y el widget. */
+  var BLK_DEF = ['formacion', 'salud', 'proyectos', 'tareas', 'descanso'];
+  function blockOrder(data) {
+    var o = data.meta && data.meta.blk && Array.isArray(data.meta.blk.order) ? data.meta.blk.order : BLK_DEF;
+    var ids = SCOPES.map(function (s) { return s.id; });
+    var out = o.filter(function (k, i) { return ids.indexOf(k) >= 0 && o.indexOf(k) === i; });
+    ids.forEach(function (k) { if (out.indexOf(k) < 0) out.push(k); });
+    return out;
+  }
+  function blocks(data, d) {
+    d = d || today();
+    var lv = listView(data, 'hoy'), all = layer(tasksOn(data, d).sort(sortWith(lv.o)));
+    var items = all.filter(function (x) { return !x.t.top; });
+    var bd = data.meta && data.meta.blk && data.meta.blk.day, day = bd && bd.d === d ? bd : null;
+    var skip = day && Array.isArray(day.skip) ? day.skip : [];
+    var list = blockOrder(data).map(function (k) {
+      var sc = scopeById(k), its = items.filter(function (x) { return x.t.scope === k; });
+      var pend = its.filter(function (x) { return !getState(x.t, x.d); });
+      return { k: k, name: sc.name, color: sc.color, total: its.length, done: its.length - pend.length, pend: pend, skip: skip.indexOf(k) >= 0 };
+    }).filter(function (b) { return b.total > 0; });
+    var cur = null;
+    if (day && day.cur) cur = list.filter(function (b) { return b.k === day.cur && b.pend.length; })[0] || null;
+    if (!cur) cur = list.filter(function (b) { return b.pend.length && !b.skip; })[0] || null;
+    var next = null;
+    if (cur) next = list.slice(list.indexOf(cur) + 1).filter(function (b) { return b.pend.length && !b.skip; })[0] || null;
+    return { list: list, cur: cur, next: next, top: all.filter(function (x) { return x.t.top && !getState(x.t, x.d); }) };
+  }
+
   /* ---------- Datos ---------- */
   function emptyData() { return { v: 1, tasks: [], log: {}, goals: [], meta: {} }; }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
@@ -453,7 +485,7 @@
 
   root.Core = {
     SCOPES: SCOPES, DEF_SCOPES: DEF_SCOPES, MAX_SCOPES: MAX_SCOPES, PALETTE: PALETTE, TEMPLATES: TEMPLATES, templateScopes: templateScopes,
-    applyPrefs: applyPrefs, normalize: normalize, layer: layer, listView: listView, sortWith: sortWith, overdue: overdue, listGroups: listGroups, hoyList: hoyList, PRIO_NAME: PRIO_NAME, pinTask: pinTask, unpin: unpin, ctxOf: ctxOf, regStart: regStart, scopeIndex: scopeIndex, GOAL_STATES: GOAL_STATES, KEY: KEY,
+    applyPrefs: applyPrefs, normalize: normalize, layer: layer, listView: listView, sortWith: sortWith, overdue: overdue, listGroups: listGroups, hoyList: hoyList, blocks: blocks, blockOrder: blockOrder, BLK_DEF: BLK_DEF, PRIO_NAME: PRIO_NAME, pinTask: pinTask, unpin: unpin, ctxOf: ctxOf, regStart: regStart, scopeIndex: scopeIndex, GOAL_STATES: GOAL_STATES, KEY: KEY,
     scopeById: scopeById, pad: pad, fmt: fmt, parse: parse, today: today, addDays: addDays,
     diffDays: diffDays, weekday: weekday, dim: dim, mondayOf: mondayOf, quarterOf: quarterOf,
     shiftQuarter: shiftQuarter, quarterStart: quarterStart, quarterEnd: quarterEnd, goalStart: goalStart, goalEnd: goalEnd,
