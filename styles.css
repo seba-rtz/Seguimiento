@@ -1004,10 +1004,11 @@ input:focus,select:focus{border-color:var(--accent)}
 .bchip{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:6px 10px;border-radius:14px;background:var(--card2);border:1px solid transparent;color:var(--text)}
 .bchip i{width:8px;height:8px;border-radius:50%;flex:none}
 .bchip span{color:var(--muted);font-size:12px}
-.bchip.on{color:var(--text)}
-.bchip.on span{color:var(--text)}
-.bchip.fin{opacity:.5}
-.bchip.skip{opacity:.6;text-decoration:line-through}
+.bchip.bon{color:var(--text)}
+.bchip.bon span{color:var(--text)}
+.bchip.bdone{opacity:.5}
+.bchip.bskip{opacity:.6;text-decoration:line-through}
+.bchip{position:relative;inset:auto} /* v65: nombres propios (antes «fin» chocaba con el círculo de Enfoque y tapaba la pantalla) */
 .bfoot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding-top:9px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
 .bfoot b{color:var(--text);font-weight:600}
 .blink{color:var(--accent);font-size:13px;flex:none}
