@@ -382,16 +382,16 @@
      (ui.blkView, no se guarda). Al volver a abrir Hoy o a la app, vuelve al bloque actual. «Saltar bloque» pasa al siguiente (solo hoy).
      La lógica está en core.js (C.blocks), la misma que usa el widget. */
   function blockCard(B) {
-    if (!B.list.length) return '';
+    // v66 (pedido por el usuario): salen TODOS los bloques en su orden, aunque no tengan tareas; «Saltar bloque» arriba a la derecha; sin línea «Ahora: …».
     var all = ui.blkView === 'all', vk = all ? '' : (ui.blkView || (B.cur ? B.cur.k : ''));
-    var chips = B.list.map(function (b) {
-      var fin = !b.pend.length, on = !all && vk === b.k, cur = B.cur && B.cur.k === b.k;
-      return '<button class="bchip' + (on ? ' bon' : '') + (fin ? ' bdone' : '') + (b.skip && !fin ? ' bskip' : '') + '" data-a="blkset" data-v="' + b.k + '"' +
-        (on ? ' style="background:' + b.color + '2e;border-color:' + b.color + '"' : cur ? ' style="border-color:' + b.color + '"' : '') + '><i style="background:' + b.color + '"></i>' + esc(b.name) + ' <span>' + (fin ? '✓' : b.done + '/' + b.total) + '</span></button>';
+    var chips = C.blockOrder(D).map(function (k) {
+      var b = B.list.filter(function (x) { return x.k === k; })[0], sc = C.scopeById(k);
+      var empty = !b, fin = b && !b.pend.length, on = !all && vk === k, cur = B.cur && B.cur.k === k;
+      return '<button class="bchip' + (on ? ' bon' : '') + (fin ? ' bdone' : '') + (empty ? ' bempty' : '') + (b && b.skip && !fin ? ' bskip' : '') + '" data-a="blkset" data-v="' + k + '"' +
+        (on ? ' style="background:' + sc.color + '2e;border-color:' + sc.color + '"' : cur ? ' style="border-color:' + sc.color + '"' : '') + '><i style="background:' + sc.color + '"></i>' + esc(sc.name) +
+        (empty ? '' : ' <span>' + (fin ? '✓' : b.done + '/' + b.total) + '</span>') + '</button>';
     }).join('') + '<button class="bchip' + (all ? ' bon' : '') + '" data-a="blkall">Todo</button>';
-    var foot = B.cur ? '<div class="bfoot"><span>Ahora: <b>' + esc(B.cur.name) + '</b>' + (B.next ? ' · luego ' + esc(B.next.name) : '') + '</span><button class="blink" data-a="blkskip" data-v="' + B.cur.k + '">Saltar bloque</button></div>'
-      : '<div class="bfoot"><span>' + (B.list.some(function (b) { return b.pend.length; }) ? 'Has saltado lo que queda. Toca un bloque para retomarlo.' : 'Bloques de hoy terminados.') + '</span></div>';
-    return '<div class="card bcard"><div class="bhead">Bloques de hoy</div><div class="bchips">' + chips + '</div>' + foot + '</div>';
+    return '<div class="card bcard"><div class="bhead"><span>Bloques de hoy</span>' + (B.cur ? '<button class="blink" data-a="blkskip" data-v="' + B.cur.k + '">Saltar bloque</button>' : '') + '</div><div class="bchips">' + chips + '</div></div>';
   }
   function blkDay() {
     var td = C.today();
@@ -443,7 +443,7 @@
     if (isT) {
       var B = C.blocks(D, td);
       h += blockCard(B);
-      bk = ui.blkView === 'all' ? '' : (ui.blkView && B.list.some(function (b) { return b.k === ui.blkView; }) ? ui.blkView : B.cur ? B.cur.k : '');
+      bk = ui.blkView === 'all' ? '' : (ui.blkView && C.blockOrder(D).indexOf(ui.blkView) >= 0 ? ui.blkView : B.cur ? B.cur.k : '');
       if (bk) {
         var inBk = function (x) { return x.t.top || x.t.scope === bk; };
         items = items.filter(inBk); od = od.filter(inBk);
@@ -1857,7 +1857,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 65</div>';
+    return h + '<div class="ver">Versión 66</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
