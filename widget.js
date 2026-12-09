@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v28 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v29 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -297,21 +297,22 @@ async function main() {
     if (!fShow.length && !n && empty) txt(w, empty, 14, GREY);
     w.addSpacer();
     if (GRID) { // v27: la semana crece para ocupar el hueco que dejan las tareas (filas de 13 a 26 pt)
-      const GH = Math.max(GRH, Math.min(26, GRH + Math.floor(Math.max(0, left + 10) / 5))), GF = Math.round(10 + (GH - GRH) * 0.25);
+      const GH = Math.max(GRH, Math.min(26, GRH + Math.floor(Math.max(0, left + 30) / 5))), GF = Math.round(10 + (GH - GRH) * 0.25);
       // v28 (opción A4 elegida por el usuario): sin nombres; las casillas vacías llevan un tono suave del color de su ámbito,
       // las hechas el color entero, hoy con borde naranja, y la racha a la derecha en su color (el 0 más apagado)
-      const monday = Core.mondayOf(today), RW = 24, CWd = Math.floor((CW - RW - 8 - 6 * 4) / 7);
+      const monday = Core.mondayOf(today), RW = 18, CWd = Math.floor((CW - 24 - RW - 8 - 6 * 4) / 7); // v29: fila centrada (margen igual a izquierda y derecha)
       SC.forEach(function (sc, k) {
-        const r = w.addStack(); r.centerAlignContent(); r.size = new Size(CW, GH);
+        const r = w.addStack(); r.centerAlignContent(); r.size = new Size(CW, GH); r.addSpacer();
         const g = r.addStack(); g.centerAlignContent(); g.spacing = 4;
         for (let i = 0; i < 7; i++) {
           const day = Core.addDays(monday, i), on = !!(D.log[day] && D.log[day][sc.id]), c = g.addStack();
           c.size = new Size(CWd, GH); c.cornerRadius = 4; c.backgroundColor = on ? new Color(sc.color) : new Color(sc.color, 0.16);
           if (day === today) { c.borderColor = ORANGE; c.borderWidth = 1.2; }
         }
-        r.addSpacer();
+        r.addSpacer(8);
         const q = r.addStack(); q.size = new Size(RW, GH); q.centerAlignContent(); q.addSpacer();
         const rk = Core.streak(D, sc.id, today); txt(q, String(rk), GF + 1, new Color(sc.color, rk ? 1 : 0.55), true);
+        q.addSpacer(); r.addSpacer();
         if (k < SC.length - 1) w.addSpacer(GRS);
       });
     }
