@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v32 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v33 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -288,26 +288,33 @@ async function main() {
     };
     const budget = H - used - 8 - GRIDH;
     let left = budget;
-    // Fijadas: cajita gris aparte
+    // v33 (pedido por el usuario): en el grande, el bloque de tareas mide SIEMPRE 5 líneas (5 tareas de una línea, o 4 si una ocupa dos),
+    // así la semana y el margen de abajo quedan iguales en todos los casos
+    const TB = 5 * LH + 4 * 9;
+    let linesLeft = 5, blockUsed = 0;
     const fShow = [];
-    fij.forEach(function (x) { const h = rowH(x, true); if (left - h - 21 >= 0) { fShow.push(x); left -= h; } });
+    if (GRID) fij.forEach(function (x) { const l = lines(x, tw(x) - 28); if (l + (fShow.length ? 0 : 1) <= linesLeft) { fShow.push(x); linesLeft -= l + (fShow.length === 1 ? 1 : 0); } });
+    else fij.forEach(function (x) { const h = rowH(x, true); if (left - h - 21 >= 0) { fShow.push(x); left -= h; } });
     if (fShow.length) {
       left -= 21;
       const box = w.addStack();
       box.layoutVertically(); box.size = new Size(CW, 0);
       box.backgroundColor = new Color('#ffffff', 0.08); box.cornerRadius = 12; box.setPadding(8, 10, 1, 10);
-      fShow.forEach(function (x) { row(box, x, CW - 20); box.addSpacer(7); });
-      w.addSpacer(12); left -= 12;
+      fShow.forEach(function (x) { row(box, x, CW - 20); box.addSpacer(7); blockUsed += lines(x, tw(x) - 28) * LH + 7; });
+      w.addSpacer(12); left -= 12; blockUsed += 21;
     }
     let n = 0;
     let stop = false;
-    const MAXT = fam === 'large' ? 5 : 99; // v32 (pedido por el usuario): hasta 5 tareas y sin «+N más»
-    list.forEach(function (x) { if (stop || n >= MAXT) return; const h = rowH(x, false); if (h <= left) { left -= h; row(w, x, CW); w.addSpacer(9); n++; } else stop = true; });
+    if (GRID) {
+      list.forEach(function (x) { if (stop || n >= 5) return; const l = lines(x, tw(x) - 8); if (l <= linesLeft) { linesLeft -= l; if (n) { w.addSpacer(9); blockUsed += 9; } row(w, x, CW); blockUsed += l * LH; n++; } else stop = true; });
+      if (fShow.length || n) w.addSpacer(Math.max(0, TB - blockUsed)); // relleno para que el bloque mida siempre lo mismo
+    } else list.forEach(function (x) { if (stop) return; const h = rowH(x, false); if (h <= left) { left -= h; row(w, x, CW); w.addSpacer(9); n++; } else stop = true; });
     if (!fShow.length && !n && empty) txt(w, empty, 14, GREY);
     w.addSpacer();
     if (GRID) { // v27: la semana crece para ocupar el hueco que dejan las tareas (filas de 13 a 26 pt)
       // v32: ya no crece con el hueco (la v30–v31 se pasaba de alto y el iPhone cortaba arriba y abajo); casillas bajas y alargadas
-      const GH = GRH, CH = 13;
+      // v33: la semana ocupa el hueco que queda debajo del bloque fijo de tareas (mismo tamaño siempre)
+      const GH = Math.max(GRH, Math.min(30, Math.floor((H - used - 8 - TB - 14 + 12) / 5))), CH = GH - 5;
       // v28 (opción A4 elegida por el usuario): sin nombres; las casillas vacías llevan un tono suave del color de su ámbito,
       // las hechas el color entero, hoy con borde naranja, y la racha a la derecha en su color (el 0 más apagado)
       // v29: fila centrada; v30: más holgura (el iPhone apretaba el número de racha hasta dejarlo en una rayita)
@@ -317,7 +324,7 @@ async function main() {
         const g = r.addStack(); g.centerAlignContent(); g.spacing = 4;
         for (let i = 0; i < 7; i++) {
           const day = Core.addDays(monday, i), on = !!(D.log[day] && D.log[day][sc.id]), c = g.addStack();
-          c.size = new Size(CWd, CH); c.cornerRadius = 3; c.backgroundColor = on ? new Color(sc.color) : new Color(sc.color, 0.16);
+          c.size = new Size(CWd, CH); c.cornerRadius = 4; c.backgroundColor = on ? new Color(sc.color) : new Color(sc.color, 0.16);
           if (day === today) { c.borderColor = ORANGE; c.borderWidth = 1.2; }
         }
         r.addSpacer(6);
