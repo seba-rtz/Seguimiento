@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v36 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v37 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -323,7 +323,7 @@ async function main() {
       // (medido en sus capturas: ancho útil ~360). La cuadrícula empieza donde las tareas y acaba a 34 pt del borde útil;
       // el número de racha va pegado a la derecha (a 7 pt), entre la cuadrícula y el borde.
       const CWR = (sw >= 428 ? 384 : W) - 24;
-      const monday = Core.mondayOf(today), CWd = Math.floor((CWR - 34 - 12 - 6 * 4) / 7); // v36: empieza donde acaba la rayita de color (alineada con el texto)
+      const monday = Core.mondayOf(today), CWd = Math.floor((CWR - 12 - 22 - 10 - 12 - 6 * 4) / 7); // v36: empieza donde acaba la rayita de color; v37: mismo margen (24 pt) a la izquierda, entre casillas y número, y del número al borde
       SC.forEach(function (sc, k) {
         const r = w.addStack(); r.centerAlignContent(); r.size = new Size(0, GH); r.addSpacer(12);
         const g = r.addStack(); g.centerAlignContent(); g.spacing = 4;
@@ -334,7 +334,7 @@ async function main() {
         }
         r.addSpacer();
         const rk = Core.streak(D, sc.id, today); txt(r, String(rk), 15, new Color(sc.color, rk ? 1 : 0.6), true); // tamaño fijo, sin encoger
-        r.addSpacer(7);
+        r.addSpacer(12);
         if (k < SC.length - 1) w.addSpacer(GRS);
       });
     }
