@@ -386,9 +386,9 @@
     var all = ui.blkView === 'all', vk = all ? '' : (ui.blkView || (B.cur ? B.cur.k : ''));
     var chips = B.list.map(function (b) {
       var fin = !b.pend.length, on = !all && vk === b.k, cur = B.cur && B.cur.k === b.k;
-      return '<button class="bchip' + (on ? ' on' : '') + (fin ? ' fin' : '') + (b.skip && !fin ? ' skip' : '') + '" data-a="blkset" data-v="' + b.k + '"' +
+      return '<button class="bchip' + (on ? ' bon' : '') + (fin ? ' bdone' : '') + (b.skip && !fin ? ' bskip' : '') + '" data-a="blkset" data-v="' + b.k + '"' +
         (on ? ' style="background:' + b.color + '2e;border-color:' + b.color + '"' : cur ? ' style="border-color:' + b.color + '"' : '') + '><i style="background:' + b.color + '"></i>' + esc(b.name) + ' <span>' + (fin ? '✓' : b.done + '/' + b.total) + '</span></button>';
-    }).join('') + '<button class="bchip' + (all ? ' on' : '') + '" data-a="blkall">Todo</button>';
+    }).join('') + '<button class="bchip' + (all ? ' bon' : '') + '" data-a="blkall">Todo</button>';
     var foot = B.cur ? '<div class="bfoot"><span>Ahora: <b>' + esc(B.cur.name) + '</b>' + (B.next ? ' · luego ' + esc(B.next.name) : '') + '</span><button class="blink" data-a="blkskip" data-v="' + B.cur.k + '">Saltar bloque</button></div>'
       : '<div class="bfoot"><span>' + (B.list.some(function (b) { return b.pend.length; }) ? 'Has saltado lo que queda. Toca un bloque para retomarlo.' : 'Bloques de hoy terminados.') + '</span></div>';
     return '<div class="card bcard"><div class="bhead">Bloques de hoy</div><div class="bchips">' + chips + '</div>' + foot + '</div>';
@@ -1857,7 +1857,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 64</div>';
+    return h + '<div class="ver">Versión 65</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
