@@ -109,7 +109,7 @@
     var tl = $('tl');
     if (tl && ui.tlScroll) { ui.tlScroll = false; var sm = $('main'); sm.scrollTop = Math.max(0, tl.getBoundingClientRect().top - sm.getBoundingClientRect().top + sm.scrollTop + ui.tlFocus / 60 * HH - 330); }
   }
-  function go(v) { if (v === 'buzon') { inbOpen = {}; ui.iblk = { act: 1 }; } if (v === 'hoy') { ui.hoyDate = null; ui.hoyCal = 0; } ui.view = v; ui.tlScroll = true; render(); $('main').scrollTop = 0; }
+  function go(v) { if (v === 'buzon') { inbOpen = {}; ui.iblk = { act: 1 }; } if (v === 'hoy') { ui.hoyDate = null; ui.hoyCal = 0; ui.blkView = null; } ui.view = v; ui.tlScroll = true; render(); $('main').scrollTop = 0; }
   /* ---------- Hoja inferior ---------- */
   // La hoja se ajusta a la parte visible de la pantalla (si sale el teclado del iPhone, queda encima de él).
   function positionSheet() {
@@ -377,6 +377,54 @@
     return h + '</div></div>';
   }
 
+  /* v64: Bloques del día (sin horas; pedido por el usuario el 9 dic). Tarjeta arriba de Hoy: un chip por bloque con hechas/total y, al final, «Todo».
+     Tocar un bloque lo hace el actual solo hoy (D.meta.blk.day, también en el widget) y la lista enseña ese bloque; «Todo» solo cambia lo que ves
+     (ui.blkView, no se guarda). Al volver a abrir Hoy o a la app, vuelve al bloque actual. «Saltar bloque» pasa al siguiente (solo hoy).
+     La lógica está en core.js (C.blocks), la misma que usa el widget. */
+  function blockCard(B) {
+    if (!B.list.length) return '';
+    var all = ui.blkView === 'all', vk = all ? '' : (ui.blkView || (B.cur ? B.cur.k : ''));
+    var chips = B.list.map(function (b) {
+      var fin = !b.pend.length, on = !all && vk === b.k, cur = B.cur && B.cur.k === b.k;
+      return '<button class="bchip' + (on ? ' on' : '') + (fin ? ' fin' : '') + (b.skip && !fin ? ' skip' : '') + '" data-a="blkset" data-v="' + b.k + '"' +
+        (on ? ' style="background:' + b.color + '2e;border-color:' + b.color + '"' : cur ? ' style="border-color:' + b.color + '"' : '') + '><i style="background:' + b.color + '"></i>' + esc(b.name) + ' <span>' + (fin ? '✓' : b.done + '/' + b.total) + '</span></button>';
+    }).join('') + '<button class="bchip' + (all ? ' on' : '') + '" data-a="blkall">Todo</button>';
+    var foot = B.cur ? '<div class="bfoot"><span>Ahora: <b>' + esc(B.cur.name) + '</b>' + (B.next ? ' · luego ' + esc(B.next.name) : '') + '</span><button class="blink" data-a="blkskip" data-v="' + B.cur.k + '">Saltar bloque</button></div>'
+      : '<div class="bfoot"><span>' + (B.list.some(function (b) { return b.pend.length; }) ? 'Has saltado lo que queda. Toca un bloque para retomarlo.' : 'Bloques de hoy terminados.') + '</span></div>';
+    return '<div class="card bcard"><div class="bhead">Bloques de hoy</div><div class="bchips">' + chips + '</div>' + foot + '</div>';
+  }
+  function blkDay() {
+    var td = C.today();
+    D.meta.blk = D.meta.blk && typeof D.meta.blk === 'object' ? D.meta.blk : {};
+    if (!D.meta.blk.day || D.meta.blk.day.d !== td) D.meta.blk.day = { d: td, cur: '', skip: [] };
+    if (!Array.isArray(D.meta.blk.day.skip)) D.meta.blk.day.skip = [];
+    return D.meta.blk.day;
+  }
+  function blkSet(k) {
+    var B = C.blocks(D, C.today()), b = B.list.filter(function (x) { return x.k === k; })[0];
+    ui.blkView = k;
+    if (b && b.pend.length && !(B.cur && B.cur.k === k)) { var day = blkDay(); day.cur = k; day.skip = day.skip.filter(function (x) { return x !== k; }); save(); }
+    render();
+  }
+  function blkSkip(k) { var day = blkDay(); if (day.skip.indexOf(k) < 0) day.skip.push(k); if (day.cur === k) day.cur = ''; ui.blkView = null; save(); render(); }
+  function openBlkPrefs() {
+    var o = C.blockOrder(D);
+    var h = '<h2>Bloques del día</h2><div class="note" style="margin:0 0 10px">Cada ámbito es un bloque. El widget y Hoy te enseñan el primer bloque con tareas pendientes, en este orden, sin mirar la hora. Las tareas fijadas van siempre aparte, arriba.</div><div class="card set">' +
+      o.map(function (k, i) {
+        var sc = C.scopeById(k);
+        return '<div class="mr bord"><span class="mt"><b><i class="sw" style="background:' + sc.color + ';width:10px;height:10px;margin-right:8px"></i>' + esc(sc.name) + '</b></span>' +
+          '<button class="bmv" data-a="pblkmv" data-v="' + k + '|-1"' + (i ? '' : ' disabled') + ' aria-label="Subir">↑</button><button class="bmv" data-a="pblkmv" data-v="' + k + '|1"' + (i < o.length - 1 ? '' : ' disabled') + ' aria-label="Bajar">↓</button></div>';
+      }).join('') + '</div><div class="actions"><button class="btn primary" data-a="close">Hecho</button></div>';
+    openSheet(h);
+  }
+  function blkMove(v) {
+    var p = String(v).split('|'), o = C.blockOrder(D).slice(), i = o.indexOf(p[0]), j = i + (+p[1]);
+    if (i < 0 || j < 0 || j >= o.length) return;
+    o.splice(i, 1); o.splice(j, 0, p[0]);
+    D.meta.blk = D.meta.blk && typeof D.meta.blk === 'object' ? D.meta.blk : {};
+    D.meta.blk.order = o; save(); render(true); openBlkPrefs();
+  }
+
   function viewHoy() {
     // v42: al tocar el título se despliega un calendario para ver otro día; «Volver a hoy» regresa
     var now = C.today(), td = ui.hoyDate && ui.hoyDate !== now ? ui.hoyDate : now, isT = td === now;
@@ -390,10 +438,21 @@
     if (!isT) h += '<button class="btn block backtoday" data-a="hoyback">‹ Volver a hoy</button>';
     h += lvSeg('hoy');
     if (lvMode('hoy') === 'cal') return h + (od.length ? '<div class="note" style="margin:0 4px 8px">' + (od.length === 1 ? '1 tarea atrasada' : od.length + ' tareas atrasadas') + ': las ves en «Lista».</div>' : '') + timeline(td);
+    // v64: bloques del día. La lista de hoy enseña el bloque que estás viendo (por defecto el actual): sus tareas y las fijadas; «Todo» = todo el día.
+    var bk = '';
+    if (isT) {
+      var B = C.blocks(D, td);
+      h += blockCard(B);
+      bk = ui.blkView === 'all' ? '' : (ui.blkView && B.list.some(function (b) { return b.k === ui.blkView; }) ? ui.blkView : B.cur ? B.cur.k : '');
+      if (bk) {
+        var inBk = function (x) { return x.t.top || x.t.scope === bk; };
+        items = items.filter(inBk); od = od.filter(inBk);
+      }
+    }
     CL_ON = true;
     if (od.length) h += '<div class="sec">Atrasadas</div><div class="sg">' + list(od, true) + '</div>';
     var hv = vs('hoy');
-    if (hv.g === 'none') h += '<div class="sec"><span>' + (isT ? 'Tareas de hoy' : 'Tareas de este día') + '</span></div>';
+    if (hv.g === 'none') h += '<div class="sec"><span>' + (bk ? esc(C.scopeById(bk).name) + ' y fijadas' : isT ? 'Tareas de hoy' : 'Tareas de este día') + '</span></div>';
     h += renderList('hoy', items, false, hv.hd && items.length ? 'No te quedan tareas pendientes hoy.' : isT ? 'No hay tareas para hoy.' : 'No hay tareas este día.');
     CL_ON = false;
     h += '<div class="note">Mantén pulsada una tarea y arrástrala para ordenarla dentro de su día: se queda donde la dejes. Todo lo demás, también lo nuevo, se ordena solo: primero por ámbito (' + C.SCOPES.map(function (x) { return esc(x.name); }).join(', ') + ') y dentro por prioridad.</div>';
@@ -1781,7 +1840,7 @@
       (secOn('enfoque') ? mrow({ a: 'pfocus', i: 'timer', c: '#ff7a21', t: 'Enfoque', sub: 'Duraciones ' + pomoPre().join(' · ') + ' min · descanso ' + FD().brk + ' min' }) : '') +
       (secOn('objetivos') ? mrow({ a: 'preg', i: 'flag', c: '#ff4d4d', t: 'Registro de cumplimiento', sub: 'Cuenta desde el ' + longDate(C.regStart(D)).replace(/^\S+ /, '') + ' de ' + C.regStart(D).slice(0, 4) }) : '') +
       (secOn('gestor') ? mrow({ a: 'moset', i: 'wallet', c: '#2ec4b6', t: 'Gestor', sub: 'Día de cobro, reparto y subcategorías' }) : '') + '</div>';
-    h += '<div class="sec">Tu día</div><div class="card set">' + mrow({ a: 'zones', i: 'sliders', c: '#34c759', t: 'Zonas del día', sub: !nz && zoneBackup() ? 'Hay una copia con tus zonas: toca para recuperarlas' : 'Franjas de color en el «Horario»', val: nz || '' }) + '</div>';
+    h += '<div class="sec">Tu día</div><div class="card set">' + mrow({ a: 'pblk', i: 'grid', c: '#ff7a21', t: 'Bloques del día', sub: C.blockOrder(D).map(function (k) { return esc(C.scopeById(k).name); }).join(' → ') }) + mrow({ a: 'zones', i: 'sliders', c: '#34c759', t: 'Zonas del día', sub: !nz && zoneBackup() ? 'Hay una copia con tus zonas: toca para recuperarlas' : 'Franjas de color en el «Horario»', val: nz || '' }) + '</div>';
     if (email) {
       var gev = G.err ? esc(G.err) : G.at ? G.events.length + ' eventos · ' + hm(new Date(G.at).getHours() * 60 + new Date(G.at).getMinutes()) : 'Pendiente de cargar';
       h += '<div class="sec">Calendarios y avisos</div><div class="card set">' +
@@ -1798,7 +1857,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 63</div>';
+    return h + '<div class="ver">Versión 64</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -2624,6 +2683,7 @@
   }, 1000);
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState !== 'visible') return;
+    if (ui.blkView && ui.view === 'hoy') { ui.blkView = null; render(); } // v64: al volver a la app, Hoy enseña el bloque actual
     if (focusCheck(false)) render();
     if (D.focus && D.focus.run && !D.focus.run.pz && ui.view === 'enfoque') wake(true);
     if (ui.view === 'entreno' && D.gym && D.gym.cur) { wake(true); render(); }
@@ -4099,6 +4159,11 @@
       case 'plookt': if (v) D.meta.theme = v; else delete D.meta.theme; applyLook(); save(); render(true); openLook(); break;
       case 'plookreset': delete D.meta.accent; delete D.meta.theme; applyLook(); save(); render(true); openLook(); break;
       case 'psecs': openSecs(); break;
+      case 'pblk': openBlkPrefs(); break;
+      case 'pblkmv': blkMove(v); break;
+      case 'blkset': blkSet(v); break;
+      case 'blkall': ui.blkView = 'all'; render(); break;
+      case 'blkskip': blkSkip(v); break;
       case 'psec': toggleSec(v); break;
       case 'psecsave': saveSecs(); break;
       case 'pfocus': openFocusPrefs(); break;
