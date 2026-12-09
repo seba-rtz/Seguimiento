@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v24 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v25 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -182,39 +182,52 @@ async function main() {
     if (big && done.length && !HL.v.hd) txt(w, '✓ ' + (done.length === 1 ? '1 completada' : done.length + ' completadas'), 12, GREY);
   }
 
-  /* v24 (pedido por el usuario el 9 dic): widget de Tareas «enfocado». Menos tareas y más claras:
-     cabecera «Hoy» + fecha larga; título con la zona del momento, barra del tiempo que ha pasado y «hasta las …» apagado;
-     arriba, en una cajita gris, las tareas FIJADAS (de cualquier ámbito); debajo, solo las tareas de hoy del ámbito de la zona.
-     Cada fila: barra del color del ámbito, título completo (hasta 2 líneas, letra grande) y la hora al final. Sin atrasadas, sin «+N más»
-     (salen las que caben). Si la zona actual no tiene tareas, o no hay zona (o es sueño), se enseña la siguiente zona de hoy que tenga tareas
-     («Luego: …»); si no hay ninguna, el resto de tareas de hoy. Orden: el de la pantalla Hoy (Core.hoyList). */
+  /* v25 (9 dic, con la app v64): widget de Tareas por BLOQUES del día, sin horas (Core.blocks, en core.js; el mismo cálculo que la tarjeta de Hoy).
+     Cabecera «Hoy» + fecha larga; título = bloque actual (el primero, en el orden de Ajustes › Bloques del día, con tareas pendientes y no saltado);
+     barra = tareas hechas del bloque / total; debajo, apagado, «2 de 5 hechas · luego Salud». Arriba, en una cajita gris, las FIJADAS (de cualquier
+     ámbito; p. ej. la rutina de mañana). Debajo, las pendientes del bloque. Fila: barra del color del ámbito, título completo (hasta 2 líneas, 16 pt)
+     y la hora al final. Sin atrasadas ni «+N más» (salen las que caben). Bloques terminados o saltados: lo dice en el título.
+     Si la copia guardada de core.js es antigua (sin Core.blocks), funciona como la v24 (zona del momento). */
   function foco() {
-    const HL = Core.hoyList ? Core.hoyList(D, today) : null;
-    let pend = [];
-    if (HL) HL.groups.forEach(function (g) { pend = pend.concat(g.items); });
-    else pend = Core.layer(Core.tasksOn(D, today)).filter(function (x) { return !Core.getState(x.t, x.d); });
-    const fij = pend.filter(function (x) { return x.t.top; }), rest = pend.filter(function (x) { return !x.t.top; });
-    const now = new Date(), mNow = now.getHours() * 60 + now.getMinutes();
-    const hm = function (m) { return m >= 1440 ? 'medianoche' : 'las ' + Core.pad(Math.floor(m / 60)) + ':' + Core.pad(m % 60); };
-    const ofScope = function (k) { return rest.filter(function (x) { return x.t.scope === k; }); };
-    // Qué zona se enseña
-    let Z = null; // { k, s, e, now: true/false, items }
-    if (zn && zn.z.k !== 'sueno' && ofScope(zn.z.k).length) Z = { k: zn.z.k, s: zn.s, e: zn.e, now: true, items: ofScope(zn.z.k) };
-    if (!Z && Core.zonesOn) {
-      Core.zonesOn(D, today).forEach(function (x) {
-        if (Z || x.z.k === 'sueno' || x.s <= mNow || (zn && x.z.k === zn.z.k)) return;
-        if (ofScope(x.z.k).length) Z = { k: x.z.k, s: x.s, e: x.e, now: false, items: ofScope(x.z.k) };
-      });
+    let fij = [], list = [], Z = null, empty = ''; // Z: { title, color, k (0–1 de la barra), sub, soft }
+    if (Core.blocks) {
+      const B = Core.blocks(D, today);
+      fij = B.top;
+      if (B.cur) {
+        list = B.cur.pend;
+        Z = { title: B.cur.name, color: B.cur.color, k: B.cur.total ? B.cur.done / B.cur.total : 0,
+          sub: B.cur.done + ' de ' + B.cur.total + (B.cur.total === 1 ? ' hecha' : ' hechas') + (B.next ? ' · luego ' + B.next.name : ''), soft: false };
+      } else if (B.list.length) {
+        const sk = B.list.filter(function (b) { return b.pend.length; });
+        Z = sk.length ? { title: 'Bloques saltados', color: '#8d8d96', k: 0, sub: 'Quedan: ' + sk.map(function (b) { return b.name; }).join(', '), soft: true }
+          : { title: 'Todo hecho por hoy', color: '#34c759', k: 1, sub: B.list.length === 1 ? '1 bloque terminado' : B.list.length + ' bloques terminados', soft: false };
+      } else empty = 'No hay tareas para hoy.';
+    } else { // core.js antiguo: como la v24 (zona del momento)
+      const HL = Core.hoyList ? Core.hoyList(D, today) : null;
+      let pend = [];
+      if (HL) HL.groups.forEach(function (g) { pend = pend.concat(g.items); });
+      else pend = Core.layer(Core.tasksOn(D, today)).filter(function (x) { return !Core.getState(x.t, x.d); });
+      fij = pend.filter(function (x) { return x.t.top; });
+      const rest = pend.filter(function (x) { return !x.t.top; });
+      const now = new Date(), mNow = now.getHours() * 60 + now.getMinutes();
+      const hm = function (m) { return m >= 1440 ? 'medianoche' : 'las ' + Core.pad(Math.floor(m / 60)) + ':' + Core.pad(m % 60); };
+      const ofScope = function (k) { return rest.filter(function (x) { return x.t.scope === k; }); };
+      let z = null;
+      if (zn && ofScope(zn.z.k).length) z = { k: zn.z.k, s: zn.s, e: zn.e, now: true };
+      if (!z && Core.zonesOn) Core.zonesOn(D, today).forEach(function (x) { if (!z && x.z.k !== 'sueno' && x.s > mNow && ofScope(x.z.k).length) z = { k: x.z.k, s: x.s, e: x.e, now: false }; });
+      if (z) {
+        const sc = Core.scopeById(z.k);
+        list = ofScope(z.k);
+        Z = { title: (z.now ? '' : 'Luego: ') + sc.name, color: sc.color, k: z.now ? Math.max(0, Math.min(1, (mNow - z.s) / Math.max(1, z.e - z.s))) : 0,
+          sub: z.now ? 'hasta ' + hm(z.e) : 'desde ' + hm(z.s) + ' hasta ' + hm(z.e), soft: !z.now };
+      } else { list = rest; if (!pend.length) empty = 'No te quedan tareas pendientes hoy.'; }
     }
-    if (!Z && zn && zn.z.k !== 'sueno') Z = { k: zn.z.k, s: zn.s, e: zn.e, now: true, items: [] }; // zona actual sin tareas y nada después
-    const sc0 = Z ? Core.scopeById(Z.k) : null;
-    if (Z) { // el tono de arriba, del color de la zona que se enseña
+    if (Z) { // el tono de arriba, del color del bloque
       const gr = new LinearGradient();
-      gr.colors = [new Color(mix(sc0.color, Z.now ? 0.3 : 0.18)), new Color('#121214')];
+      gr.colors = [new Color(mix(Z.color, Z.soft ? 0.18 : 0.3)), new Color('#121214')];
       gr.locations = [0, 0.55]; gr.startPoint = new Point(0, 0); gr.endPoint = new Point(0, 1);
       w.backgroundGradient = gr;
     }
-    const list = Z && Z.items.length ? Z.items : (Z ? [] : rest);
     const CW = W - 24; // ancho útil (relleno de 12 a cada lado)
     const H = fam === 'large' ? Math.round(W * 1.05) : Math.round(W * 0.47);
     const FS = fam === 'large' ? 16 : 14, LH = Math.round(FS * 1.3);
@@ -230,19 +243,18 @@ async function main() {
     if (res.stale) txt(head, 'sin conexión', 11, GREY);
     let used = 24;
 
-    // Zona: título, barra del tiempo y «hasta las …»
+    // Bloque: título, barra (tareas hechas) y línea apagada
     if (Z) {
-      const zc = sc0.color;
+      const zc = Z.color;
       w.addSpacer(fam === 'large' ? 8 : 4);
-      txt(w, (Z.now ? '' : 'Luego: ') + sc0.name, fam === 'large' ? 22 : 18, TXT, true);
+      txt(w, Z.title, fam === 'large' ? 22 : 18, TXT, true);
       w.addSpacer(5);
       const track = w.addStack();
       track.size = new Size(CW, 3); track.cornerRadius = 1.5; track.backgroundColor = new Color(mix(zc, 0.22));
-      const k = Z.now ? Math.max(0, Math.min(1, (mNow - Z.s) / Math.max(1, Z.e - Z.s))) : 0;
-      if (k > 0) { const fill = track.addStack(); fill.size = new Size(Math.max(3, Math.round(CW * k)), 3); fill.cornerRadius = 1.5; fill.backgroundColor = new Color(zc); }
+      if (Z.k > 0) { const fill = track.addStack(); fill.size = new Size(Math.max(3, Math.round(CW * Math.min(1, Z.k))), 3); fill.cornerRadius = 1.5; fill.backgroundColor = new Color(zc); }
       track.addSpacer();
       w.addSpacer(4);
-      txt(w, Z.now ? 'hasta ' + hm(Z.e) : 'desde ' + hm(Z.s) + ' hasta ' + hm(Z.e), 11, new Color(mix(zc, 0.35, '6a6a70')));
+      txt(w, Z.sub, 11, new Color(mix(zc, 0.35, '6a6a70')));
       used += fam === 'large' ? 62 : 52;
     }
     w.addSpacer(fam === 'large' ? 12 : 7);
@@ -279,9 +291,7 @@ async function main() {
     }
     let n = 0;
     list.forEach(function (x) { const h = rowH(x, false); if (h <= left) { left -= h; row(w, x, CW); w.addSpacer(9); n++; } else left = -1; });
-    if (!fShow.length && !n) {
-      txt(w, Z && !Z.items.length ? 'Nada pendiente de ' + sc0.name + '.' : (HL && HL.items.length ? 'No te quedan tareas pendientes hoy.' : 'No hay tareas para hoy.'), 14, GREY);
-    } else if (!n && Z && !Z.items.length) txt(w, 'Nada pendiente de ' + sc0.name + '.', 13, GREY);
+    if (!fShow.length && !n && empty) txt(w, empty, 14, GREY);
     w.addSpacer();
   }
 
