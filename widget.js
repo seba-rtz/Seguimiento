@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v33 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v34 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -314,7 +314,7 @@ async function main() {
     if (GRID) { // v27: la semana crece para ocupar el hueco que dejan las tareas (filas de 13 a 26 pt)
       // v32: ya no crece con el hueco (la v30–v31 se pasaba de alto y el iPhone cortaba arriba y abajo); casillas bajas y alargadas
       // v33: la semana ocupa el hueco que queda debajo del bloque fijo de tareas (mismo tamaño siempre)
-      const GH = Math.max(GRH, Math.min(30, Math.floor((H - used - 8 - TB - 14 + 12) / 5))), CH = GH - 5;
+      const GH = Math.max(GRH, Math.min(30, Math.floor((H - used - 8 - TB - 14 + 6) / 5))), CH = GH - 5; // v34: margen de abajo ×1,5 (pedido por el usuario)
       // v28 (opción A4 elegida por el usuario): sin nombres; las casillas vacías llevan un tono suave del color de su ámbito,
       // las hechas el color entero, hoy con borde naranja, y la racha a la derecha en su color (el 0 más apagado)
       // v29: fila centrada; v30: más holgura (el iPhone apretaba el número de racha hasta dejarlo en una rayita)
