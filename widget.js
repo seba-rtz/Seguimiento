@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v30 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v31 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -263,16 +263,23 @@ async function main() {
 
     // Altura aproximada de una fila (para enseñar solo las que caben, sin cortar)
     const tw = function (x) { return CW - 4 - 8 - (x.t.time ? 50 : 0); };
-    const lines = function (x, wdt) { return Math.min(2, Math.max(1, Math.ceil(String(x.t.title).length * FS * 0.54 / wdt))); };
-    const rowH = function (x, inBox) { return lines(x, tw(x) - (inBox ? 20 : 0)) * LH + 9; };
+    // v31: en el iPhone el texto de una pila horizontal no pasa solo a la 2.ª línea (sale cortado con «…»), así que se parte a mano por palabras
+    const split = function (s, wdt) {
+      const max = Math.max(8, Math.floor(wdt / (FS * 0.5))), ws = String(s).split(' ');
+      let a = '';
+      while (ws.length && (a ? a.length + 1 + ws[0].length : ws[0].length) <= max) a += (a ? ' ' : '') + ws.shift();
+      if (!a) return [String(s)];
+      return ws.length ? [a, ws.join(' ')] : [a];
+    };
+    const lines = function (x, wdt) { return split(x.t.title, wdt).length; };
+    const rowH = function (x, inBox) { return lines(x, tw(x) - 8 - (inBox ? 20 : 0)) * LH + 9; };
     const row = function (parent, x, rw) {
       const t = x.t, sc = Core.scopeById(t.scope), r = parent.addStack();
       r.topAlignContent(); r.spacing = 8; r.size = new Size(rw, 0);
       const bs = r.addStack(); bs.layoutVertically(); bs.addSpacer(Math.round((LH - 18) / 2));
       const bar = bs.addStack(); bar.size = new Size(4, 18); bar.cornerRadius = 2; bar.backgroundColor = new Color(sc.color);
-      // v30: el texto va en una caja de ancho fijo para que pase a la segunda línea en vez de cortarse con «…»
-      const tb = r.addStack(); tb.layoutVertically(); tb.size = new Size(rw - 12 - (t.time ? 50 : 0), 0);
-      const tt = tb.addText(String(t.title)); tt.font = Font.systemFont(FS); tt.textColor = TXT; tt.lineLimit = 2;
+      const tb = r.addStack(); tb.layoutVertically();
+      split(t.title, rw - 20 - (t.time ? 50 : 0)).forEach(function (ln) { const tt = tb.addText(ln); tt.font = Font.systemFont(FS); tt.textColor = TXT; tt.lineLimit = 1; });
       r.addSpacer();
       if (t.time) {
         const hs = r.addStack(); hs.layoutVertically(); hs.addSpacer(Math.round((LH - 15) / 2));
@@ -304,7 +311,7 @@ async function main() {
       // v28 (opción A4 elegida por el usuario): sin nombres; las casillas vacías llevan un tono suave del color de su ámbito,
       // las hechas el color entero, hoy con borde naranja, y la racha a la derecha en su color (el 0 más apagado)
       // v29: fila centrada; v30: más holgura (el iPhone apretaba el número de racha hasta dejarlo en una rayita)
-      const monday = Core.mondayOf(today), RW = 22, CWd = Math.floor((CW - 56 - RW - 8 - 6 * 4) / 7);
+      const monday = Core.mondayOf(today), RW = 24, CWd = Math.floor((CW - 36 - RW - 8 - 6 * 4) / 7);
       SC.forEach(function (sc, k) {
         const r = w.addStack(); r.centerAlignContent(); r.addSpacer();
         const g = r.addStack(); g.centerAlignContent(); g.spacing = 4;
@@ -315,7 +322,7 @@ async function main() {
         }
         r.addSpacer(8);
         const q = r.addStack(); q.size = new Size(RW, GH); q.centerAlignContent(); q.addSpacer();
-        const rk = Core.streak(D, sc.id, today); const rt = txt(q, String(rk), GF + 1, new Color(sc.color, rk ? 1 : 0.55), true);
+        const rk = Core.streak(D, sc.id, today); const rt = txt(q, String(rk), Math.max(15, GF + 3), new Color(sc.color, rk ? 1 : 0.55), true);
         if (rt) { rt.lineLimit = 1; rt.minimumScaleFactor = 0.6; }
         q.addSpacer(); r.addSpacer();
         if (k < SC.length - 1) w.addSpacer(GRS);
