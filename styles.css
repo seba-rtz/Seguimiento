@@ -1016,3 +1016,10 @@ input:focus,select:focus{border-color:var(--accent)}
 .mr.bord{cursor:default}
 .bmv{flex:none;width:36px;height:32px;border-radius:10px;background:var(--card2);color:var(--text);margin-left:6px;font-size:16px}
 .bmv:disabled{opacity:.3}
+
+/* v67: registro de la semana en formato A4 (sin nombres; vacías con un tono de su color; racha en color, tocarla = editar lo que repasas) */
+.grid.wka4{grid-template-columns:repeat(7,1fr) 30px}
+.wka4 .cell{background:color-mix(in srgb,var(--c) 16%,transparent);height:34px}
+.wka4 .cell.on{background:var(--c)}
+.wka4 .tot{font:inherit;font-weight:700;font-size:16px;color:var(--c);text-align:center;padding:0;background:none;border:0}
+.wka4 .tot.z{color:var(--c);opacity:.55;font-weight:700}
