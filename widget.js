@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v34 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v35 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -318,19 +318,22 @@ async function main() {
       // v28 (opción A4 elegida por el usuario): sin nombres; las casillas vacías llevan un tono suave del color de su ámbito,
       // las hechas el color entero, hoy con borde naranja, y la racha a la derecha en su color (el 0 más apagado)
       // v29: fila centrada; v30: más holgura (el iPhone apretaba el número de racha hasta dejarlo en una rayita)
-      const monday = Core.mondayOf(today), RW = 30, CWd = Math.floor((CW - 18 - RW - 6 - 6 * 4) / 7);
+      // v35 (pedido por el usuario con una captura): en su iPhone 15 Plus (iOS 26) el widget grande mide ~384 pt de ancho, no 364
+      // (medido en sus capturas: ancho útil ~360). La cuadrícula empieza donde las tareas y acaba a 34 pt del borde útil;
+      // el número de racha va pegado a la derecha (a 7 pt), entre la cuadrícula y el borde.
+      const CWR = (sw >= 428 ? 384 : W) - 24;
+      const monday = Core.mondayOf(today), CWd = Math.floor((CWR - 34 - 6 * 4) / 7);
       SC.forEach(function (sc, k) {
-        const r = w.addStack(); r.centerAlignContent(); r.addSpacer();
+        const r = w.addStack(); r.centerAlignContent(); r.size = new Size(0, GH);
         const g = r.addStack(); g.centerAlignContent(); g.spacing = 4;
         for (let i = 0; i < 7; i++) {
           const day = Core.addDays(monday, i), on = !!(D.log[day] && D.log[day][sc.id]), c = g.addStack();
           c.size = new Size(CWd, CH); c.cornerRadius = 4; c.backgroundColor = on ? new Color(sc.color) : new Color(sc.color, 0.16);
           if (day === today) { c.borderColor = ORANGE; c.borderWidth = 1.2; }
         }
-        r.addSpacer(6);
-        const q = r.addStack(); q.size = new Size(RW, GH); q.centerAlignContent(); q.addSpacer();
-        const rk = Core.streak(D, sc.id, today); txt(q, String(rk), 15, new Color(sc.color, rk ? 1 : 0.6), true); // v32: tamaño fijo, sin encoger
-        q.addSpacer(); r.addSpacer();
+        r.addSpacer();
+        const rk = Core.streak(D, sc.id, today); txt(r, String(rk), 15, new Color(sc.color, rk ? 1 : 0.6), true); // tamaño fijo, sin encoger
+        r.addSpacer(7);
         if (k < SC.length - 1) w.addSpacer(GRS);
       });
     }
