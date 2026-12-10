@@ -58,7 +58,13 @@
     var d = C.parse(s);
     return d.getDate() + ' ' + MESES[d.getMonth()].slice(0, 3) + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : '');
   }
-  function triName(k) { var a = C.triStart(D, k), b = C.triEnd(D, k), f = function (x) { var d = C.parse(x); return d.getDate() + ' ' + MCORTO[d.getMonth()]; }; return (k >= 0 ? 'Trimestre ' + (k + 1) + ' · ' : '') + f(a) + ' – ' + f(b); }
+  // v72 (pedido por el usuario): «cuatrimestres» = los 4 periodos de 3 meses del calendario (ene–mar, abr–jun, jul–sep, oct–dic);
+  // el primero empieza el día del inicio del registro (9 dic 2026) y acaba el 31 dic. q = '2026-Q4'.
+  function triName(q) {
+    var a = C.quarterStart(q), b = C.quarterEnd(q), rs = C.regStart(D), f = function (x) { var d = C.parse(x); return d.getDate() + ' ' + MCORTO[d.getMonth()]; };
+    if (rs > a && rs <= b) a = rs;
+    return q.slice(6) + 'º cuatrimestre ' + q.slice(0, 4) + ' · ' + f(a) + ' – ' + f(b);
+  }
   function qName(q) { return q.slice(6) + 'º trimestre ' + q.slice(0, 4); }
   function dayWord(d) {
     var td = C.today();
@@ -1586,11 +1592,11 @@
       '<div class="t" data-a="goaledit" data-id="' + esc(g.id) + '"><span class="tt">' + esc(g.title) + '</span><div class="m">' + esc(meta) + '</div></div>' + dd + gl + '</div>';
   }
   function quarterCard(td) {
-    // v69: trimestres de 3 meses desde el inicio del registro (9 dic → 8 mar…); ui.tri = cuántos trimestres te has movido desde el actual
-    var cur = C.triOf(D, td), k = cur + (ui.tri || 0), st = C.triStats(D, k, td);
-    var h = '<div class="card"><div class="calhead" style="margin:0 0 6px"><button class="ar" data-a="qmove" data-n="-1" aria-label="Trimestre anterior">‹</button><span class="name qname">' + triName(k) +
-      (k === cur ? ' (actual)' : '') + '</span><button class="ar" data-a="qmove" data-n="1" aria-label="Trimestre siguiente">›</button></div>';
-    if (!st.days) return h + '<div class="note" style="text-align:center;margin:4px 0 10px">Aún no hay días registrados en este trimestre.</div></div>';
+    // v72: cuatrimestres del calendario contados desde el inicio del registro (C.quarterStats ya empieza en esa fecha); ui.tri = cuántos te has movido desde el actual
+    var cur = C.quarterOf(td), k = C.shiftQuarter(cur, ui.tri || 0), st = C.quarterStats(D, k, td);
+    var h = '<div class="card"><div class="calhead" style="margin:0 0 6px"><button class="ar" data-a="qmove" data-n="-1" aria-label="Cuatrimestre anterior">‹</button><span class="name qname">' + triName(k) +
+      (k === cur ? ' (actual)' : '') + '</span><button class="ar" data-a="qmove" data-n="1" aria-label="Cuatrimestre siguiente">›</button></div>';
+    if (!st.days) return h + '<div class="note" style="text-align:center;margin:4px 0 10px">Aún no hay días registrados en este cuatrimestre.</div></div>';
     C.SCOPES.forEach(function (s) {
       var n = st.scopes[s.id], p = Math.round(100 * n / st.days);
       h += '<div class="qrow" style="--c:' + s.color + '"><span class="qn"><i></i>' + s.name + '</span><span class="qbar"><b style="width:' + p + '%"></b></span><span class="qp">' + p + ' %<small>' + n + '/' + st.days + '</small></span></div>';
@@ -1614,7 +1620,7 @@
     var gl = function (a, e) { return a.length ? a.map(function (g) { return goalRow(g, td); }).join('') : '<div class="empty gempty">' + e + '</div>'; };
     h += '<div class="sec">Objetivos a corto plazo<span class="gn2">' + co.length + '</span></div>' + gl(co, 'Sin objetivos a corto plazo.');
     h += '<div class="sec">Objetivos a largo plazo<span class="gn2">' + la.length + '</span></div>' + gl(la, 'Sin objetivos a largo plazo.');
-    h += '<div class="sec">Cumplimiento del trimestre</div>' + quarterCard(td);
+    h += '<div class="sec">Cumplimiento del cuatrimestre</div>' + quarterCard(td);
     return h;
   }
   function viewObj() {
@@ -1713,7 +1719,7 @@
       '<div class="frw static gterm"><span class="fic">' + FI.time + '</span><span class="fl">Plazo</span><span class="gtc" id="g-term">' + termChips(form.term) + '</span></div>' + // v69: corto o largo plazo, lo elige el usuario
       '<label class="frw static"><span class="fic">' + FI.date + '</span><span class="fl">Empieza</span><input id="g-start" class="gdate" type="date" value="' + esc(start) + '"></label>' +
       '<label class="frw static"><span class="fic">' + FI.rem + '</span><span class="fl">Fecha límite</span><input id="g-end" class="gdate" type="date" value="' + esc(end) + '"></label>' +
-      '<div class="frw static gendq"><button class="chip" data-a="gend" data-v="q">Fin de este trimestre</button><button class="chip" data-a="gend" data-v="">Sin fecha límite</button></div>' +
+      '<div class="frw static gendq"><button class="chip" data-a="gend" data-v="q">Fin de este cuatrimestre</button><button class="chip" data-a="gend" data-v="">Sin fecha límite</button></div>' +
       '</div><div class="note" id="g-msg" style="color:#ff6b6b"></div>';
     if (g) h += '<div class="fcard facts">' +
       '<button class="frw act gdone' + (form.status === 'cumplido' ? ' undo' : '') + '" data-a="goaldoneform"><span class="fic">' + (form.status === 'cumplido' ? FI.rec : '✓') + '</span><span class="fl">' + (form.status === 'cumplido' ? 'Quitar «cumplido»' : 'Marcar como cumplido') + '</span></button>' +
@@ -1898,7 +1904,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 71</div>';
+    return h + '<div class="ver">Versión 72</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -2452,7 +2458,7 @@
   }
 
   function openReg() {
-    openSheet('<h2>Registro de cumplimiento</h2><div class="note" style="margin:0 0 10px">Es la cuadrícula de Objetivos donde marcas cada día si cumpliste con cada ámbito. Las rachas y el cumplimiento del trimestre cuentan desde esta fecha; lo anterior no cuenta.</div>' +
+    openSheet('<h2>Registro de cumplimiento</h2><div class="note" style="margin:0 0 10px">Es la cuadrícula de Objetivos donde marcas cada día si cumpliste con cada ámbito. Las rachas y el cumplimiento del cuatrimestre cuentan desde esta fecha; lo anterior no cuenta.</div>' +
       '<div class="lbl">Contar desde</div><input type="date" id="pr-d" value="' + C.regStart(D) + '">' +
       '<div class="actions"><button class="btn primary" data-a="pregsave">Guardar</button><button class="btn" data-a="close">Cancelar</button></div>');
   }
@@ -4525,7 +4531,7 @@
         if ($('gv-where')) { var gsc = C.scopeById(v); $('gv-where').innerHTML = scopePill(gsc); $('gp-where').classList.add('hidden'); el.closest('.fcard').querySelector('[data-a=gwhere]').classList.remove('open'); } break;
       case 'gwhere': $('gp-where').classList.toggle('hidden'); el.classList.toggle('open'); break;
       case 'gterm': form.term = v; $('g-term').innerHTML = termChips(v); break;
-      case 'gend': $('g-end').value = el.dataset.v === 'q' ? C.triEnd(D, C.triOf(D, C.today())) : ''; break;
+      case 'gend': $('g-end').value = el.dataset.v === 'q' ? C.quarterEnd(C.quarterOf(C.today())) : ''; break;
       case 'savegoal': saveGoal(); break;
       case 'delgoal':
         if (confirm('¿Eliminar este objetivo?')) { D.goals = D.goals.filter(function (x) { return x.id !== form.goalId; }); save(); closeSheet(); render(); } break;
