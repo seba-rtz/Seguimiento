@@ -1898,7 +1898,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 70</div>';
+    return h + '<div class="ver">Versión 71</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -3528,9 +3528,9 @@
     var k = ui.salud === 'food' ? 'food' : 'gym';
     return '<div class="seg lvseg sseg"><button class="' + (k === 'gym' ? 'on' : '') + '" data-a="xfsub" data-v="gym">Entrenamiento</button><button class="' + (k === 'food' ? 'on' : '') + '" data-a="xfsub" data-v="food">Comida</button></div>';
   }
-  function FD(mk) { if (!D.food && mk) D.food = { shop: [], rec: [] }; if (D.food) { if (!Array.isArray(D.food.shop)) D.food.shop = []; if (!Array.isArray(D.food.rec)) D.food.rec = []; } return D.food || { shop: [], rec: [] }; }
+  function FOOD(mk) { if (!D.food && mk) D.food = { shop: [], rec: [] }; if (D.food) { if (!Array.isArray(D.food.shop)) D.food.shop = []; if (!Array.isArray(D.food.rec)) D.food.rec = []; } return D.food || { shop: [], rec: [] }; }
   function viewComida() {
-    var F = FD(), k = ui.foodTab === 'rec' ? 'rec' : 'shop';
+    var F = FOOD(), k = ui.foodTab === 'rec' ? 'rec' : 'shop';
     var pend = F.shop.filter(function (x) { return !x.ok; }), hech = F.shop.filter(function (x) { return x.ok; });
     setTop('Salud', 'Comida');
     var h = saludSeg() + '<div class="chips fsub"><button class="chip' + (k === 'shop' ? ' on' : '') + '" data-a="xftab" data-v="shop">Lista de la compra' + (pend.length ? ' · ' + pend.length : '') + '</button><button class="chip' + (k === 'rec' ? ' on' : '') + '" data-a="xftab" data-v="rec">Recetas' + (F.rec.length ? ' · ' + F.rec.length : '') + '</button></div>';
@@ -3552,14 +3552,14 @@
     return h;
   }
   function recView(id) {
-    var r = byId(FD().rec, id); if (!r) return;
+    var r = byId(FOOD().rec, id); if (!r) return;
     openSheet('<h2>' + esc(r.n) + '</h2>' + (r.ing.length ? '<div class="lbl">Ingredientes</div><ul class="gymovl">' + r.ing.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') +
       (r.pasos ? '<div class="lbl">Pasos</div><div class="frecp">' + esc(r.pasos) + '</div>' : '') +
       '<div class="actions">' + (r.ing.length ? '<button class="btn primary block" data-a="xftoshop" data-id="' + esc(r.id) + '">Añadir ingredientes a la lista</button>' : '') +
       '<button class="btn block" data-a="xfrec" data-id="' + esc(r.id) + '">Editar</button><button class="btn block" data-a="close">Cerrar</button></div>', 'tall');
   }
   function recEdit(id) {
-    var r = id ? byId(FD().rec, id) : null;
+    var r = id ? byId(FOOD().rec, id) : null;
     openSheet('<div class="tkh"><button class="tkx" data-a="close">Cancelar</button><b>' + (r ? 'Receta' : 'Nueva receta') + '</b><button class="tks" data-a="xfrsave" data-id="' + (r ? esc(r.id) : '') + '">Guardar</button></div>' +
       '<input id="xr-n" placeholder="Nombre de la receta" value="' + (r ? esc(r.n) : '') + '" autocomplete="off">' +
       '<div class="lbl">Ingredientes (uno por línea)</div><textarea id="xr-i" class="gyta" placeholder="2 huevos&#10;100 g de arroz">' + (r ? esc(r.ing.join('\n')) : '') + '</textarea>' +
@@ -3574,22 +3574,22 @@
       case 'xftab': ui.foodTab = v; render(); break;
       case 'xfadd':
         var inp = $('xf-in'), t = inp && inp.value.trim(); if (!t) { if (inp) inp.focus(); break; }
-        F = FD(true); t.split(/\s*,\s*|\n/).filter(Boolean).forEach(function (n) { F.shop.push({ id: C.uid(), n: n.slice(0, 80), ok: false }); });
+        F = FOOD(true); t.split(/\s*,\s*|\n/).filter(Boolean).forEach(function (n) { F.shop.push({ id: C.uid(), n: n.slice(0, 80), ok: false }); });
         save(); render(); setTimeout(function () { var e2 = $('xf-in'); if (e2) e2.focus(); }, 30); break;
-      case 'xfck': x = byId(FD(true).shop, id); if (x) { x.ok = !x.ok; save(); render(); } break;
-      case 'xfdel': F = FD(true); F.shop = F.shop.filter(function (y) { return y.id !== id; }); save(); render(); break;
-      case 'xfclean': F = FD(true); F.shop = F.shop.filter(function (y) { return !y.ok; }); save(); render(); break;
+      case 'xfck': x = byId(FOOD(true).shop, id); if (x) { x.ok = !x.ok; save(); render(); } break;
+      case 'xfdel': F = FOOD(true); F.shop = F.shop.filter(function (y) { return y.id !== id; }); save(); render(); break;
+      case 'xfclean': F = FOOD(true); F.shop = F.shop.filter(function (y) { return !y.ok; }); save(); render(); break;
       case 'xfrec': recEdit(id); break;
       case 'xfrv': recView(id); break;
       case 'xfrsave':
         var n = $('xr-n').value.trim(); if (!n) { $('xr-n').focus(); break; }
-        F = FD(true); x = id ? byId(F.rec, id) : null;
+        F = FOOD(true); x = id ? byId(F.rec, id) : null;
         if (!x) { x = { id: C.uid() }; F.rec.push(x); }
         x.n = n.slice(0, 80); x.ing = $('xr-i').value.split('\n').map(function (s) { return s.trim().slice(0, 80); }).filter(Boolean).slice(0, 60); x.pasos = $('xr-p').value.trim().slice(0, 4000);
         save(); closeSheet(); ui.foodTab = 'rec'; render(); break;
-      case 'xfrdel': if (!confirm('¿Eliminar esta receta?')) break; F = FD(true); F.rec = F.rec.filter(function (y) { return y.id !== id; }); save(); closeSheet(); render(); break;
+      case 'xfrdel': if (!confirm('¿Eliminar esta receta?')) break; F = FOOD(true); F.rec = F.rec.filter(function (y) { return y.id !== id; }); save(); closeSheet(); render(); break;
       case 'xftoshop':
-        x = byId(FD(true).rec, id); if (!x) break; F = FD(true);
+        x = byId(FOOD(true).rec, id); if (!x) break; F = FOOD(true);
         var have = F.shop.filter(function (y) { return !y.ok; }).map(function (y) { return y.n.toLowerCase(); }), nn = 0;
         x.ing.forEach(function (n) { if (have.indexOf(n.toLowerCase()) < 0) { F.shop.push({ id: C.uid(), n: n, ok: false }); nn++; } });
         save(); closeSheet(); ui.foodTab = 'shop'; render(); toast(nn ? (nn === 1 ? '1 ingrediente añadido' : nn + ' ingredientes añadidos') + ' a la lista' : 'Ya estaban todos en la lista'); break;
