@@ -393,8 +393,10 @@
       return '<button class="bchip' + (on ? ' bon' : '') + (fin ? ' bdone' : '') + (empty ? ' bempty' : '') + (b && b.skip && !fin ? ' bskip' : '') + '" data-a="blkset" data-v="' + k + '"' +
         (on ? ' style="background:' + sc.color + '2e;border-color:' + sc.color + '"' : cur ? ' style="border-color:' + sc.color + '"' : '') + '><i style="background:' + sc.color + '"></i>' + esc(sc.name) +
         (empty ? '' : ' <span>' + (fin ? '✓' : b.done + '/' + b.total) + '</span>') + '</button>';
-    }).join('') + '<button class="bchip' + (all ? ' bon' : '') + '" data-a="blkall">Todo</button><button class="bchip' + (hor ? ' bon' : '') + '" data-a="blkhor">Horario</button>';
-    return '<div class="card bcard"><div class="bhead"><span>Bloques de hoy</span>' + (B.cur ? '<button class="blink" data-a="blkskip" data-v="' + B.cur.k + '">Saltar bloque</button>' : '') + '</div><div class="bchips">' + chips + '</div></div>';
+    }).join('');
+    // v70 (pedido por el usuario): «Todo» y «Horario» en una línea propia, justo debajo de los bloques
+    var vis = '<button class="bchip' + (all ? ' bon' : '') + '" data-a="blkall">Todo</button><button class="bchip' + (hor ? ' bon' : '') + '" data-a="blkhor">Horario</button>';
+    return '<div class="card bcard"><div class="bhead"><span>Bloques de hoy</span>' + (B.cur ? '<button class="blink" data-a="blkskip" data-v="' + B.cur.k + '">Saltar bloque</button>' : '') + '</div><div class="bchips">' + chips + '</div><div class="bchips bvis">' + vis + '</div></div>';
   }
   function hoyLista() { if (D.meta.lv && D.meta.lv.hoy === 'cal') { D.meta.lv.hoy = 'lista'; save(); } }
   function blkDay() {
@@ -442,7 +444,8 @@
     if (!isT) h += '<button class="btn block backtoday" data-a="hoyback">‹ Volver a hoy</button>';
     if (!isT) h += lvSeg('hoy'); // v69: hoy, el Horario se elige en «Bloques de hoy»
     else if (lvMode('hoy') === 'cal') h += blockCard(C.blocks(D, td));
-    if (lvMode('hoy') === 'cal') return h + (od.length ? '<div class="note" style="margin:0 4px 8px">' + (od.length === 1 ? '1 tarea atrasada' : od.length + ' tareas atrasadas') + ': las ves en ' + (isT ? '«Todo»' : '«Lista»') + '.</div>' : '') + timeline(td);
+    if (lvMode('hoy') === 'cal') return h + (od.length ? '<div class="note" style="margin:0 4px 8px">' + (od.length === 1 ? '1 tarea atrasada' : od.length + ' tareas atrasadas') + ': las ves en ' + (isT ? '«Todo»' : '«Lista»') + '.</div>' : '') + timeline(td) +
+      (isT && secOn('objetivos') ? objSections(td) : ''); // v70: en Horario también salen Esta semana, los objetivos y el trimestre
     // v64: bloques del día. La lista de hoy enseña el bloque que estás viendo (por defecto el actual): sus tareas y las fijadas; «Todo» = todo el día.
     var bk = '';
     if (isT) {
@@ -1895,7 +1898,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 69</div>';
+    return h + '<div class="ver">Versión 70</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
