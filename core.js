@@ -76,8 +76,26 @@
   // Cumplimiento por ámbito en un trimestre: días marcados entre días transcurridos.
   // Cuenta desde el primer día con registro (si cae dentro del trimestre) hasta hoy o el fin del trimestre.
   // v45: el registro cuenta desde el 1 dic 2026 (lo anterior no cuenta). v48: cada persona elige su fecha (D.meta.regStart).
-  var REG_START = '2026-12-01';
+  var REG_START = '2026-12-09'; // v69: el usuario cuenta desde el 9 dic 2026
   function regStart(data) { var r = data && data.meta && data.meta.regStart; return /^\d{4}-\d{2}-\d{2}$/.test(r || '') ? r : REG_START; }
+  /* v69 (pedido por el usuario): el «Cumplimiento del trimestre» va por trimestres de 3 meses que empiezan el día del inicio del registro
+     (p. ej. 9 dic → 8 mar, 9 mar → 8 jun…), no por trimestres del calendario. k = número de trimestre (0 = el primero). */
+  function addMonths(s, n) { var d = parse(s), y = d.getFullYear(), m = d.getMonth() + n, dd = d.getDate(); var t = new Date(y, m, 1); return fmt(new Date(t.getFullYear(), t.getMonth(), Math.min(dd, dim(t.getFullYear(), t.getMonth() + 1)))); }
+  function triStart(data, k) { return addMonths(regStart(data), 3 * k); }
+  function triEnd(data, k) { return addDays(triStart(data, k + 1), -1); }
+  function triOf(data, s) { var k = 0; while (k > -400 && triStart(data, k) > s) k--; while (k < 400 && triStart(data, k + 1) <= s) k++; return k; }
+  function triStats(data, k, td) {
+    var qs = triStart(data, k), qe = triEnd(data, k), from = qs, to = td < qe ? td : qe;
+    var res = { k: k, qs: qs, qe: qe, from: from, to: to, days: 0, scopes: {} };
+    SCOPES.forEach(function (s) { res.scopes[s.id] = 0; });
+    if (from > to) return res;
+    res.days = diffDays(from, to) + 1;
+    for (var i = 0; i < res.days; i++) {
+      var day = data.log[addDays(from, i)];
+      if (day) SCOPES.forEach(function (s) { if (day[s.id]) res.scopes[s.id]++; });
+    }
+    return res;
+  }
   function quarterStats(data, q, td) {
     var qs = quarterStart(q), qe = quarterEnd(q), fm = regStart(data);
     var from = fm > qs ? fm : qs, to = td < qe ? td : qe;
@@ -489,7 +507,7 @@
     scopeById: scopeById, pad: pad, fmt: fmt, parse: parse, today: today, addDays: addDays,
     diffDays: diffDays, weekday: weekday, dim: dim, mondayOf: mondayOf, quarterOf: quarterOf,
     shiftQuarter: shiftQuarter, quarterStart: quarterStart, quarterEnd: quarterEnd, goalStart: goalStart, goalEnd: goalEnd,
-    quarterStats: quarterStats, occursOn: occursOn, getState: getState, setState: setState,
+    quarterStats: quarterStats, triStart: triStart, triEnd: triEnd, triOf: triOf, triStats: triStats, occursOn: occursOn, getState: getState, setState: setState,
     origOf: origOf, planMove: planMove, applyMoves: applyMoves, removeOcc: removeOcc, missed: missed, nextOccurrence: nextOccurrence, sortItems: sortItems, cmp: cmp, tasksOn: tasksOn, emptyData: emptyData,
     uid: uid, validate: validate, load: load, save: save, streak: streak, zonesOn: zonesOn, zoneNow: zoneNow
   };
