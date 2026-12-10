@@ -58,6 +58,7 @@
     var d = C.parse(s);
     return d.getDate() + ' ' + MESES[d.getMonth()].slice(0, 3) + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : '');
   }
+  function triName(k) { var a = C.triStart(D, k), b = C.triEnd(D, k), f = function (x) { var d = C.parse(x); return d.getDate() + ' ' + MCORTO[d.getMonth()]; }; return (k >= 0 ? 'Trimestre ' + (k + 1) + ' · ' : '') + f(a) + ' – ' + f(b); }
   function qName(q) { return q.slice(6) + 'º trimestre ' + q.slice(0, 4); }
   function dayWord(d) {
     var td = C.today();
@@ -72,8 +73,8 @@
 
   /* ============ 2. PINTAR LA PANTALLA Y HOJA INFERIOR ============ */
   var VIEWS = { enfoque: viewFocus, hoy: viewHoy, buzon: viewBuzon, proximos: viewProximos, todo: viewTodo, ambito: viewAmbito,
-    objetivos: viewObj, papelera: viewPapelera, mas: viewMas, gestor: viewGestor, entreno: viewEntreno };
-  var NAVMAP = {};
+    objetivos: viewObj, papelera: viewPapelera, mas: viewMas, gestor: viewGestor, entreno: viewEntreno, compras: viewCompras };
+  var NAVMAP = { compras: 'gestor' };
 
   function setTop(t, s) { $('title').textContent = t; $('title').classList.remove('pick'); $('subtitle').textContent = s || ''; }
   // Botones de arriba a la derecha: Agrupar y ordenar (en las listas) y acceso directo al Buzón
@@ -101,15 +102,17 @@
     if (tr && tr.innerHTML !== ta) tr.innerHTML = ta;
     var on = NAVMAP[ui.view] || ui.view;
     [].forEach.call(document.querySelectorAll('#nav button'), function (b) { b.classList.toggle('on', b.dataset.view === on); });
-    $('fab').classList.toggle('hidden', ui.view === 'mas' || ui.view === 'papelera' || ui.view === 'enfoque' || ui.view === 'gestor' || ui.view === 'entreno');
+    $('fab').classList.toggle('hidden', ui.view === 'mas' || ui.view === 'papelera' || ui.view === 'enfoque' || ui.view === 'gestor' || ui.view === 'entreno' || ui.view === 'compras');
     drawFbar();
     if ((ui.view === 'enfoque' && D.focus && D.focus.run && !D.focus.run.pz) || (ui.view === 'entreno' && D.gym && D.gym.cur)) wake(true); else wake(false); // v63: también durante un entreno
     ensureG();
     planAvisos();
+    var ms = document.querySelector('#main .mstrip'), mo = ms && ms.querySelector('.on'); // v69: la tira de meses se coloca con el mes elegido en el centro
+    if (mo) ms.scrollLeft = mo.offsetLeft - (ms.clientWidth - mo.offsetWidth) / 2;
     var tl = $('tl');
     if (tl && ui.tlScroll) { ui.tlScroll = false; var sm = $('main'); sm.scrollTop = Math.max(0, tl.getBoundingClientRect().top - sm.getBoundingClientRect().top + sm.scrollTop + ui.tlFocus / 60 * HH - 330); }
   }
-  function go(v) { if (v === 'buzon') { inbOpen = {}; ui.iblk = { act: 1 }; } if (v === 'hoy') { ui.hoyDate = null; ui.hoyCal = 0; ui.blkView = null; } ui.view = v; ui.tlScroll = true; render(); $('main').scrollTop = 0; }
+  function go(v) { if (v === 'buzon') { inbOpen = {}; ui.iblk = { act: 1 }; } if (v === 'hoy') { ui.hoyDate = null; ui.hoyCal = 0; ui.blkView = null; } if (v === 'entreno') ui.gymProg = false; ui.view = v; ui.tlScroll = true; render(); $('main').scrollTop = 0; }
   /* ---------- Hoja inferior ---------- */
   // La hoja se ajusta a la parte visible de la pantalla (si sale el teclado del iPhone, queda encima de él).
   function positionSheet() {
@@ -382,16 +385,18 @@
      La lógica está en core.js (C.blocks), la misma que usa el widget. */
   function blockCard(B) {
     // v66 (pedido por el usuario): salen TODOS los bloques en su orden, aunque no tengan tareas; «Saltar bloque» arriba a la derecha; sin línea «Ahora: …».
-    var all = ui.blkView === 'all', vk = all ? '' : (ui.blkView || (B.cur ? B.cur.k : ''));
+    // v69 (pedido por el usuario): el Horario del día va aquí, como un chip más junto a «Todo» (ya no hay pestañas Lista | Horario en Hoy)
+    var hor = lvMode('hoy') === 'cal', all = !hor && ui.blkView === 'all', vk = all || hor ? '' : (ui.blkView || (B.cur ? B.cur.k : ''));
     var chips = C.blockOrder(D).map(function (k) {
       var b = B.list.filter(function (x) { return x.k === k; })[0], sc = C.scopeById(k);
       var empty = !b, fin = b && !b.pend.length, on = !all && vk === k, cur = B.cur && B.cur.k === k;
       return '<button class="bchip' + (on ? ' bon' : '') + (fin ? ' bdone' : '') + (empty ? ' bempty' : '') + (b && b.skip && !fin ? ' bskip' : '') + '" data-a="blkset" data-v="' + k + '"' +
         (on ? ' style="background:' + sc.color + '2e;border-color:' + sc.color + '"' : cur ? ' style="border-color:' + sc.color + '"' : '') + '><i style="background:' + sc.color + '"></i>' + esc(sc.name) +
         (empty ? '' : ' <span>' + (fin ? '✓' : b.done + '/' + b.total) + '</span>') + '</button>';
-    }).join('') + '<button class="bchip' + (all ? ' bon' : '') + '" data-a="blkall">Todo</button>';
+    }).join('') + '<button class="bchip' + (all ? ' bon' : '') + '" data-a="blkall">Todo</button><button class="bchip' + (hor ? ' bon' : '') + '" data-a="blkhor">Horario</button>';
     return '<div class="card bcard"><div class="bhead"><span>Bloques de hoy</span>' + (B.cur ? '<button class="blink" data-a="blkskip" data-v="' + B.cur.k + '">Saltar bloque</button>' : '') + '</div><div class="bchips">' + chips + '</div></div>';
   }
+  function hoyLista() { if (D.meta.lv && D.meta.lv.hoy === 'cal') { D.meta.lv.hoy = 'lista'; save(); } }
   function blkDay() {
     var td = C.today();
     D.meta.blk = D.meta.blk && typeof D.meta.blk === 'object' ? D.meta.blk : {};
@@ -435,8 +440,9 @@
     var h = '';
     if (ui.hoyCal) { ui.calSel = td; ui.calMonth = ui.calMonth && ui.hoyCal === 2 ? ui.calMonth : td.slice(0, 7); ui.hoyCal = 2; h += '<div class="hoycal">' + monthCal() + '</div>'; }
     if (!isT) h += '<button class="btn block backtoday" data-a="hoyback">‹ Volver a hoy</button>';
-    h += lvSeg('hoy');
-    if (lvMode('hoy') === 'cal') return h + (od.length ? '<div class="note" style="margin:0 4px 8px">' + (od.length === 1 ? '1 tarea atrasada' : od.length + ' tareas atrasadas') + ': las ves en «Lista».</div>' : '') + timeline(td);
+    if (!isT) h += lvSeg('hoy'); // v69: hoy, el Horario se elige en «Bloques de hoy»
+    else if (lvMode('hoy') === 'cal') h += blockCard(C.blocks(D, td));
+    if (lvMode('hoy') === 'cal') return h + (od.length ? '<div class="note" style="margin:0 4px 8px">' + (od.length === 1 ? '1 tarea atrasada' : od.length + ' tareas atrasadas') + ': las ves en ' + (isT ? '«Todo»' : '«Lista»') + '.</div>' : '') + timeline(td);
     // v64: bloques del día. La lista de hoy enseña el bloque que estás viendo (por defecto el actual): sus tareas y las fijadas; «Todo» = todo el día.
     var bk = '';
     if (isT) {
@@ -656,8 +662,27 @@
     var dh = ''; DL.forEach(function (l) { dh += '<div class="wd">' + l + '</div>'; });
     var first = ui.calMonth + '-01', p = first.split('-'), start = C.mondayOf(first), cells = '';
     for (var i = 0; i < 42; i++) { var d = C.addDays(start, i); if (i >= 35 && d.slice(0, 7) !== ui.calMonth) break; cells += dayCell(d, ui.calMonth); }
+    // v69 (pedido por el usuario, como Google Calendar): botón con el día de hoy arriba y, debajo del mes, una tira de meses que se desliza de lado (con el año entre diciembre y enero); un toque salta a ese mes
+    var td = C.today(), tdm = td.slice(0, 7);
     return '<div class="calswipe"><div class="calhead"><button class="ar" data-a="calmove" data-n="-1" aria-label="Mes anterior">‹</button><span class="name">' +
-      MESES[+p[1] - 1] + ' ' + p[0] + '</span><button class="ar" data-a="calmove" data-n="1" aria-label="Mes siguiente">›</button></div><div class="calgrid">' + dh + cells + '</div></div>';
+      MESES[+p[1] - 1] + ' ' + p[0] + '</span><span class="calhr">' + (ui.calMonth !== tdm || (ui.view !== 'hoy' && ui.calSel !== td) ? '<button class="caltd" data-a="caltoday" aria-label="Ir a hoy">' + C.parse(td).getDate() + '</button>' : '') +
+      '<button class="ar" data-a="calmove" data-n="1" aria-label="Mes siguiente">›</button></span></div><div class="calgrid">' + dh + cells + '</div></div>' + monthStrip();
+  }
+  var MCORTO = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  function monthStrip() {
+    var b = C.parse(ui.calMonth + '-01'), y0 = b.getFullYear(), m0 = b.getMonth(), h = '', tdm = C.today().slice(0, 7);
+    for (var i = -12; i <= 24; i++) {
+      var dd = new Date(y0, m0 + i, 1), k = C.fmt(dd).slice(0, 7);
+      if (dd.getMonth() === 0) h += '<span class="msy">' + dd.getFullYear() + '</span>';
+      h += '<button class="msm' + (k === ui.calMonth ? ' on' : '') + (k === tdm ? ' mshoy' : '') + '" data-a="calgo" data-v="' + k + '">' + MCORTO[dd.getMonth()] + '</button>';
+    }
+    return '<div class="mstrip">' + h + '</div>';
+  }
+  function calGo(k) {
+    var p = k.split('-');
+    ui.calMonth = k;
+    ui.calSel = k + '-' + C.pad(Math.min(C.parse(ui.calSel).getDate(), C.dim(+p[0], +p[1])));
+    render();
   }
   function p7Cal() {
     var td = C.today(), sel = ui.p7sel && ui.p7sel > td && ui.p7sel <= C.addDays(td, 7) ? ui.p7sel : C.addDays(td, 1), cs = '';
@@ -1558,9 +1583,10 @@
       '<div class="t" data-a="goaledit" data-id="' + esc(g.id) + '"><span class="tt">' + esc(g.title) + '</span><div class="m">' + esc(meta) + '</div></div>' + dd + gl + '</div>';
   }
   function quarterCard(td) {
-    var q = ui.quarter, st = C.quarterStats(D, q, td);
-    var h = '<div class="card"><div class="calhead" style="margin:0 0 6px"><button class="ar" data-a="qmove" data-n="-1" aria-label="Trimestre anterior">‹</button><span class="name">' + qName(q) +
-      (q === C.quarterOf(td) ? ' (actual)' : '') + '</span><button class="ar" data-a="qmove" data-n="1" aria-label="Trimestre siguiente">›</button></div>';
+    // v69: trimestres de 3 meses desde el inicio del registro (9 dic → 8 mar…); ui.tri = cuántos trimestres te has movido desde el actual
+    var cur = C.triOf(D, td), k = cur + (ui.tri || 0), st = C.triStats(D, k, td);
+    var h = '<div class="card"><div class="calhead" style="margin:0 0 6px"><button class="ar" data-a="qmove" data-n="-1" aria-label="Trimestre anterior">‹</button><span class="name qname">' + triName(k) +
+      (k === cur ? ' (actual)' : '') + '</span><button class="ar" data-a="qmove" data-n="1" aria-label="Trimestre siguiente">›</button></div>';
     if (!st.days) return h + '<div class="note" style="text-align:center;margin:4px 0 10px">Aún no hay días registrados en este trimestre.</div></div>';
     C.SCOPES.forEach(function (s) {
       var n = st.scopes[s.id], p = Math.round(100 * n / st.days);
@@ -1580,7 +1606,11 @@
   function objSections(td) {
     var L = goalLists();
     var h = '<div class="sec">Esta semana</div>' + weekGrid();
-    h += '<div class="sec">Objetivos</div>' + (L.act.length ? L.act.map(function (g) { return goalRow(g, td); }).join('') : '<div class="empty">No hay objetivos activos.</div>');
+    // v69 (pedido por el usuario): los objetivos activos separados en Corto plazo y Largo plazo (g.term, lo elige él; sin elegir = corto)
+    var lg = function (g) { return g.term === 'largo'; }, co = L.act.filter(function (g) { return !lg(g); }), la = L.act.filter(lg);
+    var gl = function (a, e) { return a.length ? a.map(function (g) { return goalRow(g, td); }).join('') : '<div class="empty gempty">' + e + '</div>'; };
+    h += '<div class="sec">Objetivos a corto plazo<span class="gn2">' + co.length + '</span></div>' + gl(co, 'Sin objetivos a corto plazo.');
+    h += '<div class="sec">Objetivos a largo plazo<span class="gn2">' + la.length + '</span></div>' + gl(la, 'Sin objetivos a largo plazo.');
     h += '<div class="sec">Cumplimiento del trimestre</div>' + quarterCard(td);
     return h;
   }
@@ -1666,7 +1696,7 @@
   }
   function openGoal(id, preset) {
     var g = id ? goalById(id) : null;
-    form = { goalId: id, scope: g ? g.scope : preset ? preset.scope : (ui.view === 'ambito' ? ui.scope : ui.lastScope), status: g ? g.status : 'pendiente', ideaId: preset ? preset.ideaId : null, notes: g && g.notes || '' };
+    form = { goalId: id, scope: g ? g.scope : preset ? preset.scope : (ui.view === 'ambito' ? ui.scope : ui.lastScope), status: g ? g.status : 'pendiente', ideaId: preset ? preset.ideaId : null, notes: g && g.notes || '', term: g && g.term === 'largo' ? 'largo' : 'corto' };
     var start = g ? (C.goalStart(g) || C.today()) : C.today(), end = g ? (C.goalEnd(g) || '') : '';
     // v46: mismo formato que el formulario de tareas (cabecera Cancelar / Añadir, título, notas y filas con icono)
     var sc0 = C.scopeById(form.scope);
@@ -1677,6 +1707,7 @@
       '<div class="fcard">' +
       '<button class="frw" data-a="gwhere"><span class="fic">' + FI.where + '</span><span class="fl">Ámbito</span><span class="fv" id="gv-where">' + scopePill(sc0) + '</span><span class="fch">›</span></button>' +
       '<div class="fpan hidden" id="gp-where"><div class="chips" id="f-scope">' + chipsScope(form.scope) + '</div></div>' +
+      '<div class="frw static gterm"><span class="fic">' + FI.time + '</span><span class="fl">Plazo</span><span class="gtc" id="g-term">' + termChips(form.term) + '</span></div>' + // v69: corto o largo plazo, lo elige el usuario
       '<label class="frw static"><span class="fic">' + FI.date + '</span><span class="fl">Empieza</span><input id="g-start" class="gdate" type="date" value="' + esc(start) + '"></label>' +
       '<label class="frw static"><span class="fic">' + FI.rem + '</span><span class="fl">Fecha límite</span><input id="g-end" class="gdate" type="date" value="' + esc(end) + '"></label>' +
       '<div class="frw static gendq"><button class="chip" data-a="gend" data-v="q">Fin de este trimestre</button><button class="chip" data-a="gend" data-v="">Sin fecha límite</button></div>' +
@@ -1696,11 +1727,13 @@
     var g = form.goalId ? goalById(form.goalId) : null;
     if (!g) { g = { id: C.uid() }; D.goals.push(g); }
     if (form.notes) g.notes = form.notes; else delete g.notes;
+    g.term = form.term;
     g.title = title; g.scope = form.scope; g.start = start; g.end = end; g.quarter = C.quarterOf(start); g.status = form.status;
     ui.lastScope = form.scope;
     if (form.ideaId) { D.ideas = (D.ideas || []).filter(function (i) { return i.id !== form.ideaId; }); ui.view = 'objetivos'; }
     save(); closeSheet(); render();
   }
+  function termChips(t) { return ['corto', 'largo'].map(function (k) { return '<button class="chip' + (t === k ? ' on' : '') + '" data-a="gterm" data-v="' + k + '">' + (k === 'corto' ? 'Corto plazo' : 'Largo plazo') + '</button>'; }).join(''); }
   function chipsScope(sel) {
     return C.SCOPES.map(function (s) {
       return '<button class="chip sc ' + (s.id === sel ? 'on' : '') + '" style="--c:' + s.color + '" data-a="gscope" data-v="' + s.id + '"><span class="sw"></span>' + s.name + '</button>';
@@ -1862,7 +1895,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 68</div>';
+    return h + '<div class="ver">Versión 69</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -2242,15 +2275,17 @@
   MI.bulb = P_BULB;
   MI.check = 'M5 12l5 5 9-10';
   MI.gym = 'M3 10v4M6.5 7.5v9M17.5 7.5v9M21 10v4M6.5 12h11';
+  MI.cart = 'M3 4h2l2.4 11h10.2L20 7H6.2M9 20h.01M17 20h.01';
+  MI.heart = 'M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z';
   var SECS = [
     { id: 'objetivos', t: 'Objetivos', sub: 'Metas con fecha límite y pasos, y el registro diario con rachas' },
     { id: 'enfoque', t: 'Enfoque', sub: 'Pomodoro y cronómetro, con registro de horas' },
     { id: 'gestor', t: 'Gestor', sub: 'Tu dinero: ingresos, presupuestos y ahorro' },
-    { id: 'entreno', t: 'Entrenamiento', sub: 'Rutinas de fuerza: pesos, series, descanso y progreso' }
+    { id: 'entreno', t: 'Salud', sub: 'Entrenamiento (rutinas de fuerza) y comida (recetas y lista de la compra)' }
   ];
   var NAVV = {
     hoy: { t: 'Tareas', i: MI.check }, buzon: { t: 'Ideas', i: P_BULB }, proximos: { t: 'Próximos', i: MI.next }, todo: { t: 'Todo', i: MI.list },
-    enfoque: { t: 'Enfoque', i: MI.timer }, objetivos: { t: 'Objetivos', i: MI.target }, gestor: { t: 'Gestor', i: MI.wallet }, entreno: { t: 'Entrenamiento', i: MI.gym }
+    enfoque: { t: 'Enfoque', i: MI.timer }, objetivos: { t: 'Objetivos', i: MI.target }, gestor: { t: 'Gestor', i: MI.wallet }, entreno: { t: 'Salud', i: MI.heart }
   };
   // v68 (pedido por el usuario): barra de 4 botones, por defecto Tareas · Enfoque · Gestor · Entrenamiento. Se guarda en D.meta.nav4
   // (la preferencia antigua de 3 botones, D.meta.nav, ya no se usa).
@@ -2432,7 +2467,7 @@
       it('list', '#a56bff', 'Ordenar y mover', 'Mantén pulsada una tarea para cambiarla de sitio, o arrástrala a una hora en el «Horario». El icono de arriba a la derecha agrupa y ordena cada lista.') +
       (secOn('objetivos') ? it('target', '#ff4d4d', 'Objetivos', 'Metas con fecha límite y pasos. Debajo está el registro diario: marca cada día si cumpliste con cada ámbito y mira tus rachas.') : '') +
       (secOn('enfoque') ? it('timer', '#ff7a21', 'Enfoque', 'Pomodoro o cronómetro, solo o con una tarea. Lleva la cuenta de tus horas. Está en el menú ☰.') : '') +
-      (secOn('entreno') ? it('gym', '#34c759', 'Entreno', 'Tus rutinas de fuerza. Cada ejercicio empieza con el peso de la última vez; toca una serie, elige las repeticiones y empieza el descanso con pitido. Abajo ves cómo progresas.') : '') +
+      (secOn('entreno') ? it('heart', '#34c759', 'Salud', 'Entrenamiento: tus rutinas de fuerza. Cada ejercicio empieza con el peso de la última vez; toca una serie, elige las repeticiones y empieza el descanso con pitido. La movilidad va aparte y el progreso está en «Progreso e historial». Comida: tus recetas y la lista de la compra.') : '') +
       (secOn('gestor') ? it('wallet', '#2ec4b6', 'Gestor', 'Apunta lo que entra y lo que gastas. Reparte cada ingreso entre presupuestos y te dice cuánto te queda.') : '') +
       it('cal', '#4a9bff', 'Calendarios y avisos', 'Con una cuenta, en Ajustes puedes ver tus calendarios de Google en el «Horario» y activar avisos de tus tareas.') +
       it('palette', '#ff6fa8', 'Hazla tuya', 'En Ajustes › Personalización cambias los ámbitos, el color, las secciones y la barra de abajo.');
@@ -2556,7 +2591,7 @@
       (secOn('enfoque') ? drow({ v: 'enfoque', i: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 1.5M10 2h4', t: 'Enfoque', on: v === 'enfoque' }) : '') +
       (secOn('objetivos') ? drow({ v: 'objetivos', i: 'M12 4a8 8 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0', t: 'Objetivos', on: v === 'objetivos' }) : '') +
       (secOn('gestor') ? drow({ v: 'gestor', i: MI.wallet, t: 'Gestor', on: v === 'gestor' }) : '') +
-      (secOn('entreno') ? drow({ v: 'entreno', i: MI.gym, t: 'Entrenamiento', on: v === 'entreno' }) : '') +
+      (secOn('entreno') ? drow({ v: 'entreno', i: MI.heart, t: 'Salud', on: v === 'entreno' }) : '') +
       '<div class="dsec">Ámbitos</div>';
     C.SCOPES.forEach(function (s) {
       var n = D.tasks.filter(function (t) { return !t.deleted && t.scope === s.id && (t.rec || !C.getState(t)); }).length;
@@ -3008,6 +3043,10 @@
       if (x[1] > 0) av += '<div class="mwarn"><span>Pasa ' + eur(x[1]) + ' de la tarjeta a ' + x[2] + '</span><button data-a="mopend" data-v="' + x[0] + '">Hecho</button></div>';
     });
     h += av;
+    // v69: compras en espera (aviso si hay alguna lista para decidir + entrada siempre visible)
+    var CPx = cpSplit();
+    if (CPx.ya.length) h += '<div class="mwarn"><span>' + (CPx.ya.length === 1 ? 'Ya puedes decidir si compras «' + esc(CPx.ya[0].n) + '»' : 'Ya puedes decidir ' + CPx.ya.length + ' compras') + '</span><button data-a="nav" data-view="compras">Ver</button></div>';
+    h += '<div class="card set cpentry">' + mrow({ a: 'nav', view: 'compras', i: 'cart', c: '#ff9f0a', t: 'Compras en espera', sub: CPx.mad.length || CPx.ya.length ? CPx.mad.length + ' madurando' + (CPx.ya.length ? ' · ' + CPx.ya.length + ' para decidir' : '') : 'Apunta lo que quieres comprar y deja que madure ' + CP_DIAS + ' días' }) + '</div>';
     // 3) Atajos
     var q = quicks(M);
     if (q.length) h += '<div class="chips mquick">' + q.map(function (x, i) {
@@ -3032,6 +3071,91 @@
       mrow({ a: 'moadj', i: 'bank', c: '#34c759', t: 'Cuadrar con el banco', sub: 'Escribe lo que hay de verdad en cada sitio y se ajusta la diferencia' }) +
       mrow({ a: 'moset', i: 'sliders', c: '#ff7a21', t: 'Ajustes del Gestor', sub: 'Lo que tienes en cada sitio · reparto ' + S.cfg.split.fijos + '/' + S.cfg.split.libres + '/' + S.cfg.split.inversion + '/' + S.cfg.split.ahorro + ' · subcategorías' }) + '</div>';
     return h;
+  }
+  /* ---------- v69 (pedido por el usuario): Gestor › Compras en espera ----------
+     Para no comprar por impulso: lo que quieres comprar se apunta y tiene que madurar SIEMPRE 14 días. Pasado el plazo sale en
+     «Listas para decidir» (y como aviso en el Gestor): Comprar · No lo compro · Esperar 14 días más. Lo que decides no comprar suma en «Te has ahorrado».
+     D.compras = [{ id, n, c (céntimos o null), nota, d (día en que se apuntó o se volvió a poner a esperar), st: 'esp' | 'comp' | 'desc', at (día de la decisión) }] */
+  var CP_DIAS = 14;
+  document.addEventListener('keydown', function (e) { // v69: Enter en la lista de la compra y en Compras en espera
+    if (e.key !== 'Enter' || !e.target || !e.target.id) return;
+    var t = e.target.id, b = t === 'xf-in' ? '[data-a="xfadd"]' : t === 'xc-c' ? '[data-a="xcadd"]' : null;
+    if (t === 'xc-n') { e.preventDefault(); $('xc-c').focus(); return; }
+    if (b) { e.preventDefault(); var el = document.querySelector(b); if (el) el.click(); }
+  });
+  function CPL() { return Array.isArray(D.compras) ? D.compras : []; }
+  function cpReady(x) { return C.addDays(x.d, CP_DIAS); }
+  function cpSplit() {
+    var td = C.today(), L = CPL(), esp = L.filter(function (x) { return x.st === 'esp'; });
+    return { ya: esp.filter(function (x) { return cpReady(x) <= td; }), mad: esp.filter(function (x) { return cpReady(x) > td; }).sort(function (a, b) { return a.d < b.d ? -1 : 1; }),
+      comp: L.filter(function (x) { return x.st === 'comp'; }), desc: L.filter(function (x) { return x.st === 'desc'; }) };
+  }
+  function viewCompras() {
+    var P = cpSplit(), td = C.today(), ah = 0;
+    P.desc.forEach(function (x) { ah += x.c || 0; });
+    setTop('Compras en espera', P.mad.length + ' madurando' + (P.ya.length ? ' · ' + P.ya.length + ' para decidir' : ''));
+    var h = '<button class="btn block backtoday" data-a="nav" data-view="gestor">‹ Volver al Gestor</button>';
+    h += '<div class="card cpadd"><input id="xc-n" placeholder="¿Qué quieres comprar?" autocomplete="off" enterkeyhint="next"><div class="fadd"><input id="xc-c" placeholder="Precio (opcional)" inputmode="decimal" autocomplete="off"><button class="btn primary" data-a="xcadd">Apuntar</button></div>' +
+      '<div class="note" style="margin:8px 2px 0">Madura ' + CP_DIAS + ' días antes de poder comprarlo.</div></div>';
+    if (ah) h += '<div class="card cpsave">Te has ahorrado <b>' + eur(ah) + '</b> sin comprar</div>';
+    h += '<div class="sec">Listas para decidir<span class="gn2">' + P.ya.length + '</span></div>';
+    h += P.ya.length ? P.ya.map(function (x) {
+      return '<div class="card cprow"><div class="cpt" data-a="xcedit" data-id="' + esc(x.id) + '"><b>' + esc(x.n) + '</b>' + (x.c != null ? '<span>' + eur(x.c) + '</span>' : '') + '</div>' + (x.nota ? '<div class="cpn">' + esc(x.nota) + '</div>' : '') +
+        '<div class="cpb"><button class="btn primary" data-a="xcbuy" data-id="' + esc(x.id) + '">Comprar</button><button class="btn" data-a="xcno" data-id="' + esc(x.id) + '">No lo compro</button><button class="btn" data-a="xcwait" data-id="' + esc(x.id) + '">Esperar más</button></div></div>';
+    }).join('') : '<div class="empty gempty">Nada listo todavía.</div>';
+    h += '<div class="sec">Madurando<span class="gn2">' + P.mad.length + '</span></div>';
+    h += P.mad.length ? '<div class="card gylist">' + P.mad.map(function (x) {
+      var n = C.diffDays(td, cpReady(x));
+      return '<button class="gyrow" data-a="xcedit" data-id="' + esc(x.id) + '"><span><b>' + esc(x.n) + '</b><small>' + (x.c != null ? eur(x.c) + ' · ' : '') + 'apuntado ' + esc(dayWordAbs(x.d)) + '</small></span><span class="cpd">' + (n === 1 ? 'queda 1 día' : 'quedan ' + n + ' días') + '</span></button>';
+    }).join('') + '</div>' : '<div class="empty gempty">No hay nada madurando.</div>';
+    var hist = P.comp.concat(P.desc).sort(function (a, b) { return (b.at || '') < (a.at || '') ? -1 : 1; }).slice(0, 30);
+    if (hist.length) {
+      h += '<div class="sec">Decididas</div><div class="card gylist">' + hist.map(function (x) {
+        return '<button class="gyrow" data-a="xcedit" data-id="' + esc(x.id) + '"><span><b>' + esc(x.n) + '</b><small>' + (x.st === 'comp' ? 'Comprada' : 'No comprada') + (x.at ? ' · ' + esc(dayWordAbs(x.at)) : '') + '</small></span>' + (x.c != null ? '<span class="cpd' + (x.st === 'desc' ? ' sv' : '') + '">' + eur(x.c) + '</span>' : '') + '</button>';
+      }).join('') + '</div>';
+    }
+    return h;
+  }
+  function cpEdit(id) {
+    var x = byId(CPL(), id); if (!x) return;
+    var td = C.today(), wait = x.st === 'esp' && cpReady(x) > td;
+    openSheet('<h2>' + esc(x.n) + '</h2><div class="note" style="margin:-6px 0 10px">' + (x.st === 'esp' ? (wait ? 'Madurando · se puede decidir el ' + esc(shortDate(cpReady(x))) : 'Lista para decidir') : x.st === 'comp' ? 'Comprada' : 'No comprada') + '</div>' +
+      '<div class="lbl">Nombre</div><input id="xc-en" value="' + esc(x.n) + '" autocomplete="off">' +
+      '<div class="lbl">Precio</div><input id="xc-ec" value="' + (x.c != null ? MY.plain(x.c) : '') + '" inputmode="decimal" autocomplete="off" placeholder="Opcional">' +
+      '<div class="lbl">Nota (por qué lo quieres, enlace…)</div><textarea id="xc-et" class="gyta" style="min-height:70px">' + esc(x.nota || '') + '</textarea>' +
+      '<div class="actions"><button class="btn primary" data-a="xcsave" data-id="' + esc(x.id) + '">Guardar</button>' +
+      (x.st === 'esp' && wait ? '<button class="btn" data-a="xcno" data-id="' + esc(x.id) + '">No lo compro</button>' : '') +
+      (x.st !== 'esp' ? '<button class="btn" data-a="xcwait" data-id="' + esc(x.id) + '">Volver a esperar</button>' : '') +
+      '<button class="btn danger" data-a="xcdel" data-id="' + esc(x.id) + '">Eliminar</button><button class="btn" data-a="close">Cancelar</button></div>');
+  }
+  function compAct(a, el) {
+    var id = el.dataset.id, x = id ? byId(CPL(), id) : null, td = C.today(), before;
+    switch (a) {
+      case 'xcadd':
+        var n = $('xc-n').value.trim(), cv = $('xc-c').value.trim(), c = cv ? MY.toCents(cv) : null;
+        if (!n) { $('xc-n').focus(); break; }
+        if (cv && (isNaN(c) || c < 0)) { $('xc-c').focus(); toast('Escribe el precio como 25 o 25,90'); break; }
+        if (!Array.isArray(D.compras)) D.compras = [];
+        D.compras.push({ id: C.uid(), n: n.slice(0, 80), c: cv ? c : null, d: td, st: 'esp' });
+        save(); render(); toast('Apuntado. Podrás decidir el ' + shortDate(C.addDays(td, CP_DIAS))); break;
+      case 'xcbuy':
+        if (!x) break; x.st = 'comp'; x.at = td; save(); render();
+        if (MY.cfgOf(MD()) && confirm('¿Apuntar el gasto en el Gestor ahora?')) openMov(null, { txt: x.n, c: x.c != null ? MY.plain(x.c) : '' });
+        break;
+      case 'xcno': if (!x) break; before = JSON.stringify(x); x.st = 'desc'; x.at = td; save(); closeSheet(); render();
+        toast(x.c ? 'Te ahorras ' + eur(x.c) : 'Descartada', function () { var i = CPL().indexOf(x); if (i >= 0) { D.compras[i] = JSON.parse(before); save(); render(); } }); break;
+      case 'xcwait': if (!x) break; x.st = 'esp'; x.d = td; delete x.at; save(); closeSheet(); render(); toast('Otros ' + CP_DIAS + ' días'); break;
+      case 'xcedit': cpEdit(id); break;
+      case 'xcsave':
+        if (!x) break; var en = $('xc-en').value.trim(), ec = $('xc-ec').value.trim(), cc = ec ? MY.toCents(ec) : null;
+        if (!en) { $('xc-en').focus(); break; }
+        if (ec && (isNaN(cc) || cc < 0)) { $('xc-ec').focus(); break; }
+        x.n = en.slice(0, 80); x.c = ec ? cc : null; var nt = $('xc-et').value.trim().slice(0, 1000); if (nt) x.nota = nt; else delete x.nota;
+        save(); closeSheet(); render(); break;
+      case 'xcdel': if (!x || !confirm('¿Eliminar «' + x.n + '»?')) break; D.compras = CPL().filter(function (y) { return y !== x; }); save(); closeSheet(); render(); break;
+      default: return false;
+    }
+    return true;
   }
   // Registro de meses anteriores
   function openHist() {
@@ -3365,17 +3489,21 @@
 
   function viewEntreno() {
     var g = GY(), td = C.today();
+    if (ui.salud === 'food' && !(g && g.cur && rutById(g.cur.rut))) return viewComida();
     if (!g) {
-      setTop('Entrenamiento', 'Fuerza');
-      return '<div class="card gyempty"><b>Registro de fuerza</b><p>Tus rutinas se repiten y cada ejercicio empieza con el peso de la última vez. Marca las series con dos toques, descansa con un pitido y mira cómo progresas.</p>' +
+      setTop('Salud', 'Entrenamiento');
+      return saludSeg() + '<div class="card gyempty"><b>Registro de fuerza</b><p>Tus rutinas se repiten y cada ejercicio empieza con el peso de la última vez. Marca las series con dos toques, descansa con un pitido y mira cómo progresas.</p>' +
         '<button class="btn primary block" data-a="gtpl">Cargar mis rutinas (Pecho, Espalda, Pierna)</button><button class="btn block" data-a="gblank">Empezar en blanco</button></div>';
     }
     if (g.cur && rutById(g.cur.rut)) return viewGymRun(g);
-    var nx = gNext();
-    setTop('Entrenamiento', g.ses.filter(function (s) { return !s.src && s.d === td; }).length ? 'Hoy ya has entrenado' : 'Fuerza');
-    var h = '';
+    if (ui.gymProg) return viewGymProg(g);
+    var nx = gNext(), movOk = g.movd === td;
+    setTop('Salud', g.ses.filter(function (s) { return !s.src && s.d === td; }).length ? 'Hoy ya has entrenado' : 'Entrenamiento');
+    var h = saludSeg();
     if (nx) h += '<div class="card gynext"><span class="gyk">Te toca</span><b>' + esc(nx.n) + '</b><span class="gys">' + nx.ex.length + ' ejercicios' + (gLastOf(nx.id) ? ' · última vez ' + esc(dayWordAbs(gLastOf(nx.id).d)) : '') + '</span>' +
       '<button class="btn primary block" data-a="gstart" data-id="' + nx.id + '">Empezar</button></div>';
+    // v69 (pedido por el usuario): la movilidad va aparte, fuera del entreno
+    h += '<button class="card gymov' + (movOk ? ' ok' : '') + '" data-a="gmov"><span class="gyck">' + (movOk ? '✓' : '') + '</span><b>Movilidad</b><small class="gymovs">' + (movOk ? 'Hecha hoy' : g.mov.length + ' ejercicios') + '</small><span class="chev">›</span></button>';
     h += '<div class="sec"><span>Rutinas</span></div><div class="card gylist">';
     g.rut.forEach(function (r) {
       var l = gLastOf(r.id);
@@ -3383,10 +3511,96 @@
     });
     if (!g.rut.length) h += '<div class="note" style="margin:4px">No tienes rutinas. Créalas en «Editar rutinas».</div>';
     h += '</div>';
-    // Progreso por ejercicio
+    // v69 (pedido por el usuario): el progreso y el historial, en una pantalla aparte (accesible pero no tan a la vista)
+    var nReal = g.ses.filter(function (s) { return !s.src; }).length;
+    h += '<div class="card gylist gyprog"><button class="gyrow" data-a="gprogopen"><span><b>Progreso e historial</b><small>Pesos por ejercicio · ' + (nReal === 1 ? '1 entreno' : nReal + ' entrenos') + '</small></span><span class="chev">›</span></button></div>';
+    h += '<button class="btn block gyedit" data-a="gedit">Editar rutinas y movilidad</button>';
+    return h;
+  }
+  /* ---------- v69 (pedido por el usuario): «Entrenamiento» pasa a ser «Salud», con dos partes: Entrenamiento y Comida ----------
+     Internamente la vista sigue llamándose 'entreno' (como 'buzon' en Ideas) para no romper ajustes guardados.
+     ui.salud = 'gym' | 'food'; ui.gymProg = pantalla de Progreso e historial (antes estaba a la vista en la pantalla principal).
+     Comida: D.food = { shop: [{ id, n, ok }], rec: [{ id, n, ing: [texto], pasos: texto }] }. No se crea hasta que el usuario añade algo. */
+  function saludSeg() {
+    var k = ui.salud === 'food' ? 'food' : 'gym';
+    return '<div class="seg lvseg sseg"><button class="' + (k === 'gym' ? 'on' : '') + '" data-a="xfsub" data-v="gym">Entrenamiento</button><button class="' + (k === 'food' ? 'on' : '') + '" data-a="xfsub" data-v="food">Comida</button></div>';
+  }
+  function FD(mk) { if (!D.food && mk) D.food = { shop: [], rec: [] }; if (D.food) { if (!Array.isArray(D.food.shop)) D.food.shop = []; if (!Array.isArray(D.food.rec)) D.food.rec = []; } return D.food || { shop: [], rec: [] }; }
+  function viewComida() {
+    var F = FD(), k = ui.foodTab === 'rec' ? 'rec' : 'shop';
+    var pend = F.shop.filter(function (x) { return !x.ok; }), hech = F.shop.filter(function (x) { return x.ok; });
+    setTop('Salud', 'Comida');
+    var h = saludSeg() + '<div class="chips fsub"><button class="chip' + (k === 'shop' ? ' on' : '') + '" data-a="xftab" data-v="shop">Lista de la compra' + (pend.length ? ' · ' + pend.length : '') + '</button><button class="chip' + (k === 'rec' ? ' on' : '') + '" data-a="xftab" data-v="rec">Recetas' + (F.rec.length ? ' · ' + F.rec.length : '') + '</button></div>';
+    if (k === 'shop') {
+      h += '<div class="card fshop"><div class="fadd"><input id="xf-in" placeholder="Añadir a la lista" autocomplete="off" enterkeyhint="done"><button class="btn primary" data-a="xfadd" aria-label="Añadir">＋</button></div>';
+      if (!F.shop.length) h += '<div class="note" style="margin:10px 2px 2px">La lista está vacía. Escribe lo que te falta o añade los ingredientes de una receta.</div>';
+      pend.concat(hech).forEach(function (x) {
+        h += '<div class="fitm' + (x.ok ? ' ok' : '') + '"><button class="fick" data-a="xfck" data-id="' + esc(x.id) + '" aria-label="Marcar">' + (x.ok ? '✓' : '') + '</button><span class="finm">' + esc(x.n) + '</span><button class="fidel" data-a="xfdel" data-id="' + esc(x.id) + '" aria-label="Quitar">✕</button></div>';
+      });
+      h += '</div>';
+      if (hech.length) h += '<button class="btn block" data-a="xfclean">Quitar lo comprado (' + hech.length + ')</button>';
+      return h;
+    }
+    h += '<button class="btn primary block" data-a="xfrec">＋ Nueva receta</button>';
+    if (!F.rec.length) return h + '<div class="empty">Guarda aquí tus recetas: ingredientes y pasos. Desde cada una puedes mandar los ingredientes a la lista de la compra.</div>';
+    h += '<div class="card gylist">' + F.rec.slice().sort(function (a, b) { return a.n.localeCompare(b.n, 'es'); }).map(function (r) {
+      return '<button class="gyrow" data-a="xfrv" data-id="' + esc(r.id) + '"><span><b>' + esc(r.n) + '</b><small>' + (r.ing.length === 1 ? '1 ingrediente' : r.ing.length + ' ingredientes') + '</small></span><span class="chev">›</span></button>';
+    }).join('') + '</div>';
+    return h;
+  }
+  function recView(id) {
+    var r = byId(FD().rec, id); if (!r) return;
+    openSheet('<h2>' + esc(r.n) + '</h2>' + (r.ing.length ? '<div class="lbl">Ingredientes</div><ul class="gymovl">' + r.ing.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') +
+      (r.pasos ? '<div class="lbl">Pasos</div><div class="frecp">' + esc(r.pasos) + '</div>' : '') +
+      '<div class="actions">' + (r.ing.length ? '<button class="btn primary block" data-a="xftoshop" data-id="' + esc(r.id) + '">Añadir ingredientes a la lista</button>' : '') +
+      '<button class="btn block" data-a="xfrec" data-id="' + esc(r.id) + '">Editar</button><button class="btn block" data-a="close">Cerrar</button></div>', 'tall');
+  }
+  function recEdit(id) {
+    var r = id ? byId(FD().rec, id) : null;
+    openSheet('<div class="tkh"><button class="tkx" data-a="close">Cancelar</button><b>' + (r ? 'Receta' : 'Nueva receta') + '</b><button class="tks" data-a="xfrsave" data-id="' + (r ? esc(r.id) : '') + '">Guardar</button></div>' +
+      '<input id="xr-n" placeholder="Nombre de la receta" value="' + (r ? esc(r.n) : '') + '" autocomplete="off">' +
+      '<div class="lbl">Ingredientes (uno por línea)</div><textarea id="xr-i" class="gyta" placeholder="2 huevos&#10;100 g de arroz">' + (r ? esc(r.ing.join('\n')) : '') + '</textarea>' +
+      '<div class="lbl">Pasos</div><textarea id="xr-p" class="gyta" placeholder="Cómo se hace">' + (r ? esc(r.pasos || '') : '') + '</textarea>' +
+      (r ? '<div class="actions"><button class="btn danger block" data-a="xfrdel" data-id="' + esc(r.id) + '">Eliminar receta</button></div>' : ''), 'tall form2');
+    if (!r) setTimeout(function () { var el = $('xr-n'); if (el) el.focus(); }, 250);
+  }
+  function foodAct(a, el) {
+    var id = el.dataset.id, v = el.dataset.v, F, x;
+    switch (a) {
+      case 'xfsub': ui.salud = v; ui.gymProg = false; render(); $('main').scrollTop = 0; break;
+      case 'xftab': ui.foodTab = v; render(); break;
+      case 'xfadd':
+        var inp = $('xf-in'), t = inp && inp.value.trim(); if (!t) { if (inp) inp.focus(); break; }
+        F = FD(true); t.split(/\s*,\s*|\n/).filter(Boolean).forEach(function (n) { F.shop.push({ id: C.uid(), n: n.slice(0, 80), ok: false }); });
+        save(); render(); setTimeout(function () { var e2 = $('xf-in'); if (e2) e2.focus(); }, 30); break;
+      case 'xfck': x = byId(FD(true).shop, id); if (x) { x.ok = !x.ok; save(); render(); } break;
+      case 'xfdel': F = FD(true); F.shop = F.shop.filter(function (y) { return y.id !== id; }); save(); render(); break;
+      case 'xfclean': F = FD(true); F.shop = F.shop.filter(function (y) { return !y.ok; }); save(); render(); break;
+      case 'xfrec': recEdit(id); break;
+      case 'xfrv': recView(id); break;
+      case 'xfrsave':
+        var n = $('xr-n').value.trim(); if (!n) { $('xr-n').focus(); break; }
+        F = FD(true); x = id ? byId(F.rec, id) : null;
+        if (!x) { x = { id: C.uid() }; F.rec.push(x); }
+        x.n = n.slice(0, 80); x.ing = $('xr-i').value.split('\n').map(function (s) { return s.trim().slice(0, 80); }).filter(Boolean).slice(0, 60); x.pasos = $('xr-p').value.trim().slice(0, 4000);
+        save(); closeSheet(); ui.foodTab = 'rec'; render(); break;
+      case 'xfrdel': if (!confirm('¿Eliminar esta receta?')) break; F = FD(true); F.rec = F.rec.filter(function (y) { return y.id !== id; }); save(); closeSheet(); render(); break;
+      case 'xftoshop':
+        x = byId(FD(true).rec, id); if (!x) break; F = FD(true);
+        var have = F.shop.filter(function (y) { return !y.ok; }).map(function (y) { return y.n.toLowerCase(); }), nn = 0;
+        x.ing.forEach(function (n) { if (have.indexOf(n.toLowerCase()) < 0) { F.shop.push({ id: C.uid(), n: n, ok: false }); nn++; } });
+        save(); closeSheet(); ui.foodTab = 'shop'; render(); toast(nn ? (nn === 1 ? '1 ingrediente añadido' : nn + ' ingredientes añadidos') + ' a la lista' : 'Ya estaban todos en la lista'); break;
+      default: return false;
+    }
+    return true;
+  }
+  // Progreso e historial (v69: en una pantalla aparte, a la que se entra desde Entrenamiento)
+  function viewGymProg(g) {
+    setTop('Progreso', 'Entrenamiento');
+    var h = '<button class="btn block backtoday" data-a="gprogback">‹ Volver a Entrenamiento</button>';
     g.rut.forEach(function (r) {
       if (!r.ex.length) return;
-      h += '<div class="sec"><span>Progreso · ' + esc(r.n) + '</span></div><div class="card gylist">';
+      h += '<div class="sec"><span>' + esc(r.n) + '</span></div><div class="card gylist">';
       r.ex.forEach(function (e) {
         var H = gHist(e.id), first = H[0], dl = e.kg != null && first ? gDelta(e.kg, first.kg) : '';
         h += '<button class="gyrow" data-a="gprog" data-id="' + e.id + '"><span><b>' + esc(e.n) + '</b><small>' + (e.kg != null ? kgTxt(e.kg) + ' kg' : 'Sin peso') + (e.last.length ? ' · ' + e.last.join(' · ') : '') + '</small></span>' +
@@ -3394,24 +3608,21 @@
       });
       h += '</div>';
     });
-    var real = g.ses.filter(function (s) { return !s.src; }).slice(-8).reverse();
-    if (real.length) {
-      h += '<div class="sec"><span>Últimos entrenos</span></div><div class="card gylist">';
-      real.forEach(function (s) {
-        var n = 0; s.ex.forEach(function (x) { n += x.reps.length; });
-        h += '<button class="gyrow" data-a="gses" data-id="' + s.id + '"><span><b>' + esc(s.n) + '</b><small>' + esc(dayWordAbs(s.d)) + ' · ' + n + ' series' + (s.en && s.st ? ' · ' + fmtDur((s.en - s.st) / 60000) : '') + '</small></span><span class="chev">›</span></button>';
-      });
-      h += '</div>';
-    }
-    h += '<button class="btn block gyedit" data-a="gedit">Editar rutinas y movilidad</button>';
-    return h;
+    var real = g.ses.filter(function (s) { return !s.src; }).slice(-20).reverse();
+    h += '<div class="sec"><span>Últimos entrenos</span></div>';
+    if (!real.length) return h + '<div class="note" style="margin:0 4px">Aún no has terminado ningún entreno.</div>';
+    h += '<div class="card gylist">';
+    real.forEach(function (s) {
+      var n = 0; s.ex.forEach(function (x) { n += x.reps.length; });
+      h += '<button class="gyrow" data-a="gses" data-id="' + s.id + '"><span><b>' + esc(s.n) + '</b><small>' + esc(dayWordAbs(s.d)) + ' · ' + n + ' series' + (s.en && s.st ? ' · ' + fmtDur((s.en - s.st) / 60000) : '') + '</small></span><span class="chev">›</span></button>';
+    });
+    return h + '</div>';
   }
   function viewGymRun(g) {
     var cur = g.cur, r = rutById(cur.rut);
     setTop(r.n, '');
     $('subtitle').innerHTML = '<span data-gel>' + fmtDur((Date.now() - cur.st) / 60000) + '</span>';
     var h = gRestBar(cur);
-    h += '<button class="card gymov' + (cur.mov ? ' ok' : '') + '" data-a="gmov"><span class="gyck">' + (cur.mov ? '✓' : '') + '</span><b>Movilidad</b><span class="chev">›</span></button>';
     r.ex.forEach(function (e) {
       var s = byId(cur.ex, e.id) || { kg: e.kg, reps: [], ok: false }, n = Math.max(e.sets, s.reps.length);
       var info = (e.r ? e.r : '') + (e.rir !== '' && e.rir != null ? (e.r ? ' · ' : '') + 'RIR ' + esc(e.rir) : '');
@@ -3482,14 +3693,14 @@
     var g = GY(), r = rutById(rid); if (!g || !r) return;
     if (g.cur) { alert('Ya tienes un entreno en marcha.'); return; }
     gUnlock();
-    g.cur = { id: C.uid(), rut: r.id, d: C.today(), st: Date.now(), mov: false, ex: r.ex.map(function (e) { return { id: e.id, kg: e.kg, reps: [], ok: false }; }), rest: null };
+    g.cur = { id: C.uid(), rut: r.id, d: C.today(), st: Date.now(), mov: g.movd === C.today(), ex: r.ex.map(function (e) { return { id: e.id, kg: e.kg, reps: [], ok: false }; }), rest: null };
     ui.gopen = {}; save(); render(); $('main').scrollTop = 0;
   }
   function gMovSheet() {
     var g = GY(), cur = g.cur;
     openSheet('<h2>Movilidad</h2><ul class="gymovl">' + g.mov.map(function (m) { return '<li>' + esc(m) + '</li>'; }).join('') + '</ul>' +
       (g.mov.length ? '' : '<div class="note">Tu lista está vacía. Escríbela en «Editar rutinas y movilidad».</div>') +
-      '<div class="actions"><button class="btn primary block" data-a="gmovok">' + (cur && cur.mov ? 'Quitar la marca' : 'Hecho') + '</button><button class="btn block" data-a="close">Cerrar</button></div>', 'tall');
+      '<div class="actions"><button class="btn primary block" data-a="gmovok">' + (g.movd === C.today() ? 'Quitar la marca' : 'Hecho') + '</button><button class="btn block" data-a="close">Cerrar</button></div>', 'tall');
   }
   function gPicker() {
     var p = ui.gp, f = gExFind(p.ex); if (!f) return;
@@ -3642,7 +3853,12 @@
       case 'gblank': D.gym = { rut: [{ id: C.uid(), n: 'Rutina 1', ex: [] }], mov: [], ses: [], cur: null }; save(); render(); gEdit(); break;
       case 'gstart': gStart(id); break;
       case 'gmov': gMovSheet(); break;
-      case 'gmovok': if (cur) { cur.mov = !cur.mov; save(); } closeSheet(); render(); break;
+      case 'gmovok': // v69: la movilidad se marca fuera del entreno (g.movd = día en que se hizo); si hay un entreno en marcha, cuenta en él
+        if (g.movd === C.today()) delete g.movd; else g.movd = C.today();
+        if (cur) cur.mov = g.movd === C.today();
+        save(); closeSheet(); render(); break;
+      case 'gprogopen': ui.gymProg = true; render(); $('main').scrollTop = 0; break;
+      case 'gprogback': ui.gymProg = false; render(); $('main').scrollTop = 0; break;
       case 'gkg':
         f = gExFind(id); if (!f || !cur) break; s = gCurEx(id, true);
         s.kg = Math.max(0, Math.round(((s.kg || 0) + (+v) * (f.e.step || 1)) * 100) / 100); save(); render(); break;
@@ -3971,6 +4187,8 @@
     if (!el) return;
     var a = el.dataset.a, id = el.dataset.id, d = el.dataset.date, v = el.dataset.v, t;
     if (a.charAt(0) === 'g' && /^g[a-z0-9]+$/.test(a) && gymAct(a, el)) return;
+    if (a.slice(0, 2) === 'xf' && foodAct(a, el)) return;
+    if (a.slice(0, 2) === 'xc' && compAct(a, el)) return;
     switch (a) {
       case 'nav': closeSheet(); go(el.dataset.view); break;
       case 'fab': ui.view === 'gestor' ? openMov() : ui.view === 'objetivos' ? openGoal() : ui.view === 'buzon' ? openTask(null, null, { nodate: true, idea: true }) : openTask(); break;
@@ -4102,7 +4320,11 @@
       case 'hoyback': ui.hoyDate = null; ui.hoyCal = 0; ui.tlScroll = true; render(); $('main').scrollTop = 0; break;
       case 'calmove':
         calMove(+el.dataset.n); break;
-      case 'qmove': ui.quarter = C.shiftQuarter(ui.quarter, +el.dataset.n); render(); break;
+      case 'calgo': calGo(v); break;
+      case 'caltoday':
+        if (ui.view === 'hoy') { ui.hoyDate = null; ui.calMonth = C.today().slice(0, 7); render(); break; }
+        ui.calSel = C.today(); ui.calMonth = ui.calSel.slice(0, 7); ui.tlScroll = true; render(); break;
+      case 'qmove': ui.tri = (ui.tri || 0) + (+el.dataset.n); render(); break;
       case 'goaledit': openGoal(id); break;
       case 'goaldoneform': // v45: marcar / desmarcar como cumplido desde dentro del objetivo (guarda lo escrito y cierra)
         form.status = form.status === 'cumplido' ? 'pendiente' : 'cumplido'; saveGoal(); break;
@@ -4168,8 +4390,9 @@
       case 'psecs': openSecs(); break;
       case 'pblk': openBlkPrefs(); break;
       case 'pblkmv': blkMove(v); break;
-      case 'blkset': blkSet(v); break;
-      case 'blkall': ui.blkView = 'all'; render(); break;
+      case 'blkset': hoyLista(); blkSet(v); break;
+      case 'blkall': hoyLista(); ui.blkView = 'all'; render(); break;
+      case 'blkhor': D.meta.lv = D.meta.lv || {}; if (D.meta.lv.hoy !== 'cal') { D.meta.lv.hoy = 'cal'; save(); } ui.tlScroll = true; render(); break;
       case 'blkskip': blkSkip(v); break;
       case 'psec': toggleSec(v); break;
       case 'psecsave': saveSecs(); break;
@@ -4298,7 +4521,8 @@
         [].forEach.call($('f-scope').children, function (c) { c.classList.toggle('on', c.dataset.v === v); });
         if ($('gv-where')) { var gsc = C.scopeById(v); $('gv-where').innerHTML = scopePill(gsc); $('gp-where').classList.add('hidden'); el.closest('.fcard').querySelector('[data-a=gwhere]').classList.remove('open'); } break;
       case 'gwhere': $('gp-where').classList.toggle('hidden'); el.classList.toggle('open'); break;
-      case 'gend': $('g-end').value = el.dataset.v === 'q' ? C.quarterEnd(C.quarterOf(C.today())) : ''; break;
+      case 'gterm': form.term = v; $('g-term').innerHTML = termChips(v); break;
+      case 'gend': $('g-end').value = el.dataset.v === 'q' ? C.triEnd(D, C.triOf(D, C.today())) : ''; break;
       case 'savegoal': saveGoal(); break;
       case 'delgoal':
         if (confirm('¿Eliminar este objetivo?')) { D.goals = D.goals.filter(function (x) { return x.id !== form.goalId; }); save(); closeSheet(); render(); } break;
