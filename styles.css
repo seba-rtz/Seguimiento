@@ -1076,3 +1076,4 @@ input:focus,select:focus{border-color:var(--accent)}
 .cprow .cpb .btn{flex:1;margin:0;padding:9px 6px;font-size:14px}
 .gyrow .cpd{color:var(--muted);font-size:13px;flex:none;margin-left:8px}
 .gyrow .cpd.sv{color:#34c759}
+.bchips.bvis{margin-top:8px} /* v70: Todo y Horario en su propia línea */
