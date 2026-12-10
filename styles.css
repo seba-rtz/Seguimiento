@@ -1023,3 +1023,56 @@ input:focus,select:focus{border-color:var(--accent)}
 .wka4 .cell.on{background:var(--c)}
 .wka4 .tot{font:inherit;font-weight:700;font-size:16px;color:var(--c);text-align:center;padding:0;background:none;border:0}
 .wka4 .tot.z{color:var(--c);opacity:.55;font-weight:700}
+/* v69: calendario como Google: botón del día de hoy y tira de meses que se desliza de lado */
+.calhr{display:flex;align-items:center;gap:2px}
+.caltd{width:30px;height:30px;border:1.5px solid var(--muted);border-radius:7px;font-size:13px;font-weight:700;color:var(--text);margin-right:2px}
+.mstrip{display:flex;align-items:center;gap:8px;overflow-x:auto;padding:8px 2px 4px;margin:2px 0 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.mstrip::-webkit-scrollbar{display:none}
+.msm{flex:none;min-width:52px;height:32px;padding:0 12px;border-radius:16px;border:1px solid var(--line);font-size:14px;color:var(--text);text-transform:none}
+.msm.mshoy{border-color:var(--muted)}
+.msm.on{background:var(--accent);border-color:var(--accent);color:#111;font-weight:700}
+.msy{flex:none;font-size:14px;font-weight:700;color:var(--muted);padding:0 2px}
+/* v69 (pedido por el usuario): «Bloques de hoy» igual pero más grande y sin la tarjeta gris detrás, como parte de la pantalla */
+.bcard{background:none;padding:2px 0 0;margin:2px 0 14px}
+.bhead{font-size:14px;margin:0 2px 10px}
+.bhead > span{font-weight:700;color:var(--text);font-size:16px}
+.bchips{gap:7px}
+.bchip{font-size:15px;padding:8px 12px;border-radius:18px;gap:7px}
+.bchip i{width:10px;height:10px}
+.bchip span{font-size:14px}
+.blink{font-size:14px}
+.calhead .name.qname{text-transform:none;font-size:15px}
+/* v69: objetivos a corto y largo plazo */
+.gterm .gtc{display:flex;gap:6px;margin-left:auto}
+.gterm .gtc .chip{margin:0}
+.sec .gn2{margin-left:8px;color:var(--muted);font-weight:400}
+.empty.gempty{padding:10px 4px;font-size:13px;text-align:left}
+/* v69: Salud (Entrenamiento | Comida) */
+.sseg{margin:4px 0 12px}
+.fsub{margin:0 0 10px}
+.fshop{padding:10px 12px}
+.fadd{display:flex;gap:8px;align-items:center}
+.fadd input{flex:1;min-width:0;margin:0}
+.fadd .btn{flex:none;margin:0;padding:10px 16px}
+.fitm{display:flex;align-items:center;gap:12px;padding:11px 2px;border-top:1px solid var(--line)}
+.fitm:first-of-type{border-top:0}
+.fick{width:24px;height:24px;border-radius:50%;border:2px solid var(--muted);flex:none;font-size:13px;color:#111;font-weight:800}
+.fitm.ok .fick{background:#34c759;border-color:#34c759}
+.fitm .finm{flex:1;font-size:16px}
+.fitm.ok .finm{color:var(--muted);text-decoration:line-through}
+.fidel{color:var(--muted);font-size:14px;padding:4px 6px}
+.frecp{white-space:pre-wrap;font-size:15px;line-height:1.5;margin:0 0 10px}
+.gymov .gymovs{color:var(--muted);font-size:13px;margin-left:auto}
+.gymov b{flex:none}
+.gyprog{margin-top:14px}
+/* v69: Gestor › Compras en espera */
+.cpentry{margin-top:4px}
+.cpadd input#xc-n{margin:0 0 8px}
+.cpsave{background:#1f3326;color:#c9f0d3;font-size:15px}
+.cprow .cpt{display:flex;justify-content:space-between;gap:10px;font-size:17px}
+.cprow .cpt span{color:var(--muted)}
+.cprow .cpn{color:var(--muted);font-size:13px;margin-top:4px;white-space:pre-wrap}
+.cprow .cpb{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.cprow .cpb .btn{flex:1;margin:0;padding:9px 6px;font-size:14px}
+.gyrow .cpd{color:var(--muted);font-size:13px;flex:none;margin-left:8px}
+.gyrow .cpd.sv{color:#34c759}
