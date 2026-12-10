@@ -1,6 +1,6 @@
 /* Service worker: la app funciona sin conexión. Con conexión, usa siempre la versión más nueva. */
-var V = 'seguimiento-v68';
-var FILES = ['./', 'index.html', 'styles.css?v=68', 'core.js?v=68', 'sync.js?v=68', 'money.js?v=68', 'app.js?v=68', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+var V = 'seguimiento-v69';
+var FILES = ['./', 'index.html', 'styles.css?v=69', 'core.js?v=69', 'sync.js?v=69', 'money.js?v=69', 'app.js?v=69', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(V).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
