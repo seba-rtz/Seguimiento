@@ -568,8 +568,8 @@
   }
   // v61-v62: cada categoría es una cabecera plegable (fondo gris) y su número; «Por revisar» empieza plegada y «Activas» abierta
   function iblk(k, name, n, body, late) {
-    var open = k === 'rev' || !!(ui.iblk || {})[k]; // v73: «Por revisar» siempre abierta (como en todas las bandejas)
-    return '<button class="sec fold ihd' + (open ? ' open' : '') + (late ? ' late' : '') + '" data-a="iblk" data-v="' + k + '"><span>' + name + '</span><span class="sn">' + n + '</span><span class="fch">›</span></button>' + (open ? '<div class="ibody">' + body + '</div>' : '');
+    var open = k === 'rev' || !!(ui.iblk || {})[k], rvOpen = k === 'rev'; // v73: «Por revisar» siempre abierta (como en todas las bandejas)
+    return '<button class="sec fold ihd' + (open ? ' open' : '') + (rvOpen ? ' rv-open' : '') + (late ? ' late' : '') + '" data-a="iblk" data-v="' + k + '"><span>' + name + '</span><span class="sn">' + n + '</span><span class="fch">›</span></button>' + (open ? '<div class="ibody">' + body + '</div>' : '');
   }
   function viewBuzon() {
     if (!ui.iblk) ui.iblk = { act: 1 };
@@ -1720,9 +1720,9 @@
   function openIdea(id) {
     var x = byId(ideasAll(), id); if (!x) return;
     form = { ideaId: id, scope: x.scope || '', sub: x.sub || '' };
-    openSheet('<h2>Idea</h2><input id="i-title" value="' + esc(x.title) + '" placeholder="¿Qué idea tienes?" autocomplete="off" enterkeyhint="done">' +
+    openSheet('<div class="tkh"><button class="tkx tkc" data-a="close" aria-label="Cancelar">✕</button><b>Idea</b><button class="tks" data-a="ideasave">Guardar</button></div><input id="i-title" value="' + esc(x.title) + '" placeholder="¿Qué idea tienes?" autocomplete="off" enterkeyhint="done">' +
       '<div class="lbl">Ámbito o proyecto (opcional)</div><div id="i-where">' + ideaWhereChips() + '</div>' +
-      '<div class="actions"><button class="btn primary" data-a="ideasave">Guardar</button><button class="btn danger" data-a="ideadel">Eliminar idea</button><button class="btn" data-a="close">Cancelar</button></div>');
+      '<div class="actions"><button class="btn danger" data-a="ideadel">Eliminar idea</button></div>');
   }
   function ideaWhereChips() {
     var h = '<div class="chips"><button class="chip ' + (!form.scope ? 'on' : '') + '" data-a="iscope" data-v="">Sin ámbito</button>' + C.SCOPES.map(function (s) {
@@ -1781,7 +1781,7 @@
     var start = g ? (C.goalStart(g) || C.today()) : C.today(), end = g ? (C.goalEnd(g) || '') : '';
     // v46: mismo formato que el formulario de tareas (cabecera Cancelar / Añadir, título, notas y filas con icono)
     var sc0 = C.scopeById(form.scope);
-    var h = '<div id="tk-main"><div class="tkh"><button class="tkx" data-a="close">Cancelar</button><b>' + (g ? 'Objetivo' : 'Nuevo objetivo') + '</b>' +
+    var h = '<div id="tk-main"><div class="tkh"><button class="tkx tkc" data-a="close" aria-label="Cancelar">✕</button><b>' + (g ? 'Objetivo' : 'Nuevo objetivo') + '</b>' +
       '<button class="tks" data-a="savegoal">' + (g ? 'Guardar' : 'Añadir') + '</button></div>' +
       '<input id="g-title" placeholder="¿Qué quieres lograr?" value="' + (g ? esc(g.title) : preset ? esc(preset.title) : '') + '" autocomplete="off" enterkeyhint="done">' +
       '<div class="tk-notesbtn" id="tk-notesbtn" data-a="tknotes" role="button" tabindex="0"></div>' +
@@ -1976,7 +1976,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 73</div>';
+    return h + '<div class="ver">Versión 74</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -3205,14 +3205,14 @@
   function cpEdit(id) {
     var x = byId(CPL(), id); if (!x) return;
     var td = C.today(), wait = x.st === 'esp' && cpReady(x) > td;
-    openSheet('<h2>' + esc(x.n) + '</h2><div class="note" style="margin:-6px 0 10px">' + (x.st === 'esp' ? (wait ? 'Madurando · se puede decidir el ' + esc(shortDate(cpReady(x))) : 'Lista para decidir') : x.st === 'comp' ? 'Comprada' : 'No comprada') + '</div>' +
-      '<div class="lbl">Nombre</div><input id="xc-en" value="' + esc(x.n) + '" autocomplete="off">' +
+    openSheet('<div class="tkh"><button class="tkx tkc" data-a="close" aria-label="Cancelar">✕</button><b>Compra en espera</b><button class="tks" data-a="xcsave" data-id="' + esc(x.id) + '">Guardar</button></div><div class="note" style="margin:0 2px 6px">' + (x.st === 'esp' ? (wait ? 'Madurando · se puede decidir el ' + esc(shortDate(cpReady(x))) : 'Lista para decidir') : x.st === 'comp' ? 'Comprada' : 'No comprada') + '</div>' +
+      '<input id="xc-en" placeholder="Nombre" value="' + esc(x.n) + '" autocomplete="off">' +
       '<div class="lbl">Precio</div><input id="xc-ec" value="' + (x.c != null ? MY.plain(x.c) : '') + '" inputmode="decimal" autocomplete="off" placeholder="Opcional">' +
       '<div class="lbl">Nota (por qué lo quieres, enlace…)</div><textarea id="xc-et" class="gyta" style="min-height:70px">' + esc(x.nota || '') + '</textarea>' +
-      '<div class="actions"><button class="btn primary" data-a="xcsave" data-id="' + esc(x.id) + '">Guardar</button>' +
+      '<div class="actions">' +
       (x.st === 'esp' && wait ? '<button class="btn" data-a="xcno" data-id="' + esc(x.id) + '">No lo compro</button>' : '') +
       (x.st !== 'esp' ? '<button class="btn" data-a="xcwait" data-id="' + esc(x.id) + '">Volver a esperar</button>' : '') +
-      '<button class="btn danger" data-a="xcdel" data-id="' + esc(x.id) + '">Eliminar</button><button class="btn" data-a="close">Cancelar</button></div>');
+      '<button class="btn danger" data-a="xcdel" data-id="' + esc(x.id) + '">Eliminar</button></div>');
   }
   function compAct(a, el) {
     var id = el.dataset.id, x = id ? byId(CPL(), id) : null, td = C.today(), before;
@@ -3246,7 +3246,7 @@
   // Registro de meses anteriores
   function openHist() {
     var S = MY.calc(MD(), C.today()); if (!S) return;
-    var h = '<div class="tkh"><button class="tkx" data-a="close">Cerrar</button><b>Meses anteriores</b><span style="min-width:70px"></span></div>';
+    var h = '<div class="tkh"><button class="tkx tkc" data-a="close" aria-label="Cerrar">✕</button><b>Meses anteriores</b><span style="min-width:70px"></span></div>';
     if (!S.hist.length) h += '<div class="empty">Aún no hay ningún mes cerrado. El primero se cierra el ' + esc(longDate(C.addDays(S.period.end, 1))) + '.</div>';
     S.hist.slice().reverse().forEach(function (st) {
       var g = st.gF + st.gL + st.gI + st.gA;
@@ -3290,7 +3290,7 @@
   function bagChips(act, sel) { return moChips(act, MY.BAGS, sel, function (x) { return BAGN[x]; }, function (x) { return MY.cat(x).color; }); }
   function drawMov() {
     var isNew = !mf.id, td = C.today(), cf = MY.cfgOf(MD());
-    var h = '<div class="tkh"><button class="tkx" data-a="close">Cancelar</button><b>' + (isNew ? 'Nuevo movimiento' : 'Movimiento') + '</b>' +
+    var h = '<div class="tkh"><button class="tkx tkc" data-a="close" aria-label="Cancelar">✕</button><b>' + (isNew ? 'Nuevo movimiento' : 'Movimiento') + '</b>' +
       (mf.kind === 'ajuste' ? '<span style="min-width:70px"></span>' : '<button class="tks" data-a="mosave">' + (isNew ? 'Añadir' : 'Guardar') + '</button>') + '</div>';
     if (mf.kind === 'ajuste') {
       h += '<div class="card" style="background:var(--card2)"><b>' + eur(mf.raw, true) + '</b> en ' + siteN(mf.acc).toLowerCase() +
@@ -3664,7 +3664,7 @@
   }
   function recEdit(id) {
     var r = id ? byId(FOOD().rec, id) : null;
-    openSheet('<div class="tkh"><button class="tkx" data-a="close">Cancelar</button><b>' + (r ? 'Receta' : 'Nueva receta') + '</b><button class="tks" data-a="xfrsave" data-id="' + (r ? esc(r.id) : '') + '">Guardar</button></div>' +
+    openSheet('<div class="tkh"><button class="tkx tkc" data-a="close" aria-label="Cancelar">✕</button><b>' + (r ? 'Receta' : 'Nueva receta') + '</b><button class="tks" data-a="xfrsave" data-id="' + (r ? esc(r.id) : '') + '">Guardar</button></div>' +
       '<input id="xr-n" placeholder="Nombre de la receta" value="' + (r ? esc(r.n) : '') + '" autocomplete="off">' +
       '<div class="lbl">Ingredientes (uno por línea)</div><textarea id="xr-i" class="gyta" placeholder="2 huevos&#10;100 g de arroz">' + (r ? esc(r.ing.join('\n')) : '') + '</textarea>' +
       '<div class="lbl">Pasos</div><textarea id="xr-p" class="gyta" placeholder="Cómo se hace">' + (r ? esc(r.pasos || '') : '') + '</textarea>' +
