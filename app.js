@@ -1978,7 +1978,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 78</div>';
+    return h + '<div class="ver">Versión 79</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -3757,7 +3757,7 @@
       }
       h += '</div>' + (dl && gDeltaCls(dl) !== 'eq' ? '<div class="gydl gyd ' + gDeltaCls(dl) + '">' + dl + ' respecto a la vez anterior</div>' : '') + '</div>';
     });
-    h += '<button class="btn primary block gyfin" data-a="gfin">Terminar entreno</button><button class="btn block gydisc" data-a="gdiscard">Descartar entreno</button>';
+    h += '<button class="btn block gytest" data-a="gbeeptest">🔔 Probar el pitido</button><button class="btn primary block gyfin" data-a="gfin">Terminar entreno</button><button class="btn block gydisc" data-a="gdiscard">Descartar entreno</button>';
     return h;
   }
   function gRestBar(cur) {
@@ -3769,38 +3769,53 @@
     return '<div id="gyrest" class="gyrest"><span class="gyrl">Descanso</span><b data-grt>' + mmss(left) + '</b><button class="gyrb" data-a="grestm30">−30 s</button><button class="gyrb" data-a="grest30">+30 s</button><button class="gyrb" data-a="grestskip">Saltar</button>' +
       '<i class="gybar"><i data-grp style="width:' + (p * 100).toFixed(1) + '%"></i></i></div>';
   }
-  // Pitido al terminar el descanso (v78): tres pitidos dobles, fuertes. Se programa en el sonido del móvil en cuanto empieza el
-  // descanso (con el toque), así suena justo a 0 aunque el navegador vaya lento. Mezcla con la música (la baja un momento).
-  function gTones(ac, t0) {
-    var out = [];
-    [0, 0.7, 1.4].forEach(function (b) {
-      [[0, 880], [0.16, 1320]].forEach(function (x) {
-        var t = t0 + b + x[0], o = ac.createOscillator(), gn = ac.createGain(); o.type = 'square'; o.frequency.value = x[1]; o.connect(gn); gn.connect(ac.destination);
-        gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(0.5, t + 0.015); gn.gain.setValueAtTime(0.5, t + 0.11); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
-        o.start(t); o.stop(t + 0.16); out.push(o);
-      });
-    });
-    return out;
+  // Pitido al terminar el descanso (v79). Se usa un reproductor de audio (como un vídeo o una canción), no «sonido de fondo»:
+  // así el iPhone lo deja sonar aunque esté en modo silencio. El reproductor se «desbloquea» con el primer toque.
+  function gWav() {
+    var sr = 22050, dur = 2.1, n = Math.floor(sr * dur), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    function w(o, t) { for (var i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); }
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+    var tones = []; [0, 0.7, 1.4].forEach(function (b) { tones.push([b, 880], [b + 0.16, 1320]); });
+    for (var i = 0; i < n; i++) {
+      var t = i / sr, x = 0;
+      tones.forEach(function (q) { var d = t - q[0]; if (d >= 0 && d < 0.15) { var env = Math.min(1, d / 0.01, (0.15 - d) / 0.02); x += env * (Math.sin(2 * Math.PI * q[1] * d) > 0 ? 1 : -1) * 0.55 + env * Math.sin(2 * Math.PI * q[1] * d) * 0.3; } });
+      v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32000, true);
+    }
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
   }
-  function gAudio() {
-    try { if (navigator.audioSession) navigator.audioSession.type = 'transient'; } catch (e) {}
-    var A = window.AudioContext || window.webkitAudioContext; if (!A) return null;
-    var ac = beep.ac || (beep.ac = new A()); if (ac.state === 'suspended' && ac.resume) ac.resume();
-    return ac;
+  function gAud() {
+    if (!gAud.a) { try { var a = new Audio(gWav()); a.preload = 'auto'; a.setAttribute('playsinline', ''); gAud.a = a; } catch (e) { gAud.a = null; } }
+    return gAud.a;
+  }
+  function gUnlock() { // en un toque: deja el reproductor listo para sonar luego sin toque
+    try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (e) {}
+    var a = gAud(); if (!a || gAud.ok || gAud.busy) return;
+    gAud.busy = true; a.muted = true;
+    try {
+      var pr = a.play();
+      var done = function () { gAud.busy = false; a.muted = false; if (gAud.want) return; a.pause(); a.currentTime = 0; };
+      if (pr && pr.then) pr.then(function () { gAud.ok = true; done(); }, function () { gAud.busy = false; a.muted = false; }); else { gAud.ok = true; done(); }
+    } catch (e) { gAud.busy = false; a.muted = false; }
   }
   function gBeep() {
-    try { var ac = gAudio(); if (ac) gTones(ac, ac.currentTime + 0.05); } catch (e) {}
-    try { if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]); } catch (e) {}
+    var a = gAud();
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    if (a) { try { gAud.want = true; a.onended = function () { gAud.want = false; }; a.muted = false; a.volume = 1; a.currentTime = 0; var pr = a.play(); if (pr && pr.catch) pr.catch(function () { gBeepWA(); }); } catch (e) { gBeepWA(); } } else gBeepWA();
   }
-  function gSched() { // (re)programa el pitido del descanso en marcha
-    (ui.gnodes || []).forEach(function (o) { try { o.stop(); } catch (e) {} }); ui.gnodes = []; ui.gsched = 0;
-    var cur = D.gym && D.gym.cur, rs = cur && cur.rest; if (!rs) return;
-    var left = (rs.end - Date.now()) / 1000;
-    try { var ac = gAudio(); if (!ac) return; ui.gnodes = gTones(ac, ac.currentTime + Math.max(0.05, left)); ui.gsched = rs.end; } catch (e) {}
+  function gBeepWA() { // reserva: sonido sintetizado
+    try {
+      var A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+      var ac = beep.ac || (beep.ac = new A()); if (ac.state !== 'running' && ac.resume) ac.resume();
+      [0, 0.7, 1.4].forEach(function (b) { [[0, 880], [0.16, 1320]].forEach(function (x) {
+        var t = ac.currentTime + 0.05 + b + x[0], o = ac.createOscillator(), gn = ac.createGain(); o.type = 'square'; o.frequency.value = x[1]; o.connect(gn); gn.connect(ac.destination);
+        gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(0.5, t + 0.015); gn.gain.setValueAtTime(0.5, t + 0.11); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.15); o.start(t); o.stop(t + 0.16);
+      }); });
+    } catch (e) {}
   }
-  function gUnlock() { // iOS: el sonido solo se desbloquea con un toque
-    try { var A = window.AudioContext || window.webkitAudioContext; if (A && !beep.ac) beep.ac = new A(); if (beep.ac && beep.ac.state === 'suspended') beep.ac.resume(); } catch (e) {}
-  }
+  function gSched() { gUnlock(); ui.gsched = 0; }
+  document.addEventListener('touchend', function () { if (D.gym && D.gym.cur) gUnlock(); }, { passive: true });
+  document.addEventListener('click', function () { if (D.gym && D.gym.cur) gUnlock(); }, true);
   setInterval(function () {
     if (document.visibilityState !== 'visible') return;
     var g = D.gym, cur = g && g.cur; if (!cur) return;
@@ -4034,6 +4049,7 @@
       case 'gexopen': ui.gopen[id] = 1; render(); break;
       case 'grest30': if (cur && cur.rest) { gUnlock(); cur.rest.end += 30000; cur.rest.len += 30; gSched(); save(); gRepaintRest(); } break;
       case 'grestm30': if (cur && cur.rest) { gUnlock(); cur.rest.end = Math.max(Date.now(), cur.rest.end - 30000); gSched(); save(); gRepaintRest(); } break;
+      case 'gbeeptest': gBeep(); break;
       case 'grestskip': if (cur) { cur.rest = null; gSched(); save(); gRepaintRest(); } break;
       case 'gfin': if (cur) gFinish(); break;
       case 'gdiscard': if (cur && confirm('¿Descartar este entreno? No se guardará nada de lo marcado hoy.')) { g.cur = null; save(); render(); } break;
