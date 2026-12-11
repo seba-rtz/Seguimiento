@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v37 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v38 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -67,7 +67,7 @@ async function main() {
   w.backgroundColor = new Color('#121214');
   w.url = 'shortcuts://run-shortcut?name=Abrir%20Seguimiento'; // el atajo abre la app web instalada (webapp://)
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
-  const GREY = new Color('#9a9aa0'), ORANGE = new Color('#ff9f43'), TXT = new Color('#f2f2f2'), OFF = new Color('#2a2a2e');
+  const GREY = new Color('#8d8d93'), ORANGE = new Color('#ff7a21'), TXT = new Color('#f2f2f2'), OFF = new Color('#2a2a2e');
   const txt = function (parent, s, size, color, bold) {
     const t = parent.addText(String(s));
     t.font = bold ? Font.semiboldSystemFont(size) : Font.systemFont(size);
@@ -96,7 +96,7 @@ async function main() {
   let kind = String(args.widgetParameter || '').trim().toLowerCase();
   if (['tareas', 'semana', 'objetivos'].indexOf(kind) < 0) kind = fam === 'small' ? 'objetivos' : fam === 'medium' ? 'semana' : config.runsInApp ? 'todo' : 'tareas'; // sin parámetro: grande = tareas, mediano = semana
   w.setPadding(fam === 'large' ? 14 : 12, 12, 12, 12);
-  if (zn && kind === 'tareas') { // tono suave del color de la zona arriba que se funde con el negro
+  if (false) { // v38: el widget de Tareas ya no lleva el tono de la zona (fondo negro)
     const zc = Core.scopeById(zn.z.k).color, gr = new LinearGradient();
     gr.colors = [new Color(mix(zc, 0.3)), new Color('#121214')];
     gr.locations = [0, 0.55];
@@ -188,82 +188,48 @@ async function main() {
      ámbito; p. ej. la rutina de mañana). Debajo, las pendientes del bloque. Fila: barra del color del ámbito, título completo (hasta 2 líneas, 16 pt)
      y la hora al final. Sin atrasadas ni «+N más» (salen las que caben). Bloques terminados o saltados: lo dice en el título.
      Si la copia guardada de core.js es antigua (sin Core.blocks), funciona como la v24 (zona del momento). */
+  /* v38 (rediseño v73, versión «F» elegida por el usuario el 10 dic): igual que la tarjeta de Hoy de la app.
+     Arriba «Ahora · Bloque i de n» y la fecha; el bloque en grande con «hechas de total»; la barra de los bloques (el actual con borde);
+     las tareas (fijadas, del bloque y atrasadas del bloque en rojo) con su círculo; abajo la semana entera: casillas con ✓ en lo hecho,
+     lo no hecho apagado, los días que faltan solo con borde, hoy con borde naranja, la fila del bloque actual resaltada en su color
+     y la racha a la derecha. Sin letras ni marcas al principio de las filas. Fondo negro. */
   function foco() {
-    let fij = [], list = [], Z = null, empty = ''; // Z: { title, color, k (0–1 de la barra), sub, soft }
-    if (Core.blocks) {
-      const B = Core.blocks(D, today);
-      fij = B.top;
-      if (B.cur) {
-        list = B.cur.pend;
-        Z = { title: B.cur.name, color: B.cur.color, k: B.cur.total ? B.cur.done / B.cur.total : 0,
-          sub: B.cur.done + ' de ' + B.cur.total + (B.cur.total === 1 ? ' hecha' : ' hechas') + (B.next ? ' · luego ' + B.next.name : ''), soft: false };
-      } else if (B.list.length) {
-        const sk = B.list.filter(function (b) { return b.pend.length; });
-        Z = sk.length ? { title: 'Bloques saltados', color: '#8d8d96', k: 0, sub: 'Quedan: ' + sk.map(function (b) { return b.name; }).join(', '), soft: true }
-          : { title: 'Todo hecho por hoy', color: '#34c759', k: 1, sub: B.list.length === 1 ? '1 bloque terminado' : B.list.length + ' bloques terminados', soft: false };
-      } else empty = 'No hay tareas para hoy.';
-    } else { // core.js antiguo: como la v24 (zona del momento)
-      const HL = Core.hoyList ? Core.hoyList(D, today) : null;
-      let pend = [];
-      if (HL) HL.groups.forEach(function (g) { pend = pend.concat(g.items); });
-      else pend = Core.layer(Core.tasksOn(D, today)).filter(function (x) { return !Core.getState(x.t, x.d); });
-      fij = pend.filter(function (x) { return x.t.top; });
-      const rest = pend.filter(function (x) { return !x.t.top; });
-      const now = new Date(), mNow = now.getHours() * 60 + now.getMinutes();
-      const hm = function (m) { return m >= 1440 ? 'medianoche' : 'las ' + Core.pad(Math.floor(m / 60)) + ':' + Core.pad(m % 60); };
-      const ofScope = function (k) { return rest.filter(function (x) { return x.t.scope === k; }); };
-      let z = null;
-      if (zn && ofScope(zn.z.k).length) z = { k: zn.z.k, s: zn.s, e: zn.e, now: true };
-      if (!z && Core.zonesOn) Core.zonesOn(D, today).forEach(function (x) { if (!z && x.z.k !== 'sueno' && x.s > mNow && ofScope(x.z.k).length) z = { k: x.z.k, s: x.s, e: x.e, now: false }; });
-      if (z) {
-        const sc = Core.scopeById(z.k);
-        list = ofScope(z.k);
-        Z = { title: (z.now ? '' : 'Luego: ') + sc.name, color: sc.color, k: z.now ? Math.max(0, Math.min(1, (mNow - z.s) / Math.max(1, z.e - z.s))) : 0,
-          sub: z.now ? 'hasta ' + hm(z.e) : 'desde ' + hm(z.s) + ' hasta ' + hm(z.e), soft: !z.now };
-      } else { list = rest; if (!pend.length) empty = 'No te quedan tareas pendientes hoy.'; }
-    }
-    if (Z) { // el tono de arriba, del color del bloque
-      const gr = new LinearGradient();
-      gr.colors = [new Color(mix(Z.color, Z.soft ? 0.18 : 0.3)), new Color('#121214')];
-      gr.locations = [0, 0.55]; gr.startPoint = new Point(0, 0); gr.endPoint = new Point(0, 1);
-      w.backgroundGradient = gr;
-    }
-    const CW = W - 24; // ancho útil (relleno de 12 a cada lado)
-    const H = fam === 'large' ? Math.round(W * 1.05) : Math.round(W * 0.47);
-    const FS = fam === 'large' ? 17 : 14, LH = Math.round(FS * 1.3);
-    // v26: en el grande, la semana con rachas va abajo en pequeño (un solo widget con todo); se reserva su alto
-    const GRID = fam === 'large', GRH = 17, GRS = 0, GRIDH = GRID ? 5 * GRH + 4 * GRS + 10 : 0; // v32: semana de alto fijo (filas de 17 con casillas de 13)
-
-    // Cabecera: Hoy · miércoles 9 de diciembre
-    const head = w.addStack();
-    head.centerAlignContent();
-    txt(head, 'Hoy', 17, TXT, true);
-    head.addSpacer(6);
-    const MESL = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-    txt(head, DIAS[Core.weekday(pd)] + ' ' + pd.getDate() + ' de ' + MESL[pd.getMonth()], 12, GREY);
+    const BG = '000000', B = Core.blocks ? Core.blocks(D, today) : null;
+    w.backgroundColor = new Color('#000000');
+    const CW = (sw >= 428 ? 384 : W) - 24, LARGE = fam === 'large';
+    const FS = LARGE ? 16 : 14, LH = Math.round(FS * 1.3);
+    const ord = Core.blockOrder ? Core.blockOrder(D) : SC.map(function (x) { return x.id; });
+    const cur = B && B.cur, cb = cur ? cur : null;
+    // cabecera
+    const head = w.addStack(); head.centerAlignContent();
+    txt(head, cb ? 'Ahora · Bloque ' + (ord.indexOf(cb.k) + 1) + ' de ' + ord.length : 'Hoy', 13, GREY, true);
     head.addSpacer();
-    if (res.stale) txt(head, 'sin conexión', 11, GREY);
-    let used = 24;
-
-    // Bloque: título, barra (tareas hechas) y línea apagada
-    if (Z) {
-      const zc = Z.color;
-      w.addSpacer(fam === 'large' ? 8 : 4);
-      txt(w, Z.title, fam === 'large' ? 22 : 18, TXT, true);
-      w.addSpacer(5);
-      const track = w.addStack();
-      track.size = new Size(CW, 3); track.cornerRadius = 1.5; track.backgroundColor = new Color(mix(zc, 0.22));
-      if (Z.k > 0) { const fill = track.addStack(); fill.size = new Size(Math.max(3, Math.round(CW * Math.min(1, Z.k))), 3); fill.cornerRadius = 1.5; fill.backgroundColor = new Color(zc); }
-      track.addSpacer();
-      if (fam !== 'large') { w.addSpacer(4); txt(w, Z.sub, 11, new Color(mix(zc, 0.35, '6a6a70'))); } // v30 (opción H): en el grande sin la línea «N de M hechas»
-      used += fam === 'large' ? 44 : 52;
+    txt(head, (res.stale ? 'sin conexión · ' : '') + DIAS[Core.weekday(pd)].slice(0, 3) + ' ' + pd.getDate(), 13, GREY, true);
+    w.addSpacer(2);
+    const tl = w.addStack(); tl.bottomAlignContent();
+    let title = cb ? cb.name : 'Todo hecho por hoy';
+    if (!cb && B && B.list.some(function (b) { return b.pend.length; })) title = 'Bloques saltados';
+    if (B && !B.list.length) title = 'Sin tareas hoy';
+    txt(tl, title, LARGE ? 24 : 20, TXT, true);
+    if (cb) { tl.addSpacer(7); const st = txt(tl, cb.done + ' de ' + cb.total, 16, GREY, true); }
+    // barra de bloques
+    if (B) {
+      w.addSpacer(8);
+      const bar = w.addStack(); bar.spacing = 4;
+      const sgW = Math.floor((CW - 4 * (ord.length - 1)) / ord.length);
+      ord.forEach(function (k) {
+        const b = B.list.filter(function (x) { return x.k === k; })[0], sc = Core.scopeById(k);
+        const tr = bar.addStack(); tr.size = new Size(sgW, 5); tr.cornerRadius = 2.5; tr.backgroundColor = new Color('#3a3a3c');
+        if (cb && cb.k === k) { tr.borderColor = new Color(sc.color); tr.borderWidth = 1.5; }
+        const f = b && b.total ? b.done / b.total : 0;
+        if (f > 0) { const fi = tr.addStack(); fi.size = new Size(Math.max(5, Math.round(sgW * f)), 5); fi.cornerRadius = 2.5; fi.backgroundColor = new Color(sc.color); }
+        tr.addSpacer();
+      });
     }
-    w.addSpacer(fam === 'large' ? 12 : 7);
-    used += fam === 'large' ? 12 : 7;
-
-    // Altura aproximada de una fila (para enseñar solo las que caben, sin cortar)
-    const tw = function (x) { return CW - 4 - 8 - (x.t.time ? 50 : 0); };
-    // v31: en el iPhone el texto de una pila horizontal no pasa solo a la 2.ª línea (sale cortado con «…»), así que se parte a mano por palabras
+    w.addSpacer(10);
+    // tareas: fijadas, las del bloque y sus atrasadas
+    const late = cb && Core.overdue ? Core.overdue(D).filter(function (x) { return x.t.scope === cb.k && !x.t.top; }) : [];
+    const rows = (B ? B.top : []).map(function (x) { return { x: x }; }).concat((cb ? cb.pend : []).map(function (x) { return { x: x }; })).concat(late.map(function (x) { return { x: x, late: true }; }));
     const split = function (s, wdt) {
       const max = Math.max(8, Math.floor(wdt / (FS * 0.5))), ws = String(s).split(' ');
       let a = '';
@@ -271,73 +237,53 @@ async function main() {
       if (!a) return [String(s)];
       return ws.length ? [a, ws.join(' ')] : [a];
     };
-    const lines = function (x, wdt) { return split(x.t.title, wdt).length; };
-    const rowH = function (x, inBox) { return lines(x, tw(x) - 8 - (inBox ? 20 : 0)) * LH + 9; };
-    const row = function (parent, x, rw) {
-      const t = x.t, sc = Core.scopeById(t.scope), r = parent.addStack();
-      r.topAlignContent(); r.spacing = 8; r.size = new Size(rw, 0);
-      const bs = r.addStack(); bs.layoutVertically(); bs.addSpacer(Math.round((LH - 18) / 2));
-      const bar = bs.addStack(); bar.size = new Size(4, 18); bar.cornerRadius = 2; bar.backgroundColor = new Color(sc.color);
+    const MAXL = LARGE ? 4 : 3, GAP = 8;
+    let linesLeft = MAXL, used = 0, n = 0;
+    rows.forEach(function (r0) {
+      const t = r0.x.t, sc = Core.scopeById(t.scope), right = r0.late ? (r0.x.d ? Core.diffDays(r0.x.d, today) === 1 ? 'ayer' : 'atrasada' : 'atrasada') : (t.time || '');
+      const rw = CW - 26 - (right ? 56 : 0), L = split(t.title, rw);
+      if (L.length > linesLeft) { if (linesLeft >= 1 && L.length === 2 && n === 0) L.length = 1; else return; }
+      if (L.length > linesLeft) return;
+      if (n) { w.addSpacer(GAP); used += GAP; }
+      const r = w.addStack(); r.topAlignContent(); r.spacing = 9; r.size = new Size(CW, 0);
+      const cs = r.addStack(); cs.layoutVertically(); cs.addSpacer(Math.round((LH - 17) / 2));
+      const ck = cs.addStack(); ck.size = new Size(17, 17); ck.cornerRadius = 8.5; ck.borderWidth = 2; ck.borderColor = new Color(r0.late ? '#ff453a' : sc.color);
       const tb = r.addStack(); tb.layoutVertically();
-      split(t.title, rw - 20 - (t.time ? 50 : 0)).forEach(function (ln) { const tt = tb.addText(ln); tt.font = Font.systemFont(FS); tt.textColor = TXT; tt.lineLimit = 1; });
+      L.forEach(function (ln) { const tt = tb.addText(ln); tt.font = Font.systemFont(FS); tt.textColor = TXT; tt.lineLimit = 1; });
       r.addSpacer();
-      if (t.time) {
-        const hs = r.addStack(); hs.layoutVertically(); hs.addSpacer(Math.round((LH - 15) / 2));
-        const ht = hs.addText(t.time); ht.font = Font.systemFont(12); ht.textColor = GREY; ht.lineLimit = 1;
-      }
-    };
-    const budget = H - used - 8 - GRIDH;
-    let left = budget;
-    // v33 (pedido por el usuario): en el grande, el bloque de tareas mide SIEMPRE 5 líneas (5 tareas de una línea, o 4 si una ocupa dos),
-    // así la semana y el margen de abajo quedan iguales en todos los casos
-    // v36 (pedido por el usuario): sitio para 5 tareas aunque una ocupe 2 líneas (6 líneas en total); la semana se hace más baja
-    const TB = 6 * LH + 4 * 9;
-    let linesLeft = 6, blockUsed = 0;
-    const fShow = [];
-    if (GRID) fij.forEach(function (x) { const l = lines(x, tw(x) - 28); if (l + (fShow.length ? 0 : 1) <= linesLeft) { fShow.push(x); linesLeft -= l + (fShow.length === 1 ? 1 : 0); } });
-    else fij.forEach(function (x) { const h = rowH(x, true); if (left - h - 21 >= 0) { fShow.push(x); left -= h; } });
-    if (fShow.length) {
-      left -= 21;
-      const box = w.addStack();
-      box.layoutVertically(); box.size = new Size(CW, 0);
-      box.backgroundColor = new Color('#ffffff', 0.08); box.cornerRadius = 12; box.setPadding(8, 10, 1, 10);
-      fShow.forEach(function (x) { row(box, x, CW - 20); box.addSpacer(7); blockUsed += lines(x, tw(x) - 28) * LH + 7; });
-      w.addSpacer(12); left -= 12; blockUsed += 21;
-    }
-    let n = 0;
-    let stop = false;
-    if (GRID) {
-      list.forEach(function (x) { if (stop || n >= 5) return; const l = lines(x, tw(x) - 8); if (l <= linesLeft) { linesLeft -= l; if (n) { w.addSpacer(9); blockUsed += 9; } row(w, x, CW); blockUsed += l * LH; n++; } else stop = true; });
-      if (fShow.length || n) w.addSpacer(Math.max(0, TB - blockUsed)); // relleno para que el bloque mida siempre lo mismo
-    } else list.forEach(function (x) { if (stop) return; const h = rowH(x, false); if (h <= left) { left -= h; row(w, x, CW); w.addSpacer(9); n++; } else stop = true; });
-    if (!fShow.length && !n && empty) txt(w, empty, 14, GREY);
+      if (right) { const hs = r.addStack(); hs.layoutVertically(); hs.addSpacer(Math.round((LH - 16) / 2)); const ht = hs.addText(right); ht.font = Font.systemFont(13); ht.textColor = r0.late ? new Color('#ff453a') : GREY; ht.lineLimit = 1; }
+      linesLeft -= L.length; used += L.length * LH; n++;
+    });
+    if (!n) { txt(w, B && B.list.length ? 'Nada pendiente en este bloque' : 'No hay tareas para hoy.', 14, GREY); used += LH; }
+    if (!LARGE) { w.addSpacer(); return; }
+    w.addSpacer(Math.max(0, MAXL * LH + (MAXL - 1) * GAP - used)); // las tareas ocupan siempre el mismo alto
     w.addSpacer();
-    if (GRID) { // v27: la semana crece para ocupar el hueco que dejan las tareas (filas de 13 a 26 pt)
-      // v32: ya no crece con el hueco (la v30–v31 se pasaba de alto y el iPhone cortaba arriba y abajo); casillas bajas y alargadas
-      // v33: la semana ocupa el hueco que queda debajo del bloque fijo de tareas (mismo tamaño siempre)
-      const GH = Math.max(GRH, Math.min(30, Math.floor((H - used - 8 - TB - 14 + 6) / 5))), CH = GH - 5; // v34: margen de abajo ×1,5 (pedido por el usuario)
-      // v28 (opción A4 elegida por el usuario): sin nombres; las casillas vacías llevan un tono suave del color de su ámbito,
-      // las hechas el color entero, hoy con borde naranja, y la racha a la derecha en su color (el 0 más apagado)
-      // v29: fila centrada; v30: más holgura (el iPhone apretaba el número de racha hasta dejarlo en una rayita)
-      // v35 (pedido por el usuario con una captura): en su iPhone 15 Plus (iOS 26) el widget grande mide ~384 pt de ancho, no 364
-      // (medido en sus capturas: ancho útil ~360). La cuadrícula empieza donde las tareas y acaba a 34 pt del borde útil;
-      // el número de racha va pegado a la derecha (a 7 pt), entre la cuadrícula y el borde.
-      const CWR = (sw >= 428 ? 384 : W) - 24;
-      const monday = Core.mondayOf(today), CWd = Math.floor((CWR - 12 - 22 - 10 - 12 - 6 * 4) / 7); // v36: empieza donde acaba la rayita de color; v37: mismo margen (24 pt) a la izquierda, entre casillas y número, y del número al borde
-      SC.forEach(function (sc, k) {
-        const r = w.addStack(); r.centerAlignContent(); r.size = new Size(0, GH); r.addSpacer(12);
-        const g = r.addStack(); g.centerAlignContent(); g.spacing = 4;
-        for (let i = 0; i < 7; i++) {
-          const day = Core.addDays(monday, i), on = !!(D.log[day] && D.log[day][sc.id]), c = g.addStack();
-          c.size = new Size(CWd, CH); c.cornerRadius = 4; c.backgroundColor = on ? new Color(sc.color) : new Color(sc.color, 0.16);
-          if (day === today) { c.borderColor = ORANGE; c.borderWidth = 1.2; }
-        }
-        r.addSpacer();
-        const rk = Core.streak(D, sc.id, today); txt(r, String(rk), 15, new Color(sc.color, rk ? 1 : 0.6), true); // tamaño fijo, sin encoger
-        r.addSpacer(12);
-        if (k < SC.length - 1) w.addSpacer(GRS);
-      });
-    }
+    // la semana entera
+    const monday = Core.mondayOf(today), RW = CW, RK = 24, SP = 5, cw = Math.floor((RW - 12 - RK - 7 * SP) / 7), CH = 17;
+    const hd = w.addStack(); hd.size = new Size(RW, 0); hd.addSpacer(6);
+    const hg = hd.addStack(); hg.spacing = SP;
+    ['L', 'M', 'X', 'J', 'V', 'S', 'D'].forEach(function (l, i) {
+      const c = hg.addStack(); c.size = new Size(cw, 14); c.addSpacer();
+      const t = c.addText(l); t.font = Font.semiboldSystemFont(11); t.textColor = Core.addDays(monday, i) === today ? ORANGE : GREY; c.addSpacer();
+    });
+    hd.addSpacer();
+    w.addSpacer(3);
+    SC.forEach(function (sc, k) {
+      const r = w.addStack(); r.centerAlignContent(); r.size = new Size(RW, CH + 6); r.setPadding(3, 6, 3, 6); r.cornerRadius = 9;
+      if (cb && cb.k === sc.id) r.backgroundColor = new Color(mix(sc.color, 0.24, BG));
+      const g = r.addStack(); g.centerAlignContent(); g.spacing = SP;
+      for (let i = 0; i < 7; i++) {
+        const day = Core.addDays(monday, i), fut = day > today, on = !fut && !!(D.log[day] && D.log[day][sc.id]), c = g.addStack();
+        c.size = new Size(cw, CH); c.cornerRadius = 5; c.centerAlignContent();
+        if (fut) { c.borderColor = new Color('#2c2c2e'); c.borderWidth = 1; }
+        else c.backgroundColor = on ? new Color(sc.color) : new Color(mix(sc.color, 0.14, BG));
+        if (day === today) { c.borderColor = ORANGE; c.borderWidth = 1.5; }
+        if (on) { c.addSpacer(); const t = c.addText('✓'); t.font = Font.boldSystemFont(10); t.textColor = new Color('#000000'); c.addSpacer(); }
+      }
+      r.addSpacer();
+      const rk = Core.streak(D, sc.id, today); txt(r, String(rk), 13, new Color(sc.color, rk ? 1 : 0.6), true);
+      if (k < SC.length - 1) w.addSpacer(1);
+    });
   }
 
   /* Registro de cumplimiento de la semana, con la racha a la derecha */
