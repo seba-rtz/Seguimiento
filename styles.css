@@ -1285,3 +1285,5 @@ body.hasfbar #toast{bottom:calc(152px + var(--sab))}
 .gykgp b,.gykgp small{line-height:1;display:block}
 .gykgp small{margin-top:3px}
 .gykn{font-size:19px;font-weight:600}
+/* v78 */
+.gyrest .gyrb{padding:7px 9px}
