@@ -904,7 +904,7 @@ input:focus,select:focus{border-color:var(--accent)}
 .cbulb{flex:none;width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--muted);background:var(--card2)}
 .cbulb svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .cbulb.on{background:#ffd60a;color:#1c1c20}
-#tk-main.idea #tk-desc,#tk-main.idea .ctbb{display:none}
+#tk-main.idea #tk-desc,#tk-main.idea .ctbb:not(.cwhere){display:none} /* v75: en modo idea se puede elegir ámbito (opcional) */
 .tb.late{color:#ff453a}
 .dr svg.i.late{color:#ff453a}
 /* v61-v62: cabeceras de Ideas (Por revisar, Activas, Futuro, Descartadas) con fondo gris como el resto de la app y su número */
@@ -1269,3 +1269,5 @@ body.hasfbar #toast{bottom:calc(152px + var(--sab))}
 .ihd.rv-open .fch{display:none}
 .mamtin{gap:4px}
 .mamtin input{width:auto;max-width:60%;field-sizing:content;min-width:3ch}
+#tk-main.idea .cwhere{flex:none}#tk-main.idea .cwhere span{max-width:120px}
+#tk-main.cmp.idea{flex-wrap:wrap}#tk-main.cmp.idea .ctt{flex:1 1 100%}#tk-main.cmp.idea .ctb{flex:1 1 100%}
