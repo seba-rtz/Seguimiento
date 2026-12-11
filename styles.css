@@ -1271,3 +1271,12 @@ body.hasfbar #toast{bottom:calc(152px + var(--sab))}
 .mamtin input{width:auto;max-width:60%;field-sizing:content;min-width:3ch}
 #tk-main.idea .cwhere{flex:none}#tk-main.idea .cwhere span{max-width:120px}
 #tk-main.cmp.idea{flex-wrap:wrap}#tk-main.cmp.idea .ctt{flex:1 1 100%}#tk-main.cmp.idea .ctb{flex:1 1 100%}
+/* v76: peso a la derecha del nombre del ejercicio; selector de pesos como el de reps */
+.gykgp{flex:none;display:flex;align-items:baseline;gap:3px;height:36px;padding:0 12px;border-radius:18px;background:#2c2c2e;color:var(--text);margin-top:0}
+.gykgp b{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.gykgp small{font-size:12px;color:var(--muted)}
+.gyexh{align-items:center}
+.gydl{margin:8px 2px 0;font-size:13px}
+.gykn{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:18px;line-height:1.1}
+.gykn small{font-size:11px;font-weight:600;color:var(--muted)}
+.gykn.on small{color:#fff}
