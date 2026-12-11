@@ -1978,7 +1978,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 77</div>';
+    return h + '<div class="ver">Versión 78</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -3501,23 +3501,23 @@
     ['pecho', 'Pecho', [
       ['pinc', 'Press inclinado', 3, '6-10', '1', 150, 28, 2, [10, 10, 8]],
       ['pplano', 'Press plano', 3, '8-10', '1', 150, 24, 2, [10, 12, 10]],
-      ['elat', 'Elevaciones laterales', 3, '12-15', '0', 90, 5, 1, [12, 13, 10]],
-      ['pfran', 'Press francés mancuerna', 2, '10-12', '1', 90, 5, 1, [12, 10]],
-      ['extri', 'Extensión tríceps cuerda', 2, '8-10', '0', 90, 10, 1, [10, 9]],
-      ['rueda', 'Rueda abdominal', 2, '8-10', '0', 90, null, 1, [12]]]],
+      ['elat', 'Elevaciones laterales', 3, '12-15', '0', 120, 5, 1, [12, 13, 10]],
+      ['pfran', 'Press francés mancuerna', 2, '10-12', '1', 120, 5, 1, [12, 10]],
+      ['extri', 'Extensión tríceps cuerda', 2, '8-10', '0', 120, 10, 1, [10, 9]],
+      ['rueda', 'Rueda abdominal', 2, '8-10', '0', 120, null, 1, [12]]]],
     ['espalda', 'Espalda', [
       ['remo', 'Remo barra prono', 3, '8-10', '1', 150, 20, 2, [10, 10, 10]],
       ['jalon', 'Jalón al pecho amplio', 3, '8-10', '0', 150, 30, 2, [10, 10, 10]],
-      ['face', 'Face pull', 2, '10-12', '0', 90, 14, 1, [12, 12]],
-      ['curl', 'Curl bíceps alterno', 2, '16-18', '1', 90, 8, 1, [16, 16]],
-      ['martillo', 'Curl martillo', 2, '10-12', '1', 90, 7, 1, []],
-      ['pallof', 'Press pallof', 2, '12-15', '0', 90, null, 1, []]]],
+      ['face', 'Face pull', 2, '10-12', '0', 120, 14, 1, [12, 12]],
+      ['curl', 'Curl bíceps alterno', 2, '16-18', '1', 120, 8, 1, [16, 16]],
+      ['martillo', 'Curl martillo', 2, '10-12', '1', 120, 7, 1, []],
+      ['pallof', 'Press pallof', 2, '12-15', '0', 120, null, 1, []]]],
     ['pierna', 'Pierna', [
       ['sent', 'Sentadilla', 3, '6-8', '1', 150, 25, 2, [8, 8, 5]],
       ['pmr', 'Peso muerto rumano', 3, '8-10', '1', 150, 20, 2, [12, 12, 10]],
-      ['hip', 'Hip thrust', 3, '10-12', '1', 120, 20, 2, [12, 12, 6]],
-      ['sumo', 'Sentadilla sumo isquios', 3, '12-14', '0', 90, 15, 1, [12, null, 7]],
-      ['crunch', 'Crunch en polea', 2, '10-12', '0', 90, 15, 1, [10, 7]]]]
+      ['hip', 'Hip thrust', 3, '10-12', '1', 150, 20, 2, [12, 12, 6]],
+      ['sumo', 'Sentadilla sumo isquios', 3, '12-14', '0', 150, 15, 1, [12, null, 7]],
+      ['crunch', 'Crunch en polea', 2, '10-12', '0', 120, 15, 1, [10, 7]]]]
   ];
   var GTPL_D = { pecho: '2026-11-11', espalda: '2026-11-11', pierna: '2026-11-03' }; // fecha de lo apuntado en Notion
   var GMOV = ['Acostarse hacia atrás + rodilla al pecho', 'Quitar arco + puente de glúteo', 'Gato-vaca', 'Cobra + postura del niño', 'Y-T-W', '90-90 de cadera',
@@ -3766,34 +3766,50 @@
     var left = (rs.end - Date.now()) / 1000;
     if (left <= 0) return '<div id="gyrest" class="gyrest go"><b>¡Siguiente serie!</b><button class="gyrb" data-a="grestskip" aria-label="Cerrar">✕</button></div>';
     var p = Math.max(0, Math.min(1, 1 - left / rs.len));
-    return '<div id="gyrest" class="gyrest"><span class="gyrl">Descanso</span><b data-grt>' + mmss(left) + '</b><button class="gyrb" data-a="grest30">+30 s</button><button class="gyrb" data-a="grestskip">Saltar</button>' +
+    return '<div id="gyrest" class="gyrest"><span class="gyrl">Descanso</span><b data-grt>' + mmss(left) + '</b><button class="gyrb" data-a="grestm30">−30 s</button><button class="gyrb" data-a="grest30">+30 s</button><button class="gyrb" data-a="grestskip">Saltar</button>' +
       '<i class="gybar"><i data-grp style="width:' + (p * 100).toFixed(1) + '%"></i></i></div>';
   }
-  // Pitido corto (dos notas). Mezcla con la música: durante el pitido se baja un momento.
-  function gBeep() {
-    try { if (navigator.audioSession) navigator.audioSession.type = 'transient'; } catch (e) {}
-    try {
-      var A = window.AudioContext || window.webkitAudioContext; if (!A) return;
-      var ac = beep.ac || (beep.ac = new A()); if (ac.state === 'suspended' && ac.resume) ac.resume();
-      [[0, 880], [0.22, 1175]].forEach(function (x) {
-        var o = ac.createOscillator(), gn = ac.createGain(); o.type = 'sine'; o.frequency.value = x[1]; o.connect(gn); gn.connect(ac.destination);
-        gn.gain.setValueAtTime(0.0001, ac.currentTime + x[0]); gn.gain.exponentialRampToValueAtTime(0.3, ac.currentTime + x[0] + 0.02); gn.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + x[0] + 0.2);
-        o.start(ac.currentTime + x[0]); o.stop(ac.currentTime + x[0] + 0.22);
+  // Pitido al terminar el descanso (v78): tres pitidos dobles, fuertes. Se programa en el sonido del móvil en cuanto empieza el
+  // descanso (con el toque), así suena justo a 0 aunque el navegador vaya lento. Mezcla con la música (la baja un momento).
+  function gTones(ac, t0) {
+    var out = [];
+    [0, 0.7, 1.4].forEach(function (b) {
+      [[0, 880], [0.16, 1320]].forEach(function (x) {
+        var t = t0 + b + x[0], o = ac.createOscillator(), gn = ac.createGain(); o.type = 'square'; o.frequency.value = x[1]; o.connect(gn); gn.connect(ac.destination);
+        gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(0.5, t + 0.015); gn.gain.setValueAtTime(0.5, t + 0.11); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+        o.start(t); o.stop(t + 0.16); out.push(o);
       });
-    } catch (e) {}
-    setTimeout(function () { try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch (e) {} }, 1200);
+    });
+    return out;
+  }
+  function gAudio() {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'transient'; } catch (e) {}
+    var A = window.AudioContext || window.webkitAudioContext; if (!A) return null;
+    var ac = beep.ac || (beep.ac = new A()); if (ac.state === 'suspended' && ac.resume) ac.resume();
+    return ac;
+  }
+  function gBeep() {
+    try { var ac = gAudio(); if (ac) gTones(ac, ac.currentTime + 0.05); } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]); } catch (e) {}
+  }
+  function gSched() { // (re)programa el pitido del descanso en marcha
+    (ui.gnodes || []).forEach(function (o) { try { o.stop(); } catch (e) {} }); ui.gnodes = []; ui.gsched = 0;
+    var cur = D.gym && D.gym.cur, rs = cur && cur.rest; if (!rs) return;
+    var left = (rs.end - Date.now()) / 1000;
+    try { var ac = gAudio(); if (!ac) return; ui.gnodes = gTones(ac, ac.currentTime + Math.max(0.05, left)); ui.gsched = rs.end; } catch (e) {}
   }
   function gUnlock() { // iOS: el sonido solo se desbloquea con un toque
     try { var A = window.AudioContext || window.webkitAudioContext; if (A && !beep.ac) beep.ac = new A(); if (beep.ac && beep.ac.state === 'suspended') beep.ac.resume(); } catch (e) {}
   }
   setInterval(function () {
-    if (document.visibilityState !== 'visible' || ui.view !== 'entreno') return;
+    if (document.visibilityState !== 'visible') return;
     var g = D.gym, cur = g && g.cur; if (!cur) return;
+    if (ui.view !== 'entreno') { var rs0 = cur.rest; if (rs0 && rs0.end <= Date.now() && ui.gbeep !== rs0.end) { ui.gbeep = rs0.end; if (ui.gsched !== rs0.end && Date.now() - rs0.end < 3000) gBeep(); toast('Descanso terminado: ¡siguiente serie!'); } return; }
     [].forEach.call(document.querySelectorAll('[data-gel]'), function (e) { e.textContent = fmtDur((Date.now() - cur.st) / 60000); });
     var rs = cur.rest; if (!rs) return;
     var left = (rs.end - Date.now()) / 1000;
     if (left <= 0) {
-      if (ui.gbeep !== rs.end) { ui.gbeep = rs.end; if (left > -3) gBeep(); var b = $('gyrest'); if (b) b.outerHTML = gRestBar(cur); }
+      if (ui.gbeep !== rs.end) { ui.gbeep = rs.end; if (left > -3 && ui.gsched !== rs.end) gBeep(); else if (left > -3) { try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch (e) {} } var b = $('gyrest'); if (b) b.outerHTML = gRestBar(cur); }
       return;
     }
     var t = document.querySelector('[data-grt]'), p = document.querySelector('[data-grp]');
@@ -3802,10 +3818,18 @@
   }, 250);
   function gRepaintRest() { var b = $('gyrest'), cur = GY() && GY().cur; if (b && cur) b.outerHTML = gRestBar(cur); }
 
+  // v78: descanso según el tipo de ejercicio. Multiarticulares 2:30; analíticos (curl, elevaciones, extensiones…) 2:00.
+  function gMulti(n) {
+    n = String(n || '');
+    if (/curl|elevaci|franc[eé]s|extensi|tr[ií]ceps|face ?pull|pallof|crunch|rueda|abdominal|apertur|cruce|contractor|femoral|cu[aá]driceps|gemel|p[aá]jaro|encogim|pullover|lateral|patada|aductor|abductor/i.test(n)) return false;
+    return /press|sentadilla|peso muerto|remo|jal[oó]n|dominad|fondos|thrust|prensa|zancad|b[uú]lgara|pull.?up|chin|militar|banca|good ?morning|buenos d[ií]as/i.test(n);
+  }
+  function gRestOf(n) { return gMulti(n) ? 150 : 120; }
   function gStart(rid) {
     var g = GY(), r = rutById(rid); if (!g || !r) return;
     if (g.cur) { alert('Ya tienes un entreno en marcha.'); return; }
     gUnlock();
+    if (!g.rest2) { g.rut.forEach(function (x) { x.ex.forEach(function (e) { e.rest = gRestOf(e.n); }); }); g.rest2 = 1; }
     g.cur = { id: C.uid(), rut: r.id, d: C.today(), st: Date.now(), mov: g.movd === C.today(), ex: r.ex.map(function (e) { return { id: e.id, kg: e.kg, reps: [], ok: false }; }), rest: null };
     ui.gopen = {}; save(); render(); $('main').scrollTop = 0;
   }
@@ -3854,7 +3878,7 @@
     var need = Math.max(f.e.sets, s.reps.length), all = true;
     for (var i = 0; i < need; i++) if (s.reps[i] == null) all = false;
     if (all) s.ok = true;
-    if (!was) { cur.rest = { end: Date.now() + f.e.rest * 1000, len: f.e.rest }; ui.gbeep = 0; }
+    if (!was) { cur.rest = { end: Date.now() + f.e.rest * 1000, len: f.e.rest }; ui.gbeep = 0; gSched(); }
     if (all) delete ui.gopen[p.ex];
     closeSheet(); save(); render();
   }
@@ -3951,7 +3975,7 @@
   }
   function gRutName() { var r = rutById(ui.gred), i = $('gy-rn'); if (r && i && i.value.trim()) r.n = i.value.trim().slice(0, 40); }
   function gExEd(eid) {
-    var f = gExFind(eid), e = f ? f.e : { n: '', sets: 3, r: '8-10', rir: '1', rest: 90, kg: 10, step: 1 };
+    var f = gExFind(eid), e = f ? f.e : { n: '', sets: 3, r: '8-10', rir: '1', rest: 120, kg: 10, step: 1 };
     ui.gee = eid || null;
     var sel = function (id, L, v, lab) { return '<select id="' + id + '">' + L.map(function (x) { return '<option value="' + x + '"' + (x === v ? ' selected' : '') + '>' + lab(x) + '</option>'; }).join('') + '</select>'; };
     openSheet('<h2>' + (eid ? 'Ejercicio' : 'Nuevo ejercicio') + '</h2><div class="lbl">Nombre</div><input id="gy-en" maxlength="50" value="' + esc(e.n) + '" placeholder="Press militar">' +
@@ -4008,8 +4032,9 @@
         closeSheet(); save(); render(); break;
       case 'gexok': s = gCurEx(id, true); s.ok = !s.ok; delete ui.gopen[id]; save(); render(); break;
       case 'gexopen': ui.gopen[id] = 1; render(); break;
-      case 'grest30': if (cur && cur.rest) { cur.rest.end += 30000; cur.rest.len += 30; save(); gRepaintRest(); } break;
-      case 'grestskip': if (cur) { cur.rest = null; save(); gRepaintRest(); } break;
+      case 'grest30': if (cur && cur.rest) { gUnlock(); cur.rest.end += 30000; cur.rest.len += 30; gSched(); save(); gRepaintRest(); } break;
+      case 'grestm30': if (cur && cur.rest) { gUnlock(); cur.rest.end = Math.max(Date.now(), cur.rest.end - 30000); gSched(); save(); gRepaintRest(); } break;
+      case 'grestskip': if (cur) { cur.rest = null; gSched(); save(); gRepaintRest(); } break;
       case 'gfin': if (cur) gFinish(); break;
       case 'gdiscard': if (cur && confirm('¿Descartar este entreno? No se guardará nada de lo marcado hoy.')) { g.cur = null; save(); render(); } break;
       case 'gprog': gProg(id); break;
