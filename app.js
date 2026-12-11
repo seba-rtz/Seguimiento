@@ -1978,7 +1978,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 76</div>';
+    return h + '<div class="ver">Versión 77</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -3834,7 +3834,7 @@
       '<button class="gyarr" data-a="gwshift" data-v="-5" aria-label="Menos">‹</button>';
     for (var k = 0; k < 10; k++) {
       var val = Math.round((w.from + k * 0.5) * 100) / 100, d = prev != null ? Math.round((val - prev) * 100) / 100 : null;
-      h += '<button class="gyn gykn' + (val === prev ? ' prev' : '') + (val === cur ? ' on' : '') + '" data-a="gwpick" data-v="' + val + '">' + kgTxt(val) + (d ? '<small>' + (d > 0 ? '+' : '−') + kgTxt(Math.abs(d)) + '</small>' : '') + '</button>';
+      h += '<button class="gyn gykn' + (val === prev ? ' prev' : '') + (val === cur ? ' on' : '') + '" data-a="gwpick" data-v="' + val + '">' + kgTxt(val) + '</button>';
     }
     h += '<button class="gyarr" data-a="gwshift" data-v="5" aria-label="Más">›</button></div>' +
       '<div class="lbl">Otro peso (kg)</div><div class="qadd" style="margin:0"><input id="gy-kg" inputmode="decimal" placeholder="Por ejemplo 44,5" autocomplete="off"><button class="qaddb" data-a="gkgsave" aria-label="Guardar">✓</button></div>';
