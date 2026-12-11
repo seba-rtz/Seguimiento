@@ -1068,7 +1068,9 @@
   }
   // v60: guardar una idea nueva (solo el título) en «Por revisar»
   function saveNewIdea(title) {
-    ideasAll().push({ id: C.uid(), title: title.slice(0, 500), created: Date.now(), st: 'rev', at: C.today() });
+    var it = { id: C.uid(), title: title.slice(0, 500), created: Date.now(), st: 'rev', at: C.today() };
+    if (form.scope) { it.scope = form.scope; if (form.sub) it.sub = form.sub; } // v75: la idea puede llevar ámbito desde la barra (opcional)
+    ideasAll().push(it);
     save(); closeSheet(); render();
     toast('Idea guardada en «Por revisar»');
   }
@@ -1076,8 +1078,8 @@
     var sc = C.scopeById(form.scope), sb = subById(form.sub), w = shortWhen();
     return '<button class="ctbb' + (form.date || form.recType ? ' on' : '') + '" data-a="frow" data-v="date" aria-label="Fecha">' + TI.cal + (w ? '<span>' + esc(w) + '</span>' : '') + '</button>' +
       '<button class="ctbb" data-a="pm" data-v="prio" aria-label="Prioridad">' + flagSvg(form.priority) + '</button>' +
-      (form.scope ? '<button class="ctbb sc" data-a="pm" data-v="where" aria-label="Ámbito"><i class="sw" style="background:' + sc.color + '"></i><span>' + esc(sb ? sb.name : sc.name) + '</span></button>' :
-        '<button class="ctbb sc none" data-a="pm" data-v="where" aria-label="Ámbito"><i class="sw"></i><span>Ámbito</span></button>') +
+      (form.scope ? '<button class="ctbb sc cwhere" data-a="pm" data-v="where" aria-label="Ámbito"><i class="sw" style="background:' + sc.color + '"></i><span>' + esc(sb ? sb.name : sc.name) + '</span></button>' :
+        '<button class="ctbb sc none cwhere" data-a="pm" data-v="where" aria-label="Ámbito"><i class="sw"></i><span>Ámbito</span></button>') +
       '<button class="ctbb' + (form.top ? ' on' : '') + '" data-a="pm" data-v="more" aria-label="Más">' + (form.top ? TI.pin : TI.more) + '</button>' +
       '<button class="csend" data-a="savetask" aria-label="Añadir">' + TI.send + '</button>';
   }
@@ -1789,7 +1791,7 @@
       '<button class="frw" data-a="gwhere"><span class="fic">' + FI.where + '</span><span class="fl">Ámbito</span><span class="fv" id="gv-where">' + scopePill(sc0) + '</span><span class="fch">›</span></button>' +
       '<div class="fpan hidden" id="gp-where"><div class="chips" id="f-scope">' + chipsScope(form.scope) + '</div></div>' +
       '<div class="frw static gterm"><span class="fic">' + FI.time + '</span><span class="fl">Plazo</span><span class="gtc" id="g-term">' + termChips(form.term) + '</span></div>' + // v69: corto o largo plazo, lo elige el usuario
-      '<label class="frw static"><span class="fic">' + FI.date + '</span><span class="fl">Empieza</span><input id="g-start" class="gdate" type="date" value="' + esc(start) + '"></label>' +
+      '<input id="g-start" type="hidden" value="' + esc(start) + '">' + // v75: sin fila «Empieza» (pedido por el usuario); se guarda la de siempre (hoy al crear)
       '<label class="frw static"><span class="fic">' + FI.rem + '</span><span class="fl">Fecha límite</span><input id="g-end" class="gdate" type="date" value="' + esc(end) + '"></label>' +
       '<div class="frw static gendq"><button class="chip" data-a="gend" data-v="q">Fin de este cuatrimestre</button><button class="chip" data-a="gend" data-v="">Sin fecha límite</button></div>' +
       '</div><div class="note" id="g-msg" style="color:#ff6b6b"></div>';
@@ -1976,7 +1978,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 74</div>';
+    return h + '<div class="ver">Versión 75</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
