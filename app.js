@@ -1978,7 +1978,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 75</div>';
+    return h + '<div class="ver">Versión 76</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -3165,7 +3165,7 @@
   var CP_DIAS = 14;
   document.addEventListener('keydown', function (e) { // v69: Enter en la lista de la compra y en Compras en espera
     if (e.key !== 'Enter' || !e.target || !e.target.id) return;
-    var t = e.target.id, b = t === 'xf-in' ? '[data-a="xfadd"]' : t === 'xc-c' ? '[data-a="xcadd"]' : t === 'iq-in' ? '[data-a="ideaq"]' : null;
+    var t = e.target.id, b = t === 'xf-in' ? '[data-a="xfadd"]' : t === 'xc-c' ? '[data-a="xcadd"]' : t === 'iq-in' ? '[data-a="ideaq"]' : t === 'gy-kg' ? '[data-a="gkgsave"]' : null;
     if (t === 'xc-n') { e.preventDefault(); $('xc-c').focus(); return; }
     if (b) { e.preventDefault(); var el = document.querySelector(b); if (el) el.click(); }
   });
@@ -3745,17 +3745,17 @@
         return;
       }
       var dl = e.kg != null && s.kg != null ? gDelta(s.kg, e.kg) : '';
+      // v76 (pedido por el usuario): el peso va a la derecha del nombre, a su altura; al tocarlo sale una fila de pesos alrededor (como las reps).
+      // Sin − / + ni «=»: la diferencia con la vez anterior solo sale debajo de las series si has cambiado el peso.
       h += '<div class="card gyex"><div class="gyexh"><span class="gyexn"><b>' + esc(e.n) + '</b><small>' + info + '</small></span>' +
+        (s.kg != null ? '<button class="gykgp" data-a="gkgset" data-id="' + e.id + '" aria-label="Cambiar peso"><b>' + kgTxt(s.kg) + '</b><small>kg</small></button>' : '') +
         '<button class="gyok' + (s.ok ? ' on' : '') + '" data-a="gexok" data-id="' + e.id + '" aria-label="Ejercicio completado">✓</button></div>';
-      if (s.kg != null) h += '<div class="gykg"><button class="gypm" data-a="gkg" data-id="' + e.id + '" data-v="-1" aria-label="Bajar peso">−</button>' +
-        '<button class="gykgv" data-a="gkgset" data-id="' + e.id + '"><b>' + kgTxt(s.kg) + '</b> kg</button>' +
-        '<button class="gypm" data-a="gkg" data-id="' + e.id + '" data-v="1" aria-label="Subir peso">+</button><span class="gyd ' + gDeltaCls(dl) + '">' + dl + '</span></div>';
       h += '<div class="gysets">';
       for (var i = 0; i < n; i++) {
         var v = s.reps[i], pv = e.last[i];
         h += '<button class="gyset' + (v != null ? ' ok' : '') + '" data-a="gset" data-id="' + e.id + '" data-v="' + i + '"><b>' + (v != null ? v : '–') + '</b><small>ant. ' + (pv != null ? pv : '–') + '</small></button>';
       }
-      h += '</div></div>';
+      h += '</div>' + (dl && gDeltaCls(dl) !== 'eq' ? '<div class="gydl gyd ' + gDeltaCls(dl) + '">' + dl + ' respecto a la vez anterior</div>' : '') + '</div>';
     });
     h += '<button class="btn primary block gyfin" data-a="gfin">Terminar entreno</button><button class="btn block gydisc" data-a="gdiscard">Descartar entreno</button>';
     return h;
@@ -3823,6 +3823,21 @@
     for (var n = p.from; n < p.from + 10; n++) h += '<button class="gyn' + (n === prev ? ' prev' : '') + (n === cur ? ' on' : '') + '" data-a="gpick" data-v="' + n + '">' + n + '</button>';
     h += '<button class="gyarr" data-a="gshift" data-v="5" aria-label="Más">›</button></div>' +
       '<div class="actions">' + (cur != null ? '<button class="btn danger block" data-a="gunset">Quitar esta serie</button>' : '') + '<button class="btn block" data-a="close">Cancelar</button></div>';
+    openSheet(h);
+  }
+  // v76: selector de peso como el de las reps: 10 pesos de 0,5 en 0,5 alrededor del actual, ‹ › para pasar de 5 en 5 kg y «Otro peso» para escribirlo
+  function gKgPicker() {
+    var w = ui.gw, f = gExFind(w.ex); if (!f) return;
+    var s = gCurEx(w.ex), cur = s ? s.kg : f.e.kg, prev = f.e.kg;
+    var h = '<div class="tkh"><button class="tkx tkc" data-a="close" aria-label="Cerrar">✕</button><b>' + esc(f.e.n) + '</b><span style="width:34px"></span></div>' +
+      '<div class="note" style="margin:-4px 2px 12px">' + (prev != null ? 'La vez anterior: ' + kgTxt(prev) + ' kg' : 'Sin dato de la vez anterior') + '</div><div class="gypick">' +
+      '<button class="gyarr" data-a="gwshift" data-v="-5" aria-label="Menos">‹</button>';
+    for (var k = 0; k < 10; k++) {
+      var val = Math.round((w.from + k * 0.5) * 100) / 100, d = prev != null ? Math.round((val - prev) * 100) / 100 : null;
+      h += '<button class="gyn gykn' + (val === prev ? ' prev' : '') + (val === cur ? ' on' : '') + '" data-a="gwpick" data-v="' + val + '">' + kgTxt(val) + (d ? '<small>' + (d > 0 ? '+' : '−') + kgTxt(Math.abs(d)) + '</small>' : '') + '</button>';
+    }
+    h += '<button class="gyarr" data-a="gwshift" data-v="5" aria-label="Más">›</button></div>' +
+      '<div class="lbl">Otro peso (kg)</div><div class="qadd" style="margin:0"><input id="gy-kg" inputmode="decimal" placeholder="Por ejemplo 44,5" autocomplete="off"><button class="qaddb" data-a="gkgsave" aria-label="Guardar">✓</button></div>';
     openSheet(h);
   }
   function gOpenPicker(eid, i) {
@@ -3975,11 +3990,13 @@
       case 'gkg':
         f = gExFind(id); if (!f || !cur) break; s = gCurEx(id, true);
         s.kg = Math.max(0, Math.round(((s.kg || 0) + (+v) * (f.e.step || 1)) * 100) / 100); save(); render(); break;
-      case 'gkgset':
+      case 'gkgset': {
         f = gExFind(id); s = cur && gCurEx(id); if (!f || !cur) break; ui.gk = id;
-        openSheet('<h2>' + esc(f.e.n) + '</h2><div class="lbl">Peso (kg)</div><input id="gy-kg" inputmode="decimal" value="' + kgTxt(s ? s.kg : f.e.kg) + '">' +
-          '<div class="actions"><button class="btn primary block" data-a="gkgsave">Guardar</button><button class="btn block" data-a="close">Cancelar</button></div>');
-        setTimeout(function () { var i = $('gy-kg'); if (i) { i.focus(); i.select(); } }, 50); break;
+        var b0 = s && s.kg != null ? s.kg : f.e.kg || 0;
+        ui.gw = { ex: id, from: Math.max(0, Math.round(b0 * 2) / 2 - 2) }; gUnlock(); gKgPicker(); break;
+      }
+      case 'gwshift': ui.gw.from = Math.max(0, ui.gw.from + (+v)); gKgPicker(); break;
+      case 'gwpick': gCurEx(ui.gw.ex, true).kg = +v; closeSheet(); save(); render(); break;
       case 'gkgsave':
         var k = gNum($('gy-kg').value); if (k == null || k !== k) { alert('Escribe un número, por ejemplo 22,5.'); break; }
         gCurEx(ui.gk, true).kg = k; closeSheet(); save(); render(); break;
