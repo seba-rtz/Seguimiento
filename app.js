@@ -79,8 +79,15 @@
 
   /* ============ 2. PINTAR LA PANTALLA Y HOJA INFERIOR ============ */
   var VIEWS = { enfoque: viewFocus, hoy: viewHoy, buzon: viewBuzon, proximos: viewProximos, todo: viewTodo, ambito: viewAmbito,
-    objetivos: viewObj, papelera: viewPapelera, mas: viewMas, gestor: viewGestor, entreno: viewEntreno, compras: viewCompras };
-  var NAVMAP = { compras: 'gestor' };
+    objetivos: viewObj, papelera: viewPapelera, mas: viewMas, gestor: viewGestor, entreno: viewEntreno, compras: viewCompras,
+    progreso: viewProgreso, bandejas: viewBandejas, recetas: viewRecetas };
+  /* v73 (rediseño unificado, pedido por el usuario el 10 dic): 4 pestañas fijas abajo (Hoy · Progreso · Dinero · Salud), sin menú ☰.
+     El resto de pantallas se abren «encima» de una pestaña: ui.stack guarda de dónde vienes y «‹» arriba a la izquierda vuelve. */
+  var TABS = ['hoy', 'progreso', 'gestor', 'entreno'];
+  var TABN = { hoy: 'Hoy', progreso: 'Progreso', gestor: 'Dinero', entreno: 'Salud' };
+  var VIEWN = { hoy: 'Hoy', progreso: 'Progreso', gestor: 'Dinero', entreno: 'Salud', bandejas: 'Bandejas', buzon: 'Ideas', compras: 'Compras', mas: 'Ajustes',
+    enfoque: 'Enfoque', proximos: 'Próximos 7 días', todo: 'Todo', ambito: 'Ámbito', papelera: 'Papelera', recetas: 'Recetas' };
+  function tabOf(v) { if (TABS.indexOf(v) >= 0) return v; var st = ui.stack || []; return st.length ? tabOf(st[0]) : 'hoy'; }
 
   function setTop(t, s) { $('title').textContent = t; $('title').classList.remove('pick'); $('subtitle').textContent = s || ''; }
   // Botones de arriba a la derecha: Agrupar y ordenar (en las listas) y acceso directo al Buzón
@@ -90,25 +97,52 @@
   var IC_SORT = '<svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>';
   function topActions() {
     var v = ui.view, h = '', k = VS_VIEW[v];
-    if (k) h += '<button class="tb" data-a="vsopen" data-v="' + k + '" aria-label="Agrupar y ordenar">' + IC_SORT + '</button>';
-    if (v === 'hoy') { // v68: la bombilla de Ideas solo en Tareas (pedido por el usuario)
-      // v60: sin número; en rojo si hace más de una semana que no revisas las ideas
-      h += '<button class="tb' + (ideasLate() ? ' late' : '') + '" data-a="dnav" data-view="buzon" aria-label="Ideas">' + IC_BULB + '</button>';
+    if (k && v !== 'hoy') h += '<button class="tb" data-a="vsopen" data-v="' + k + '" aria-label="Agrupar y ordenar">' + IC_SORT + '</button>'; // v73: en Hoy está en «Hoy ▾»
+    if (TABS.indexOf(v) >= 0) { // v73: en las 4 pestañas, bandeja (Ideas y Compras en espera) y Ajustes
+      var n = trayCount();
+      h += '<button class="tb trayb" data-a="nav" data-view="bandejas" aria-label="Bandejas">' + IC_TRAY + (n ? '<span class="tbd' + (trayLate() ? ' red' : '') + '">' + n + '</span>' : '') + '</button>' +
+        '<button class="tb" data-a="nav" data-view="mas" aria-label="Ajustes">' + IC_GEAR + '</button>';
     }
     return h;
+  }
+  var IC_TRAY = '<svg viewBox="0 0 24 24"><path d="M4 13h4l1.5 3h5l1.5-3h4"/><path d="M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/></svg>';
+  var IC_GEAR = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+  /* v73: bandejas = Ideas (por revisar) y Compras en espera (para decidir). Mismo sitio, misma fila y misma pantalla. */
+  function trayCount() { return ideasRev().length + (secOn('gestor') ? cpSplit().ya.length : 0); }
+  function trayLate() { return ideasLate() || (secOn('gestor') && cpSplit().ya.length > 0); }
+  function trayRow(k) {
+    var n, sub, red;
+    if (k === 'ideas') { n = ideasRev().length; sub = n === 1 ? '1 por revisar' : n + ' por revisar'; red = ideasLate(); }
+    else { var P = cpSplit(); n = P.ya.length; sub = (n ? n + ' para decidir · ' : '') + (P.mad.length === 1 ? '1 madurando' : P.mad.length + ' madurando'); red = n > 0; }
+    return '<button class="tray" data-a="nav" data-view="' + (k === 'ideas' ? 'buzon' : 'compras') + '"><span class="tric">' + IC_TRAY + '</span><span class="trtx"><b>' + (k === 'ideas' ? 'Ideas' : 'Compras en espera') + '</b><small>' + sub + '</small></span>' +
+      (n ? '<span class="trpill' + (red ? ' red' : '') + '">' + n + '</span>' : '') + '<span class="trch">›</span></button>';
+  }
+  function viewBandejas() {
+    setTop('Bandejas', 'Lo que tienes pendiente de decidir');
+    return trayRow('ideas') + (secOn('gestor') ? trayRow('compras') : '');
+  }
+  /* v73: la tarjeta resumen común (etiqueta · dato grande · barra por partes · botones). La usan Hoy, Salud y las bandejas. */
+  function sumCard(o) {
+    return '<div class="card sum">' + (o.lb ? '<div class="slb"><span>' + o.lb + '</span>' + (o.rt ? '<span>' + o.rt + '</span>' : '') + '</div>' : '') +
+      '<div class="sbig">' + o.big + (o.small ? '<small>' + o.small + '</small>' : '') + '</div>' + (o.sub ? '<div class="ssub">' + o.sub + '</div>' : '') +
+      (o.bar ? '<div class="sbar">' + o.bar.map(function (b) {
+        return '<button class="sg2' + (b.cls ? ' ' + b.cls : '') + '" style="--c:' + b.c + '"' + (b.a ? ' data-a="' + b.a + '" data-v="' + esc(b.v) + '"' : ' tabindex="-1"') + '><span class="str"><i style="width:' + Math.round(Math.max(0, Math.min(1, b.f)) * 100) + '%"></i></span><span class="snm">' + esc(b.n) + '</span><span class="svl">' + b.vl + '</span></button>';
+      }).join('') + '</div>' : '') + (o.acts ? '<div class="sacts">' + o.acts + '</div>' : '') + '</div>';
   }
   var lastHtml = '', lastView = '';
   function render(force) {
     if (force) lastHtml = '';
-    if (NAVV[ui.view] && !secOn(ui.view)) ui.view = 'hoy'; // v48: sección apagada en Personalización
+    if ((NAVV[ui.view] && !secOn(ui.view)) || (ui.view === 'progreso' && !secOn('objetivos'))) ui.view = 'hoy'; // v48: sección apagada en Personalización
     var html = VIEWS[ui.view]();
     // Si nada ha cambiado no se vuelve a pintar (más fluido y no se pierde la posición)
     if (html !== lastHtml || ui.view !== lastView || !$('main').firstChild) { $('main').innerHTML = html; lastHtml = html; lastView = ui.view; }
     var ta = topActions(), tr = $('topR');
     if (tr && tr.innerHTML !== ta) tr.innerHTML = ta;
-    var on = NAVMAP[ui.view] || ui.view;
+    var on = tabOf(ui.view);
     [].forEach.call(document.querySelectorAll('#nav button'), function (b) { b.classList.toggle('on', b.dataset.view === on); });
-    $('fab').classList.toggle('hidden', ui.view === 'mas' || ui.view === 'papelera' || ui.view === 'enfoque' || ui.view === 'gestor' || ui.view === 'entreno' || ui.view === 'compras');
+    $('fab').classList.toggle('hidden', ui.view === 'mas' || ui.view === 'papelera' || ui.view === 'enfoque' || (ui.view === 'entreno' && !(ui.salud === 'food')) || !!(D.gym && D.gym.cur && ui.view === 'entreno'));
+    var bb = $('backBtn'), st = ui.stack || [], prev = st[st.length - 1];
+    if (bb) { var showB = TABS.indexOf(ui.view) < 0 && !!prev; bb.classList.toggle('hidden', !showB); if (showB) bb.lastChild.textContent = VIEWN[prev] || 'Atrás'; }
     drawFbar();
     if ((ui.view === 'enfoque' && D.focus && D.focus.run && !D.focus.run.pz) || (ui.view === 'entreno' && D.gym && D.gym.cur)) wake(true); else wake(false); // v63: también durante un entreno
     ensureG();
@@ -118,7 +152,13 @@
     var tl = $('tl');
     if (tl && ui.tlScroll) { ui.tlScroll = false; var sm = $('main'); sm.scrollTop = Math.max(0, tl.getBoundingClientRect().top - sm.getBoundingClientRect().top + sm.scrollTop + ui.tlFocus / 60 * HH - 330); }
   }
-  function go(v) { if (v === 'buzon') { inbOpen = {}; ui.iblk = { act: 1 }; } if (v === 'hoy') { ui.hoyDate = null; ui.hoyCal = 0; ui.blkView = null; } if (v === 'entreno') ui.gymProg = false; ui.view = v; ui.tlScroll = true; render(); $('main').scrollTop = 0; }
+  function go(v, back) {
+    if (v === 'objetivos') { v = 'progreso'; ui.prog = 'metas'; }
+    if (!back) {
+      if (TABS.indexOf(v) >= 0) ui.stack = [];
+      else if (v !== ui.view) { ui.stack = (ui.stack || []).filter(function (x) { return x !== v; }); if (ui.view) ui.stack.push(ui.view); }
+    }
+    if (v === 'buzon') { inbOpen = {}; ui.iblk = {}; } if (v === 'hoy') { ui.hoyDate = null; ui.hoyCal = 0; ui.blkView = null; } if (v === 'entreno') ui.gymProg = false; ui.view = v; ui.tlScroll = true; render(); $('main').scrollTop = 0; }
   /* ---------- Hoja inferior ---------- */
   // La hoja se ajusta a la parte visible de la pantalla (si sale el teclado del iPhone, queda encima de él).
   function positionSheet() {
@@ -389,20 +429,25 @@
      Tocar un bloque lo hace el actual solo hoy (D.meta.blk.day, también en el widget) y la lista enseña ese bloque; «Todo» solo cambia lo que ves
      (ui.blkView, no se guarda). Al volver a abrir Hoy o a la app, vuelve al bloque actual. «Saltar bloque» pasa al siguiente (solo hoy).
      La lógica está en core.js (C.blocks), la misma que usa el widget. */
+  /* v73 (rediseño): la tarjeta del bloque es la «tarjeta resumen» común: bloque que ves en grande, barra con los bloques (tocar uno = verlo),
+     «Empezar» (enfoque con la siguiente tarea del bloque) y «Saltar bloque». Debajo, «Bloque | Todo el día | Horario». */
   function blockCard(B) {
-    // v66 (pedido por el usuario): salen TODOS los bloques en su orden, aunque no tengan tareas; «Saltar bloque» arriba a la derecha; sin línea «Ahora: …».
-    // v69 (pedido por el usuario): el Horario del día va aquí, como un chip más junto a «Todo» (ya no hay pestañas Lista | Horario en Hoy)
-    var hor = lvMode('hoy') === 'cal', all = !hor && ui.blkView === 'all', vk = all || hor ? '' : (ui.blkView || (B.cur ? B.cur.k : ''));
-    var chips = C.blockOrder(D).map(function (k) {
-      var b = B.list.filter(function (x) { return x.k === k; })[0], sc = C.scopeById(k);
-      var empty = !b, fin = b && !b.pend.length, on = !all && vk === k, cur = B.cur && B.cur.k === k;
-      return '<button class="bchip' + (on ? ' bon' : '') + (fin ? ' bdone' : '') + (empty ? ' bempty' : '') + (b && b.skip && !fin ? ' bskip' : '') + '" data-a="blkset" data-v="' + k + '"' +
-        (on ? ' style="background:' + sc.color + '2e;border-color:' + sc.color + '"' : cur ? ' style="border-color:' + sc.color + '"' : '') + '><i style="background:' + sc.color + '"></i>' + esc(sc.name) +
-        (empty ? '' : ' <span>' + (fin ? '✓' : b.done + '/' + b.total) + '</span>') + '</button>';
-    }).join('');
-    // v70 (pedido por el usuario): «Todo» y «Horario» en una línea propia, justo debajo de los bloques
-    var vis = '<button class="bchip' + (all ? ' bon' : '') + '" data-a="blkall">Todo</button><button class="bchip' + (hor ? ' bon' : '') + '" data-a="blkhor">Horario</button>';
-    return '<div class="card bcard"><div class="bhead"><span>Bloques de hoy</span>' + (B.cur ? '<button class="blink" data-a="blkskip" data-v="' + B.cur.k + '">Saltar bloque</button>' : '') + '</div><div class="bchips">' + chips + '</div><div class="bchips bvis">' + vis + '</div></div>';
+    var hor = lvMode('hoy') === 'cal', all = !hor && ui.blkView === 'all', ord = C.blockOrder(D);
+    var vk = ui.blkView && ui.blkView !== 'all' && ord.indexOf(ui.blkView) >= 0 ? ui.blkView : (B.cur ? B.cur.k : '');
+    var vb = vk && B.list.filter(function (x) { return x.k === vk; })[0], sc = vk ? C.scopeById(vk) : null;
+    var nx = vb && vb.pend.length ? vb.pend[0] : null, nt = nx && (nx.t || nx);
+    var bar = ord.map(function (k) {
+      var b = B.list.filter(function (x) { return x.k === k; })[0], s2 = C.scopeById(k), fin = b && !b.pend.length;
+      return { n: s2.name, c: s2.color, f: b && b.total ? b.done / b.total : 0, vl: !b ? '—' : fin ? '✓' : b.done + '/' + b.total,
+        cls: (k === vk ? 'cur' : '') + (b && b.skip && !fin ? ' skip' : '') + (!b ? ' empty' : ''), a: 'blkset', v: k };
+    });
+    var idx = vk ? ord.indexOf(vk) + 1 : 0;
+    var h = sumCard({ lb: 'Ahora', rt: vk ? 'Bloque ' + idx + ' de ' + ord.length : '', big: sc ? esc(sc.name) : 'Todo hecho', small: vb ? vb.done + ' de ' + vb.total : '',
+      sub: nt && nt.title ? 'Siguiente: ' + esc(nt.title) : vb ? 'Bloque terminado' : (B.cur ? '' : 'No te queda nada pendiente hoy'), bar: bar,
+      acts: (nt && nt.id && secOn('enfoque') ? '<button class="btn primary sgo" data-a="blkgo" data-id="' + esc(nt.id) + '"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg>Empezar</button>' : '') +
+        (B.cur ? '<button class="btn" data-a="blkskip" data-v="' + B.cur.k + '">Saltar bloque</button>' : '') });
+    var m = hor ? 'hor' : all ? 'all' : 'blk';
+    return h + '<div class="seg lvseg hseg"><button class="' + (m === 'blk' ? 'on' : '') + '" data-a="blkcur">Bloque</button><button class="' + (m === 'all' ? 'on' : '') + '" data-a="blkall">Todo el día</button><button class="' + (m === 'hor' ? 'on' : '') + '" data-a="blkhor">Horario</button></div>';
   }
   function hoyLista() { if (D.meta.lv && D.meta.lv.hoy === 'cal') { D.meta.lv.hoy = 'lista'; save(); } }
   function blkDay() {
@@ -437,6 +482,14 @@
     D.meta.blk.order = o; save(); render(true); openBlkPrefs();
   }
 
+  // v73: lo que estaba en el menú ☰ (Próximos 7 días, Todo, Ámbitos, Papelera) sale al tocar «Hoy ▾», debajo del calendario
+  function hoyLists() {
+    var bin = D.tasks.filter(function (t) { return t.deleted; }).length;
+    var row = function (o) { return '<button class="lrow" data-a="dnav" data-view="' + o.v + '"' + (o.s ? ' data-scope="' + o.s + '"' : '') + '>' + (o.c ? '<i class="ldot" style="background:' + o.c + '"></i>' : '') + '<span>' + esc(o.t) + '</span>' + (o.n ? '<small>' + o.n + '</small>' : '') + '<span class="trch">›</span></button>'; };
+    return '<div class="card lgrp">' + row({ v: 'proximos', t: 'Próximos 7 días' }) + row({ v: 'todo', t: 'Todo lo pendiente', n: allPending().length }) +
+      C.SCOPES.map(function (s) { return row({ v: 'ambito', s: s.id, c: s.color, t: s.name }); }).join('') + row({ v: 'papelera', t: 'Papelera', n: bin }) +
+      '<button class="lrow" data-a="vsopen" data-v="hoy"><span>Agrupar y ordenar Hoy</span><span class="trch">›</span></button></div>';
+  }
   function viewHoy() {
     // v42: al tocar el título se despliega un calendario para ver otro día; «Volver a hoy» regresa
     var now = C.today(), td = ui.hoyDate && ui.hoyDate !== now ? ui.hoyDate : now, isT = td === now;
@@ -446,12 +499,12 @@
     setTop(isT ? 'Hoy' : (lt.charAt(0).toUpperCase() + lt.slice(1)).split(' de ')[0], (isT ? lt : lt.split(' ').slice(1).join(' ')) + (items.length ? ' · ' + pend + ' pendientes' : ''));
     $('title').classList.add('pick');
     var h = '';
-    if (ui.hoyCal) { ui.calSel = td; ui.calMonth = ui.calMonth && ui.hoyCal === 2 ? ui.calMonth : td.slice(0, 7); ui.hoyCal = 2; h += '<div class="hoycal">' + monthCal() + '</div>'; }
+    if (ui.hoyCal) { ui.calSel = td; ui.calMonth = ui.calMonth && ui.hoyCal === 2 ? ui.calMonth : td.slice(0, 7); ui.hoyCal = 2; h += '<div class="hoycal">' + monthCal() + '</div>' + hoyLists(); }
+    if (isT) h += trayRow('ideas'); // v73 (pedido por el usuario): Ideas arriba, debajo de la fecha y encima del bloque
     if (!isT) h += '<button class="btn block backtoday" data-a="hoyback">‹ Volver a hoy</button>';
     if (!isT) h += lvSeg('hoy'); // v69: hoy, el Horario se elige en «Bloques de hoy»
     else if (lvMode('hoy') === 'cal') h += blockCard(C.blocks(D, td));
-    if (lvMode('hoy') === 'cal') return h + (od.length ? '<div class="note" style="margin:0 4px 8px">' + (od.length === 1 ? '1 tarea atrasada' : od.length + ' tareas atrasadas') + ': las ves en ' + (isT ? '«Todo»' : '«Lista»') + '.</div>' : '') + timeline(td) +
-      (isT && secOn('objetivos') ? objSections(td) : ''); // v70: en Horario también salen Esta semana, los objetivos y el trimestre
+    if (lvMode('hoy') === 'cal') return h + (od.length ? '<div class="note" style="margin:0 4px 8px">' + (od.length === 1 ? '1 tarea atrasada' : od.length + ' tareas atrasadas') + ': las ves en ' + (isT ? '«Todo el día»' : '«Lista»') + '.</div>' : '') + timeline(td); // v73: la semana y los objetivos están en Progreso
     // v64: bloques del día. La lista de hoy enseña el bloque que estás viendo (por defecto el actual): sus tareas y las fijadas; «Todo» = todo el día.
     var bk = '';
     if (isT) {
@@ -464,14 +517,12 @@
       }
     }
     CL_ON = true;
-    if (od.length) h += '<div class="sec">Atrasadas</div><div class="sg">' + list(od, true) + '</div>';
+    if (od.length) h += '<div class="sec seclate">Atrasadas<span class="sn">' + od.length + '</span></div><div class="sg">' + list(od, true) + '</div>'; // v73: solo sale si hay alguna
     var hv = vs('hoy');
-    if (hv.g === 'none') h += '<div class="sec"><span>' + (bk ? esc(C.scopeById(bk).name) + ' y fijadas' : isT ? 'Tareas de hoy' : 'Tareas de este día') + '</span></div>';
+    if (hv.g === 'none') h += '<div class="sec"><span>' + (bk ? 'Tareas de ' + esc(C.scopeById(bk).name) : isT ? 'Todas las de hoy' : 'Tareas de este día') + '</span></div>';
     h += renderList('hoy', items, false, hv.hd && items.length ? 'No te quedan tareas pendientes hoy.' : isT ? 'No hay tareas para hoy.' : 'No hay tareas este día.');
     CL_ON = false;
-    if (isT && secOn('objetivos')) h += objSections(td); // v67: la semana, los objetivos y el trimestre al final de Hoy
-    h += '<div class="note">Mantén pulsada una tarea y arrástrala para ordenarla dentro de su día: se queda donde la dejes. Todo lo demás, también lo nuevo, se ordena solo: primero por ámbito (' + C.SCOPES.map(function (x) { return esc(x.name); }).join(', ') + ') y dentro por prioridad.</div>';
-    return h;
+    return h; // v73: la semana, los objetivos y el cuatrimestre pasan a la pestaña Progreso
   }
 
   // Carpetas y subcategorías plegables
@@ -517,7 +568,7 @@
   }
   // v61-v62: cada categoría es una cabecera plegable (fondo gris) y su número; «Por revisar» empieza plegada y «Activas» abierta
   function iblk(k, name, n, body, late) {
-    var open = !!(ui.iblk || {})[k];
+    var open = k === 'rev' || !!(ui.iblk || {})[k]; // v73: «Por revisar» siempre abierta (como en todas las bandejas)
     return '<button class="sec fold ihd' + (open ? ' open' : '') + (late ? ' late' : '') + '" data-a="iblk" data-v="' + k + '"><span>' + name + '</span><span class="sn">' + n + '</span><span class="fch">›</span></button>' + (open ? '<div class="ibody">' + body + '</div>' : '');
   }
   function viewBuzon() {
@@ -529,12 +580,15 @@
     fut.sort(function (a, b) { return (a.until || '9999') < (b.until || '9999') ? -1 : (a.until || '9999') > (b.until || '9999') ? 1 : (b.created || 0) - (a.created || 0); });
     des.sort(function (a, b) { return (a.at || '') < (b.at || '') ? 1 : (a.at || '') > (b.at || '') ? -1 : (b.created || 0) - (a.created || 0); });
     var late = ideasLate();
-    var h = iblk('rev', 'Por revisar', rev.length, (late ? '<div class="note ilate">Hace más de una semana que no revisas tus ideas.</div>' : '') +
+    // v73: misma forma que Compras en espera: resumen, cuadro para apuntar y «Por revisar» con ✓ · reloj · ✕; el resto plegado
+    var h = sumCard({ lb: 'Por revisar', big: String(rev.length), small: rev.length === 1 ? 'idea' : 'ideas', sub: late ? 'Hace más de una semana que no revisas tus ideas' : rev.length ? 'Decide qué haces con cada una' : 'Al día' }) +
+      '<div class="qadd"><input id="iq-in" placeholder="¿Qué idea tienes?" autocomplete="off" enterkeyhint="done"><button class="qaddb" data-a="ideaq" aria-label="Guardar idea">+</button></div>';
+    h += iblk('rev', 'Por revisar', rev.length, '' +
       (rev.length ? '<div class="ilist">' + rev.map(function (x) { return ideaRow(x, 'rev'); }).join('') + '</div>' :
       '<div class="empty iempty">Nada por revisar. Apunta una idea con el + (o con la bombilla al crear una tarea).</div>'), late);
     h += iblk('act', 'Activas', act.length, activasHtml(act));
-    h += iblk('fut', 'Futuro', fut.length, fut.length ? '<div class="ilist">' + fut.map(function (x) { return ideaRow(x, 'fut'); }).join('') + '</div>' : '<div class="note" style="margin:0 4px 6px">Sin ideas para más adelante.</div>');
-    h += iblk('des', 'Descartadas', des.length, des.length ? '<div class="ilist">' + des.map(function (x) { return ideaRow(x, 'desc'); }).join('') + '</div>' : '<div class="note" style="margin:0 4px 6px">Sin ideas descartadas.</div>');
+    h += iblk('fut', 'Más adelante', fut.length, fut.length ? '<div class="ilist">' + fut.map(function (x) { return ideaRow(x, 'fut'); }).join('') + '</div>' : '<div class="note" style="margin:0 4px 6px">Sin ideas para más adelante.</div>');
+    h += iblk('des', 'Cerradas', des.length, des.length ? '<div class="ilist">' + des.map(function (x) { return ideaRow(x, 'desc'); }).join('') + '</div>' : '<div class="note" style="margin:0 4px 6px">Sin ideas descartadas.</div>');
     return h;
   }
   // Activas = tareas sin fecha (las de siempre del Buzón), por ámbito y subcategoría
@@ -1631,6 +1685,24 @@
     return h;
   }
 
+  /* v73 (pedido por el usuario): pestaña Progreso con «Semana | Metas», sin tarjeta resumen arriba.
+     Semana = registro diario (cuadrícula con rachas) y cumplimiento del cuatrimestre. Metas = corto plazo, largo plazo y cumplidas. */
+  function viewProgreso() {
+    var td = C.today(), k = ui.prog === 'metas' ? 'metas' : 'semana', L = goalLists();
+    var mon = C.addDays(C.mondayOf(td), (ui.weekOff || 0) * 7);
+    setTop('Progreso', k === 'semana' ? 'Semana del ' + shortDate(mon) + ' al ' + shortDate(C.addDays(mon, 6)) : (L.act.length === 1 ? '1 objetivo activo' : L.act.length + ' objetivos activos'));
+    var h = '<div class="seg lvseg pseg"><button class="' + (k === 'semana' ? 'on' : '') + '" data-a="progseg" data-v="semana">Semana</button><button class="' + (k === 'metas' ? 'on' : '') + '" data-a="progseg" data-v="metas">Metas</button></div>';
+    if (k === 'semana') return h + '<div class="sec">Marca tus días</div>' + weekGrid() + '<div class="sec">Cumplimiento del cuatrimestre</div>' + quarterCard(td);
+    var lg = function (g) { return g.term === 'largo'; }, co = L.act.filter(function (g) { return !lg(g); }), la = L.act.filter(lg);
+    var gl = function (a, e) { return a.length ? a.map(function (g) { return goalRow(g, td); }).join('') : '<div class="empty gempty">' + e + '</div>'; };
+    h += '<div class="sec">Corto plazo<span class="sn">' + co.length + '</span></div>' + gl(co, 'Sin objetivos a corto plazo. Pulsa + para crear uno.');
+    h += '<div class="sec">Largo plazo<span class="sn">' + la.length + '</span></div>' + gl(la, 'Sin objetivos a largo plazo.');
+    if (L.done.length) {
+      var op = !!ui.gdoneOpen;
+      h += '<button class="sec fold' + (op ? ' open' : '') + '" data-a="gdonefold"><span>Cumplidos</span><span class="sn">' + L.done.length + '</span><span class="fch">›</span></button>' + (op ? L.done.map(function (g) { return goalRow(g, td); }).join('') : '');
+    }
+    return h;
+  }
   function viewPapelera() {
     var items = D.tasks.filter(function (t) { return t.deleted; });
     setTop('Papelera', items.length + ' tareas');
@@ -1882,8 +1954,8 @@
     var acc = accent(), nav = navList().map(function (x) { return NAVV[x].t; }).join(' · ');
     h += '<div class="sec">Personalización</div><div class="card set">' +
       mrow({ a: 'pscopes', i: 'tag', c: C.SCOPES[0].color, t: 'Ámbitos', sub: C.SCOPES.map(function (x) { return esc(x.name); }).join(', '), val: C.SCOPES.length }) +
-      mrow({ a: 'plook', i: 'palette', c: acc, t: 'Color y fondo', sub: (D.meta.theme === 'negro' ? 'Fondo negro' : 'Fondo gris oscuro'), val: '<i class="sw" style="background:' + acc + ';width:14px;height:14px"></i>' }) +
-      mrow({ a: 'psecs', i: 'grid', c: '#4a9bff', t: 'Secciones y barra', sub: 'Barra: ' + nav + (homeView() !== 'hoy' ? ' · se abre en ' + NAVV[homeView()].t : '') }) +
+      mrow({ a: 'plook', i: 'palette', c: acc, t: 'Color y fondo', sub: (D.meta.theme === 'gris' ? 'Fondo gris oscuro' : 'Fondo negro'), val: '<i class="sw" style="background:' + acc + ';width:14px;height:14px"></i>' }) +
+      mrow({ a: 'psecs', i: 'grid', c: '#4a9bff', t: 'Secciones y barra', sub: 'Barra: ' + tabsOn().map(function (v) { return TABN[v]; }).join(' · ') + (homeView() !== 'hoy' ? ' · se abre en ' + TABN[homeView()] : '') }) +
       (secOn('enfoque') ? mrow({ a: 'pfocus', i: 'timer', c: '#ff7a21', t: 'Enfoque', sub: 'Duraciones ' + pomoPre().join(' · ') + ' min · descanso ' + FD().brk + ' min' }) : '') +
       (secOn('objetivos') ? mrow({ a: 'preg', i: 'flag', c: '#ff4d4d', t: 'Registro de cumplimiento', sub: 'Cuenta desde el ' + longDate(C.regStart(D)).replace(/^\S+ /, '') + ' de ' + C.regStart(D).slice(0, 4) }) : '') +
       (secOn('gestor') ? mrow({ a: 'moset', i: 'wallet', c: '#2ec4b6', t: 'Gestor', sub: 'Día de cobro, reparto y subcategorías' }) : '') + '</div>';
@@ -1904,7 +1976,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 72</div>';
+    return h + '<div class="ver">Versión 73</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -2305,10 +2377,15 @@
     L = L.filter(function (v, i) { return NAVV[v] && secOn(v) && L.indexOf(v) === i; }).slice(0, 4);
     return L.length ? L : ['hoy'];
   }
-  function homeView() { var h = D.meta.home; return h && NAVV[h] && secOn(h) ? h : 'hoy'; }
+  function homeView() { var h = D.meta.home; if (h === 'objetivos') h = 'progreso'; return h && tabsOn().indexOf(h) >= 0 ? h : 'hoy'; }
+  // v73: 4 pestañas fijas (Hoy · Progreso · Dinero · Salud); una sección apagada en Personalización no sale
+  var TABI = { hoy: 'M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2zM4.5 9.5h15M8 2.5v4M16 2.5v4M9 15l2 2 4-4',
+    progreso: 'M5 3.5h4a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 9 10.5H5A1.5 1.5 0 0 1 3.5 9V5A1.5 1.5 0 0 1 5 3.5zM15 3.5h4A1.5 1.5 0 0 1 20.5 5v4a1.5 1.5 0 0 1-1.5 1.5h-4A1.5 1.5 0 0 1 13.5 9V5A1.5 1.5 0 0 1 15 3.5zM5 13.5h4a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 9 20.5H5A1.5 1.5 0 0 1 3.5 19v-4A1.5 1.5 0 0 1 5 13.5zM15 13.5h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5v-4a1.5 1.5 0 0 1 1.5-1.5z',
+    gestor: 'M5.5 6h13a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3zM2.5 10.5h19M16 15h2', entreno: MI.heart };
+  function tabsOn() { return TABS.filter(function (v) { return v === 'hoy' || secOn(v === 'progreso' ? 'objetivos' : v); }); }
   function drawNav() {
-    var h = navList().map(function (v) {
-      return '<button data-a="nav" data-view="' + v + '"><svg viewBox="0 0 24 24"><path d="' + NAVV[v].i + '"/></svg><span>' + NAVV[v].t + '</span></button>';
+    var h = tabsOn().map(function (v) {
+      return '<button data-a="nav" data-view="' + v + '"><svg viewBox="0 0 24 24"><path d="' + TABI[v] + '"/></svg><span>' + TABN[v] + '</span></button>';
     }).join('');
     var n = $('nav'); if (n.innerHTML !== h) n.innerHTML = h;
   }
@@ -2316,8 +2393,9 @@
   function applyLook() {
     var r = document.documentElement;
     r.style.setProperty('--accent', accent());
-    r.classList.toggle('th-negro', D.meta.theme === 'negro');
-    var tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.setAttribute('content', D.meta.theme === 'negro' ? '#000000' : '#121214');
+    var negro = D.meta.theme !== 'gris'; // v73: el fondo negro es el de siempre; «gris» es el de antes
+    r.classList.toggle('th-negro', negro);
+    var tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.setAttribute('content', negro ? '#000000' : '#121214');
     drawNav();
   }
   // Los ámbitos pasan a ser «propios» (se guardan en D.meta) la primera vez que se cambian.
@@ -2402,7 +2480,7 @@
   function openLook() {
     var h = '<h2>Color y fondo</h2><div class="lbl" style="margin-top:0">Color principal</div><div class="note" style="margin:0 0 8px">El de los botones, la barra de abajo y lo que está seleccionado.</div>' +
       swatches(accent(), 'plookc') +
-      '<div class="lbl">Fondo</div><div class="seg sm"><button class="' + (D.meta.theme !== 'negro' ? 'on' : '') + '" data-a="plookt" data-v="">Gris oscuro</button><button class="' + (D.meta.theme === 'negro' ? 'on' : '') + '" data-a="plookt" data-v="negro">Negro</button></div>' +
+      '<div class="lbl">Fondo</div><div class="seg sm"><button class="' + (D.meta.theme === 'gris' ? 'on' : '') + '" data-a="plookt" data-v="gris">Gris oscuro</button><button class="' + (D.meta.theme !== 'gris' ? 'on' : '') + '" data-a="plookt" data-v="">Negro</button></div>' +
       '<div class="note">«Negro» gasta menos batería en pantallas OLED como la del iPhone.</div>' +
       (D.meta.accent || D.meta.theme ? '<button class="btn block" data-a="plookreset" style="margin-top:14px">Volver al aspecto original</button>' : '') +
       '<div class="actions"><button class="btn primary" data-a="close">Listo</button></div>';
@@ -2417,16 +2495,12 @@
     };
     var h = '<h2>Secciones y barra</h2><div class="note" style="margin:0 0 10px">Apaga lo que no uses: desaparece del menú y de la barra (tus datos se conservan). Tareas e Ideas siempre están.</div><div class="card set">' +
       SECS.map(function (x) { return '<button class="mr" data-a="psec" data-v="' + x.id + '" role="switch" aria-checked="' + secOn(x.id) + '"><span class="mt"><b>' + x.t + '</b><small>' + x.sub + '</small></span><span class="tog' + (secOn(x.id) ? ' on' : '') + '"><i></i></span></button>'; }).join('') + '</div>' +
-      '<div class="lbl">Barra de abajo</div><div class="row">' + sel(0) + sel(1) + '</div><div class="row" style="margin-top:8px">' + sel(2) + sel(3) + '</div>' +
-      '<div class="lbl">Al abrir la app</div><select id="pn-home">' + opts.map(function (v) { return '<option value="' + v + '"' + (homeView() === v ? ' selected' : '') + '>' + NAVV[v].t + '</option>'; }).join('') + '</select>' +
+      '<div class="note" style="margin:10px 2px 0">La barra de abajo es fija: Hoy · Progreso · Dinero · Salud (sale lo que tengas encendido; Progreso es «Objetivos»).</div>' +
+      '<div class="lbl">Al abrir la app</div><select id="pn-home">' + tabsOn().map(function (v) { return '<option value="' + v + '"' + (homeView() === v ? ' selected' : '') + '>' + TABN[v] + '</option>'; }).join('') + '</select>' +
       '<div class="actions"><button class="btn primary" data-a="psecsave">Guardar</button><button class="btn" data-a="close">Cancelar</button></div>';
     openSheet(h);
   }
   function saveSecs() {
-    var L = [0, 1, 2, 3].map(function (k) { return $('pn-' + k).value; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
-    if (!L.length) L = ['hoy'];
-    var def = NAV_ORDER.filter(secOn).slice(0, 4);
-    if (L.join() === def.join() && !D.meta.nav4) { /* sin cambios: se deja lo de siempre */ } else D.meta.nav4 = L;
     var hv = $('pn-home').value; if (hv === 'hoy') delete D.meta.home; else D.meta.home = hv;
     closeSheet(); prefsChanged();
   }
@@ -2716,7 +2790,10 @@
     if (!el) { el = document.createElement('button'); el.id = 'fbar'; el.dataset.a = 'nav'; el.dataset.view = 'enfoque'; document.body.appendChild(el); }
     var sl = selLabel(r), left = r.mode === 'crono' ? runElapsed(r) : r.dur * 60000 - runElapsed(r);
     el.className = r.pz ? 'paused' : '';
-    el.innerHTML = '<span class="fdot' + (r.mode === 'break' ? ' brk' : '') + '"></span><b data-ft>' + clock(left) + '</b><span class="fl">' + esc(r.mode === 'break' ? 'Descanso' : sl.t) + '</span><span class="chev">›</span>';
+    // v73: mini-reproductor (como la música): tarea, tiempo, pausa y terminar; al tocarlo se abre Enfoque
+    el.innerHTML = '<span class="fdot' + (r.mode === 'break' ? ' brk' : '') + '" style="' + (sl.c && r.mode !== 'break' ? 'background:' + sl.c : '') + '"></span><span class="fl"><span class="flt">' + esc(r.mode === 'break' ? 'Descanso' : sl.t) + '</span><small><b data-ft>' + clock(left) + '</b>' + (r.pz ? ' · en pausa' : r.mode === 'crono' ? ' · cronómetro' : ' · enfoque') + '</small></span>' +
+      '<span class="fcb2" data-a="' + (r.pz ? 'fresume' : 'fpause') + '" role="button" aria-label="' + (r.pz ? 'Seguir' : 'Pausa') + '">' + (r.pz ? '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg>' : '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>') + '</span>' +
+      '<span class="fcb2" data-a="fstop" role="button" aria-label="Terminar">' + '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></span>';
   }
   // v58: con el horario a la vista, cada minuto se mueve la línea de la hora y se apagan los eventos que ya han pasado
   setInterval(function () {
@@ -3026,17 +3103,18 @@
   function viewGestor() {
     var M = MD(), td = C.today(), S = MY.calc(M, td);
     if (!S) {
-      setTop('Gestor', 'Tu dinero');
-      return '<div class="card mintro"><b>Empieza a llevar tu dinero aquí</b><p>Apunta lo que te entra, lo que gastas y lo que mueves. La app reparte cada nómina entre fijos, libres de culpa, inversión y ahorro, y te dice cuánto te queda de cada cosa.</p>' +
+      setTop('Dinero', 'Tu dinero');
+      return trayRow('compras') + '<div class="card mintro"><b>Empieza a llevar tu dinero aquí</b><p>Apunta lo que te entra, lo que gastas y lo que mueves. La app reparte cada nómina entre fijos, libres de culpa, inversión y ahorro, y te dice cuánto te queda de cada cosa.</p>' +
         '<p>Sabe dónde está tu dinero (tarjeta, efectivo y tus dos apartados) y para qué es. Cada mes empieza el día que cobras; lo que te sobre de fijos y libres pasa solo al ahorro.</p>' +
         '<button class="btn primary block" data-a="moset">Configurar el punto de partida</button></div>';
     }
     var cur = S.cur, left = C.diffDays(td, cur.end);
-    setTop('Gestor', 'Mes del ' + perName(S.period) + ' · ' + (left === 0 ? 'cierra hoy' : left === 1 ? 'cierra mañana' : 'cierra en ' + left + ' días'));
+    setTop('Dinero', 'Mes del ' + perName(S.period) + ' · ' + (left === 0 ? 'cierra hoy' : left === 1 ? 'cierra mañana' : 'cierra en ' + left + ' días'));
     // 1) Puedes gastar (lo que queda en fijos y libres) + botón ＋
     var tf = cur.fIni + cur.asigF, tl = cur.lIni + cur.asigL;
     var perDay = S.libres > 0 ? eur(Math.floor(S.libres / (left + 1))) + ' al día hasta el cierre' : '';
-    var h = '<div class="card mhero"><div class="mhtop"><div><small>Puedes gastar</small><b class="mbig' + (S.fijos + S.libres < 0 ? ' neg' : '') + '">' + eur(S.fijos + S.libres) + '</b></div>' +
+    var h = trayRow('compras') + '<div class="card mhero">'; // v73: Compras en espera arriba, como Ideas en Hoy
+    h += '<div class="mhtop"><div><small>Puedes gastar</small><b class="mbig' + (S.fijos + S.libres < 0 ? ' neg' : '') + '">' + eur(S.fijos + S.libres) + '</b></div>' +
       '<button class="madd" data-a="moadd" aria-label="Apuntar movimiento">+</button></div>' +
       budRow('Fijos', MY.cat('fijos').color, S.fijos, tf, cur.gF) + budRow('Libres de culpa', MY.cat('libres').color, S.libres, tl, cur.gL, perDay) +
       // v53: inversión y ahorro van aparte: NO suman en «Puedes gastar» (la inversión es para invertirla y el ahorro no se toca)
@@ -3052,10 +3130,7 @@
       if (x[1] > 0) av += '<div class="mwarn"><span>Pasa ' + eur(x[1]) + ' de la tarjeta a ' + x[2] + '</span><button data-a="mopend" data-v="' + x[0] + '">Hecho</button></div>';
     });
     h += av;
-    // v69: compras en espera (aviso si hay alguna lista para decidir + entrada siempre visible)
-    var CPx = cpSplit();
-    if (CPx.ya.length) h += '<div class="mwarn"><span>' + (CPx.ya.length === 1 ? 'Ya puedes decidir si compras «' + esc(CPx.ya[0].n) + '»' : 'Ya puedes decidir ' + CPx.ya.length + ' compras') + '</span><button data-a="nav" data-view="compras">Ver</button></div>';
-    h += '<div class="card set cpentry">' + mrow({ a: 'nav', view: 'compras', i: 'cart', c: '#ff9f0a', t: 'Compras en espera', sub: CPx.mad.length || CPx.ya.length ? CPx.mad.length + ' madurando' + (CPx.ya.length ? ' · ' + CPx.ya.length + ' para decidir' : '') : 'Apunta lo que quieres comprar y deja que madure ' + CP_DIAS + ' días' }) + '</div>';
+    // v73: Compras en espera está arriba (fila de bandeja)
     // 3) Atajos
     var q = quicks(M);
     if (q.length) h += '<div class="chips mquick">' + q.map(function (x, i) {
@@ -3088,7 +3163,7 @@
   var CP_DIAS = 14;
   document.addEventListener('keydown', function (e) { // v69: Enter en la lista de la compra y en Compras en espera
     if (e.key !== 'Enter' || !e.target || !e.target.id) return;
-    var t = e.target.id, b = t === 'xf-in' ? '[data-a="xfadd"]' : t === 'xc-c' ? '[data-a="xcadd"]' : null;
+    var t = e.target.id, b = t === 'xf-in' ? '[data-a="xfadd"]' : t === 'xc-c' ? '[data-a="xcadd"]' : t === 'iq-in' ? '[data-a="ideaq"]' : null;
     if (t === 'xc-n') { e.preventDefault(); $('xc-c').focus(); return; }
     if (b) { e.preventDefault(); var el = document.querySelector(b); if (el) el.click(); }
   });
@@ -3099,30 +3174,32 @@
     return { ya: esp.filter(function (x) { return cpReady(x) <= td; }), mad: esp.filter(function (x) { return cpReady(x) > td; }).sort(function (a, b) { return a.d < b.d ? -1 : 1; }),
       comp: L.filter(function (x) { return x.st === 'comp'; }), desc: L.filter(function (x) { return x.st === 'desc'; }) };
   }
+  // v73: misma forma que Ideas: resumen («Te has ahorrado»), cuadro para apuntar, «Para decidir» con ✓ Comprar · reloj Esperar más · ✕ No lo compro,
+  // y plegadas «Madurando» y «Cerradas» (lo decidido)
   function viewCompras() {
-    var P = cpSplit(), td = C.today(), ah = 0;
+    var P = cpSplit(), td = C.today(), ah = 0, o = ui.cpo || (ui.cpo = {});
     P.desc.forEach(function (x) { ah += x.c || 0; });
     setTop('Compras en espera', P.mad.length + ' madurando' + (P.ya.length ? ' · ' + P.ya.length + ' para decidir' : ''));
-    var h = '<button class="btn block backtoday" data-a="nav" data-view="gestor">‹ Volver al Gestor</button>';
-    h += '<div class="card cpadd"><input id="xc-n" placeholder="¿Qué quieres comprar?" autocomplete="off" enterkeyhint="next"><div class="fadd"><input id="xc-c" placeholder="Precio (opcional)" inputmode="decimal" autocomplete="off"><button class="btn primary" data-a="xcadd">Apuntar</button></div>' +
-      '<div class="note" style="margin:8px 2px 0">Madura ' + CP_DIAS + ' días antes de poder comprarlo.</div></div>';
-    if (ah) h += '<div class="card cpsave">Te has ahorrado <b>' + eur(ah) + '</b> sin comprar</div>';
-    h += '<div class="sec">Listas para decidir<span class="gn2">' + P.ya.length + '</span></div>';
-    h += P.ya.length ? P.ya.map(function (x) {
-      return '<div class="card cprow"><div class="cpt" data-a="xcedit" data-id="' + esc(x.id) + '"><b>' + esc(x.n) + '</b>' + (x.c != null ? '<span>' + eur(x.c) + '</span>' : '') + '</div>' + (x.nota ? '<div class="cpn">' + esc(x.nota) + '</div>' : '') +
-        '<div class="cpb"><button class="btn primary" data-a="xcbuy" data-id="' + esc(x.id) + '">Comprar</button><button class="btn" data-a="xcno" data-id="' + esc(x.id) + '">No lo compro</button><button class="btn" data-a="xcwait" data-id="' + esc(x.id) + '">Esperar más</button></div></div>';
-    }).join('') : '<div class="empty gempty">Nada listo todavía.</div>';
-    h += '<div class="sec">Madurando<span class="gn2">' + P.mad.length + '</span></div>';
-    h += P.mad.length ? '<div class="card gylist">' + P.mad.map(function (x) {
+    var h = sumCard({ lb: 'Te has ahorrado', big: eur(ah), sub: 'sin comprar lo que no necesitabas · cada compra espera ' + CP_DIAS + ' días' });
+    h += '<div class="qadd"><input id="xc-n" placeholder="¿Qué quieres comprar?" autocomplete="off" enterkeyhint="next"><input id="xc-c" class="qprice" placeholder="Precio" inputmode="decimal" autocomplete="off"><button class="qaddb" data-a="xcadd" aria-label="Apuntar">+</button></div>';
+    h += '<div class="sec">Para decidir<span class="sn">' + P.ya.length + '</span></div>';
+    h += '<div class="card ilist">' + (P.ya.length ? P.ya.map(function (x) {
+      return '<div class="irow rv"><div class="ib" data-a="xcedit" data-id="' + esc(x.id) + '"><span class="it">' + esc(x.n) + '</span><small>' + (x.c != null ? eur(x.c) + ' · ' : '') + 'esperó ' + CP_DIAS + ' días</small></div>' +
+        '<button class="ibt ok" data-a="xcbuy" data-id="' + esc(x.id) + '" aria-label="Comprar">' + IC_OK + '</button><button class="ibt" data-a="xcwait" data-id="' + esc(x.id) + '" aria-label="Esperar más">' + IC_CLK + '</button><button class="ibt" data-a="xcno" data-id="' + esc(x.id) + '" aria-label="No lo compro">' + IC_X + '</button></div>';
+    }).join('') : '<div class="note" style="margin:10px 2px">Nada listo todavía. Lo que apuntas madura ' + CP_DIAS + ' días.</div>') + '</div>';
+    if (P.ya.length) h += '<div class="note tri3">✓ Comprar · reloj Esperar ' + CP_DIAS + ' días más · ✕ No lo compro</div>';
+    var fold = function (k, name, arr, row) {
+      if (!arr.length) return '';
+      return '<button class="sec fold' + (o[k] ? ' open' : '') + '" data-a="cpfold" data-v="' + k + '"><span>' + name + '</span><span class="sn">' + arr.length + '</span><span class="fch">›</span></button>' + (o[k] ? '<div class="card ilist">' + arr.map(row).join('') + '</div>' : '');
+    };
+    h += fold('mad', 'Madurando', P.mad, function (x) {
       var n = C.diffDays(td, cpReady(x));
-      return '<button class="gyrow" data-a="xcedit" data-id="' + esc(x.id) + '"><span><b>' + esc(x.n) + '</b><small>' + (x.c != null ? eur(x.c) + ' · ' : '') + 'apuntado ' + esc(dayWordAbs(x.d)) + '</small></span><span class="cpd">' + (n === 1 ? 'queda 1 día' : 'quedan ' + n + ' días') + '</span></button>';
-    }).join('') + '</div>' : '<div class="empty gempty">No hay nada madurando.</div>';
+      return '<div class="irow"><div class="ib" data-a="xcedit" data-id="' + esc(x.id) + '"><span class="it">' + esc(x.n) + '</span><small>' + (x.c != null ? eur(x.c) + ' · ' : '') + (n === 1 ? 'queda 1 día' : 'quedan ' + n + ' días') + '</small></div><span class="chev">›</span></div>';
+    });
     var hist = P.comp.concat(P.desc).sort(function (a, b) { return (b.at || '') < (a.at || '') ? -1 : 1; }).slice(0, 30);
-    if (hist.length) {
-      h += '<div class="sec">Decididas</div><div class="card gylist">' + hist.map(function (x) {
-        return '<button class="gyrow" data-a="xcedit" data-id="' + esc(x.id) + '"><span><b>' + esc(x.n) + '</b><small>' + (x.st === 'comp' ? 'Comprada' : 'No comprada') + (x.at ? ' · ' + esc(dayWordAbs(x.at)) : '') + '</small></span>' + (x.c != null ? '<span class="cpd' + (x.st === 'desc' ? ' sv' : '') + '">' + eur(x.c) + '</span>' : '') + '</button>';
-      }).join('') + '</div>';
-    }
+    h += fold('dec', 'Cerradas', hist, function (x) {
+      return '<div class="irow"><div class="ib" data-a="xcedit" data-id="' + esc(x.id) + '"><span class="it">' + esc(x.n) + '</span><small>' + (x.st === 'comp' ? 'Comprada' : 'No comprada') + (x.at ? ' · ' + esc(dayWordAbs(x.at)) : '') + (x.c != null ? ' · ' + eur(x.c) : '') + '</small></div><span class="chev">›</span></div>';
+    });
     return h;
   }
   function cpEdit(id) {
@@ -3479,6 +3556,17 @@
     var i = last ? g.rut.map(function (r) { return r.id; }).indexOf(last.rut) : -1;
     return g.rut[(i + 1) % g.rut.length];
   }
+  // v73: plan de la semana (5 entrenos). Por defecto, con las rutinas Pecho, Espalda y Pierna: Pecho, Espalda, Pierna, Pecho, Espalda;
+  // con otras rutinas, se repiten en su orden hasta 5. Lo hecho = entrenos de esta semana (lunes a domingo), en orden.
+  function gWeek(g, td) {
+    var ids = g.rut.map(function (r) { return r.id; }), plan = [];
+    if (Array.isArray(g.plan) && g.plan.length) plan = g.plan.map(rutById).filter(Boolean);
+    if (!plan.length && g.rut.length) for (var i = 0; i < 5; i++) plan.push(g.rut[i % g.rut.length]);
+    var mon = C.mondayOf(td), done = g.ses.filter(function (s) { return !s.src && s.d >= mon && s.d <= td && ids.indexOf(s.rut) >= 0; })
+      .sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : (a.st || 0) - (b.st || 0); });
+    var next = done.length < plan.length ? plan[done.length] : gNext();
+    return { plan: plan, done: done, next: next };
+  }
   function gLastOf(rid) { var g = GY(), L = g.ses.filter(function (s) { return s.rut === rid; }); return L[L.length - 1] || null; }
   // Historial de un ejercicio: [{ d, kg, reps }] de más antiguo a más nuevo
   function gHist(eid) {
@@ -3506,11 +3594,13 @@
     }
     if (g.cur && rutById(g.cur.rut)) return viewGymRun(g);
     if (ui.gymProg) return viewGymProg(g);
-    var nx = gNext(), movOk = g.movd === td;
+    var W = gWeek(g, td), nx = W.next, movOk = g.movd === td;
     setTop('Salud', g.ses.filter(function (s) { return !s.src && s.d === td; }).length ? 'Hoy ya has entrenado' : 'Entrenamiento');
     var h = saludSeg();
-    if (nx) h += '<div class="card gynext"><span class="gyk">Te toca</span><b>' + esc(nx.n) + '</b><span class="gys">' + nx.ex.length + ' ejercicios' + (gLastOf(nx.id) ? ' · última vez ' + esc(dayWordAbs(gLastOf(nx.id).d)) : '') + '</span>' +
-      '<button class="btn primary block" data-a="gstart" data-id="' + nx.id + '">Empezar</button></div>';
+    // v73 (pedido por el usuario): la semana son 5 entrenos de lunes a domingo (Pecho, Espalda, Pierna, Pecho, Espalda), sin atarlos a días.
+    if (nx) h += sumCard({ lb: W.done.length >= W.plan.length ? 'Semana completa · el siguiente' : 'Te toca', rt: 'Esta semana ' + Math.min(W.done.length, W.plan.length) + ' de ' + W.plan.length, big: esc(nx.n),
+      bar: W.plan.map(function (r, i) { var d = W.done[i]; return { n: r.n, c: '#34c759', f: d ? 1 : 0, vl: d ? '✓ ' + DIAS[C.weekday(C.parse(d.d))].slice(0, 3) : '', cls: i === W.done.length ? 'cur' : '' }; }),
+      acts: '<button class="btn primary sgo" data-a="gstart" data-id="' + nx.id + '"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg>Empezar ' + esc(nx.n) + '</button>' });
     // v69 (pedido por el usuario): la movilidad va aparte, fuera del entreno
     h += '<button class="card gymov' + (movOk ? ' ok' : '') + '" data-a="gmov"><span class="gyck">' + (movOk ? '✓' : '') + '</span><b>Movilidad</b><small class="gymovs">' + (movOk ? 'Hecha hoy' : g.mov.length + ' ejercicios') + '</small><span class="chev">›</span></button>';
     h += '<div class="sec"><span>Rutinas</span></div><div class="card gylist">';
@@ -3522,7 +3612,7 @@
     h += '</div>';
     // v69 (pedido por el usuario): el progreso y el historial, en una pantalla aparte (accesible pero no tan a la vista)
     var nReal = g.ses.filter(function (s) { return !s.src; }).length;
-    h += '<div class="card gylist gyprog"><button class="gyrow" data-a="gprogopen"><span><b>Progreso e historial</b><small>Pesos por ejercicio · ' + (nReal === 1 ? '1 entreno' : nReal + ' entrenos') + '</small></span><span class="chev">›</span></button></div>';
+    h += '<div class="card gylist gyprog"><button class="gyrow" data-a="gprogopen"><span><b>Registro de entrenos</b><small>Historial y progreso de cada ejercicio · ' + (nReal === 1 ? '1 entreno' : nReal + ' entrenos') + '</small></span><span class="chev">›</span></button></div>';
     h += '<button class="btn block gyedit" data-a="gedit">Editar rutinas y movilidad</button>';
     return h;
   }
@@ -3535,33 +3625,41 @@
     return '<div class="seg lvseg sseg"><button class="' + (k === 'gym' ? 'on' : '') + '" data-a="xfsub" data-v="gym">Entrenamiento</button><button class="' + (k === 'food' ? 'on' : '') + '" data-a="xfsub" data-v="food">Comida</button></div>';
   }
   function FOOD(mk) { if (!D.food && mk) D.food = { shop: [], rec: [] }; if (D.food) { if (!Array.isArray(D.food.shop)) D.food.shop = []; if (!Array.isArray(D.food.rec)) D.food.rec = []; } return D.food || { shop: [], rec: [] }; }
+  /* v73 (pedido por el usuario): «Compra semanal» = checklist simple: lo marcado se queda marcado (sin tachar ni moverse), así sabe lo que compró
+     y lo que tiene. Se desmarca todo con «Nueva semana», dentro de la propia lista. Las recetas son solo un sitio donde guardarlas (pantalla aparte). */
   function viewComida() {
-    var F = FOOD(), k = ui.foodTab === 'rec' ? 'rec' : 'shop';
-    var pend = F.shop.filter(function (x) { return !x.ok; }), hech = F.shop.filter(function (x) { return x.ok; });
-    setTop('Salud', 'Comida');
-    var h = saludSeg() + '<div class="chips fsub"><button class="chip' + (k === 'shop' ? ' on' : '') + '" data-a="xftab" data-v="shop">Lista de la compra' + (pend.length ? ' · ' + pend.length : '') + '</button><button class="chip' + (k === 'rec' ? ' on' : '') + '" data-a="xftab" data-v="rec">Recetas' + (F.rec.length ? ' · ' + F.rec.length : '') + '</button></div>';
-    if (k === 'shop') {
-      h += '<div class="card fshop"><div class="fadd"><input id="xf-in" placeholder="Añadir a la lista" autocomplete="off" enterkeyhint="done"><button class="btn primary" data-a="xfadd" aria-label="Añadir">＋</button></div>';
-      if (!F.shop.length) h += '<div class="note" style="margin:10px 2px 2px">La lista está vacía. Escribe lo que te falta o añade los ingredientes de una receta.</div>';
-      pend.concat(hech).forEach(function (x) {
-        h += '<div class="fitm' + (x.ok ? ' ok' : '') + '"><button class="fick" data-a="xfck" data-id="' + esc(x.id) + '" aria-label="Marcar">' + (x.ok ? '✓' : '') + '</button><span class="finm">' + esc(x.n) + '</span><button class="fidel" data-a="xfdel" data-id="' + esc(x.id) + '" aria-label="Quitar">✕</button></div>';
-      });
-      h += '</div>';
-      if (hech.length) h += '<button class="btn block" data-a="xfclean">Quitar lo comprado (' + hech.length + ')</button>';
-      return h;
-    }
-    h += '<button class="btn primary block" data-a="xfrec">＋ Nueva receta</button>';
-    if (!F.rec.length) return h + '<div class="empty">Guarda aquí tus recetas: ingredientes y pasos. Desde cada una puedes mandar los ingredientes a la lista de la compra.</div>';
-    h += '<div class="card gylist">' + F.rec.slice().sort(function (a, b) { return a.n.localeCompare(b.n, 'es'); }).map(function (r) {
-      return '<button class="gyrow" data-a="xfrv" data-id="' + esc(r.id) + '"><span><b>' + esc(r.n) + '</b><small>' + (r.ing.length === 1 ? '1 ingrediente' : r.ing.length + ' ingredientes') + '</small></span><span class="chev">›</span></button>';
-    }).join('') + '</div>';
+    var F = FOOD(), ok = F.shop.filter(function (x) { return x.ok; }).length;
+    setTop('Salud', 'Compra semanal y recetas');
+    var h = saludSeg() + '<div class="sec">Compra semanal' + (F.shop.length ? '<span class="sn">' + ok + '/' + F.shop.length + '</span>' : '') + '</div>';
+    h += '<div class="qadd"><input id="xf-in" placeholder="Añadir a la compra" autocomplete="off" enterkeyhint="done"><button class="qaddb" data-a="xfadd" aria-label="Añadir">+</button></div>';
+    h += '<div class="card fshop">' + (F.shop.length ? F.shop.map(function (x) {
+      return '<div class="fitm' + (x.ok ? ' ok' : '') + '"><button class="fick" data-a="xfck" data-id="' + esc(x.id) + '" aria-label="Marcar">' + (x.ok ? '✓' : '') + '</button><button class="finm" data-a="xfck" data-id="' + esc(x.id) + '">' + esc(x.n) + '</button><button class="fidel" data-a="xfdel" data-id="' + esc(x.id) + '" aria-label="Quitar de la lista">✕</button></div>';
+    }).join('') + (ok ? '<button class="freset" data-a="xfreset">Nueva semana · desmarcar todo</button>' : '') : '<div class="note" style="margin:10px 2px">Apunta lo que compras cada semana. Lo que marques se queda marcado hasta que empieces una semana nueva.</div>') + '</div>';
+    h += '<div class="card lgrp" style="margin-top:16px"><button class="lrow" data-a="nav" data-view="recetas"><span class="tric sm">' + IC_BOOK + '</span><span>Recetas<small>' + (F.rec.length === 1 ? '1 guardada' : F.rec.length + ' guardadas') + '</small></span><span class="trch">›</span></button></div>';
     return h;
   }
+  var IC_BOOK = '<svg viewBox="0 0 24 24"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19"/><path d="M9 7.5h6"/></svg>';
+  function viewRecetas() {
+    var F = FOOD(), q = (ui.recq || '').toLowerCase();
+    setTop('Recetas', F.rec.length === 1 ? '1 receta guardada' : F.rec.length + ' recetas guardadas');
+    var h = '<div class="qadd"><input id="xr-q" placeholder="Buscar receta" autocomplete="off" value="' + esc(ui.recq || '') + '"><button class="qaddb" data-a="xfrec" aria-label="Nueva receta">+</button></div>';
+    var L = F.rec.filter(function (r) { return !q || r.n.toLowerCase().indexOf(q) >= 0; }).sort(function (a, b) { return a.n.localeCompare(b.n, 'es'); });
+    if (!F.rec.length) return h + '<div class="empty">Guarda aquí tus recetas: ingredientes y pasos. Pulsa + para añadir la primera.</div>';
+    if (!L.length) return h + '<div class="empty">Ninguna receta con «' + esc(ui.recq) + '».</div>';
+    return h + '<div class="card gylist">' + L.map(function (r) {
+      return '<button class="gyrow" data-rn="' + esc(r.n.toLowerCase()) + '" data-a="xfrv" data-id="' + esc(r.id) + '"><span><b>' + esc(r.n) + '</b><small>' + (r.ing.length === 1 ? '1 ingrediente' : r.ing.length + ' ingredientes') + '</small></span><span class="chev">›</span></button>';
+    }).join('') + '</div>';
+  }
+  document.addEventListener('input', function (e) { // v73: buscador de recetas (filtra sin repintar, para no perder el teclado)
+    if (!e.target || e.target.id !== 'xr-q') return;
+    ui.recq = e.target.value; var q = ui.recq.trim().toLowerCase();
+    [].forEach.call(document.querySelectorAll('[data-rn]'), function (b) { b.style.display = !q || b.dataset.rn.indexOf(q) >= 0 ? '' : 'none'; });
+  });
   function recView(id) {
     var r = byId(FOOD().rec, id); if (!r) return;
     openSheet('<h2>' + esc(r.n) + '</h2>' + (r.ing.length ? '<div class="lbl">Ingredientes</div><ul class="gymovl">' + r.ing.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') +
       (r.pasos ? '<div class="lbl">Pasos</div><div class="frecp">' + esc(r.pasos) + '</div>' : '') +
-      '<div class="actions">' + (r.ing.length ? '<button class="btn primary block" data-a="xftoshop" data-id="' + esc(r.id) + '">Añadir ingredientes a la lista</button>' : '') +
+      '<div class="actions">' + // v73: las recetas ya no mandan ingredientes a la compra (pedido por el usuario)
       '<button class="btn block" data-a="xfrec" data-id="' + esc(r.id) + '">Editar</button><button class="btn block" data-a="close">Cerrar</button></div>', 'tall');
   }
   function recEdit(id) {
@@ -3585,6 +3683,10 @@
       case 'xfck': x = byId(FOOD(true).shop, id); if (x) { x.ok = !x.ok; save(); render(); } break;
       case 'xfdel': F = FOOD(true); F.shop = F.shop.filter(function (y) { return y.id !== id; }); save(); render(); break;
       case 'xfclean': F = FOOD(true); F.shop = F.shop.filter(function (y) { return !y.ok; }); save(); render(); break;
+      case 'xfreset': // v73: nueva semana = desmarcar todo (con Deshacer)
+        F = FOOD(true); var was = F.shop.filter(function (y) { return y.ok; }).map(function (y) { return y.id; });
+        F.shop.forEach(function (y) { y.ok = false; }); save(); render();
+        toast('Compra semanal desmarcada', function () { FOOD(true).shop.forEach(function (y) { if (was.indexOf(y.id) >= 0) y.ok = true; }); save(); render(); }); break;
       case 'xfrec': recEdit(id); break;
       case 'xfrv': recView(id); break;
       case 'xfrsave':
@@ -3592,7 +3694,7 @@
         F = FOOD(true); x = id ? byId(F.rec, id) : null;
         if (!x) { x = { id: C.uid() }; F.rec.push(x); }
         x.n = n.slice(0, 80); x.ing = $('xr-i').value.split('\n').map(function (s) { return s.trim().slice(0, 80); }).filter(Boolean).slice(0, 60); x.pasos = $('xr-p').value.trim().slice(0, 4000);
-        save(); closeSheet(); ui.foodTab = 'rec'; render(); break;
+        save(); closeSheet(); render(); break;
       case 'xfrdel': if (!confirm('¿Eliminar esta receta?')) break; F = FOOD(true); F.rec = F.rec.filter(function (y) { return y.id !== id; }); save(); closeSheet(); render(); break;
       case 'xftoshop':
         x = byId(FOOD(true).rec, id); if (!x) break; F = FOOD(true);
@@ -4200,7 +4302,30 @@
     if (a.slice(0, 2) === 'xc' && compAct(a, el)) return;
     switch (a) {
       case 'nav': closeSheet(); go(el.dataset.view); break;
-      case 'fab': ui.view === 'gestor' ? openMov() : ui.view === 'objetivos' ? openGoal() : ui.view === 'buzon' ? openTask(null, null, { nodate: true, idea: true }) : openTask(); break;
+      case 'back': closeSheet(); var stk = ui.stack || []; go(stk.length ? stk.pop() : tabOf(ui.view), true); break;
+      case 'fab': // v73: el + hace lo propio de cada pantalla
+        if (ui.view === 'gestor') openMov();
+        else if (ui.view === 'progreso' && ui.prog === 'metas') openGoal();
+        else if (ui.view === 'buzon' || ui.view === 'bandejas') openTask(null, null, { nodate: true, idea: true });
+        else if (ui.view === 'compras') { var cn = $('xc-n'); if (cn) cn.focus(); }
+        else if (ui.view === 'recetas') recEdit();
+        else if (ui.view === 'entreno') { var fi = $('xf-in'); if (fi) fi.focus(); }
+        else openTask();
+        break;
+      case 'progseg': ui.prog = v; render(); $('main').scrollTop = 0; break;
+      case 'gdonefold': ui.gdoneOpen = !ui.gdoneOpen; render(); break;
+      case 'cpfold': ui.cpo = ui.cpo || {}; ui.cpo[v] = !ui.cpo[v]; render(); break;
+      case 'ideaq': {
+        var iq = $('iq-in'), it = iq && iq.value.trim(); if (!it) { if (iq) iq.focus(); break; }
+        ideasAll().push({ id: C.uid(), title: it.slice(0, 500), created: Date.now(), st: 'rev', at: C.today() }); save(); render();
+        setTimeout(function () { var e3 = $('iq-in'); if (e3) e3.focus(); }, 30); break;
+      }
+      case 'blkcur': hoyLista(); ui.blkView = null; render(); break;
+      case 'blkgo': { // v73: «Empezar» del bloque = enfoque con la siguiente tarea del bloque (sale el mini-reproductor abajo)
+        var bt = findTask(id); if (!bt) break;
+        if (D.focus && D.focus.run) { go('enfoque'); break; }
+        ui.fsel = { task: bt.id, scope: null }; focusStart('pomo'); toast('Enfoque en marcha: «' + bt.title + '»'); break;
+      }
       case 'menu': openDrawer(); break;
       case 'vsopen': openVs(v); break;
       case 'vsset':
@@ -4399,7 +4524,7 @@
       case 'psecs': openSecs(); break;
       case 'pblk': openBlkPrefs(); break;
       case 'pblkmv': blkMove(v); break;
-      case 'blkset': hoyLista(); blkSet(v); break;
+      case 'blkset': hoyLista(); blkSet(v); break; // v73: tocar un trozo de la barra de bloques
       case 'blkall': hoyLista(); ui.blkView = 'all'; render(); break;
       case 'blkhor': D.meta.lv = D.meta.lv || {}; if (D.meta.lv.hoy !== 'cal') { D.meta.lv.hoy = 'cal'; save(); } ui.tlScroll = true; render(); break;
       case 'blkskip': blkSkip(v); break;
