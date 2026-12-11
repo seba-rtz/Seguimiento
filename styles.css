@@ -1204,3 +1204,68 @@ body.hasfbar #main{padding-bottom:calc(240px + var(--sab))}
 body.hasfbar #toast{bottom:calc(152px + var(--sab))}
 #fab.hidden~#nav{right:12px}
 .ssub{white-space:normal}
+
+/* ===================== v74 · FORMULARIOS UNIFICADOS (11 dic) =====================
+   Todas las hojas de añadir/editar (tarea, gasto, objetivo, receta, compra, idea, ajustes…) con el mismo lenguaje que la v73:
+   hoja gris con tirador, cabecera ✕ · título · botón naranja en cápsula, campos grises sin borde de 48 pt, etiquetas pequeñas,
+   chips en cápsula y botones de abajo en cápsula a todo el ancho. */
+#sheet .panel{border-radius:26px 26px 0 0;padding:22px 16px calc(22px + var(--sab));background:#1c1c1e}
+#sheet .panel::before{content:"";position:absolute;top:7px;left:50%;width:38px;height:5px;margin-left:-19px;border-radius:3px;background:#48484a}
+#sheet .panel.form2 .tkh,#sheet .panel .tkh{background:#1c1c1e}
+.panel h2{font-size:22px;font-weight:700;letter-spacing:-.01em;margin:2px 0 14px}
+/* cabecera común */
+.tkh{margin:0 0 12px;min-height:40px}
+.tkh b{font-size:17px;font-weight:700}
+.tkx,.tks{min-width:64px}
+.tkx.tkc{min-width:0;width:34px;height:34px;padding:0;border-radius:50%;background:#2c2c2e;color:#aeaeb2;font-size:15px;font-weight:700;display:grid;place-items:center;margin-right:30px}
+.tks{min-width:0;background:var(--accent);color:#fff;border-radius:18px;padding:8px 16px;font-size:15.5px;font-weight:700;text-align:center}
+.tks:disabled,.tks[disabled]{opacity:.4}
+/* campos */
+#sheet input:not([type=checkbox]):not([type=radio]):not([type=range]),#sheet select,#sheet textarea{background:#2c2c2e;border:1.5px solid transparent;border-radius:12px;min-height:48px;font-size:17px;color:var(--text)}
+#sheet textarea{padding:12px 14px;line-height:1.4}
+#sheet input:focus,#sheet select:focus,#sheet textarea:focus{border-color:color-mix(in srgb,var(--accent) 70%,transparent)}
+#sheet input::placeholder,#sheet textarea::placeholder{color:#8d8d93}
+.lbl{margin:18px 4px 8px;font-size:13px;color:#8d8d93;font-weight:600}
+/* chips en cápsula */
+#sheet .chip{min-height:36px;padding:7px 14px;border-radius:18px;background:#2c2c2e;border:0;font-size:15px;font-weight:500;display:inline-flex;align-items:center}
+#sheet .chip.on{background:color-mix(in srgb,var(--accent) 22%,#2c2c2e);color:var(--accent)}
+#sheet .chip.sc.on{background:color-mix(in srgb,var(--c) 26%,#2c2c2e);color:var(--text);box-shadow:inset 0 0 0 1.5px var(--c)}
+#sheet .chip.dimc{background:none;box-shadow:inset 0 0 0 1.5px #3a3a3c;color:#8d8d93}
+/* control segmentado dentro de una hoja */
+#sheet .seg{background:#2c2c2e;border-radius:11px;padding:3px}
+#sheet .seg button.on{background:#48484a;color:var(--text)}
+/* botones de abajo */
+.actions{margin-top:22px;gap:10px}
+.actions .btn,.btn.block{min-height:50px;border-radius:25px;font-size:16.5px;display:flex;align-items:center;justify-content:center}
+#sheet .btn{background:#2c2c2e}
+#sheet .btn.primary{background:var(--accent);color:#fff}
+#sheet .btn.danger{color:#ff6b61}
+/* importe grande (gasto / ingreso / mover) */
+.mamtin{background:none;justify-content:center;padding:6px 0 2px;margin:4px 0 12px}
+.mamtin span{font-size:34px}
+.mamtin input{flex:0 1 auto;width:62%;text-align:center;font-size:44px!important;background:none!important;border:0!important;min-height:0!important;letter-spacing:-.02em}
+#sheet .seg.mkind{margin:0 0 6px}
+/* barra rápida de crear tarea / idea */
+#sheet .panel.compose{border-radius:26px 26px 0 0;padding:20px 14px calc(10px + var(--sab))}
+#sheet .compose #f-title{background:none!important;border:0!important;min-height:0!important;font-size:19px;font-weight:600;padding:4px 2px}
+.compose #f-desc{font-size:15px;color:#aeaeb2}
+.ctb{gap:6px;margin:8px 0 0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.ctb::-webkit-scrollbar{display:none}
+.ctbb{height:36px;min-width:36px;padding:0 12px;border-radius:18px;background:#2c2c2e;color:#aeaeb2;font-size:14.5px;font-weight:500}
+.ctbb svg{width:18px;height:18px}
+.ctbb.on{background:color-mix(in srgb,var(--accent) 22%,#2c2c2e);color:var(--accent)}
+.ctbb.sc{background:color-mix(in srgb,var(--c,#8d8d93) 22%,#2c2c2e);color:var(--text)}
+.csend{width:40px;height:40px}
+/* formulario de objetivo (filas) y otras listas dentro de hojas */
+#sheet .tklist,#sheet .tkcard{background:#2c2c2e;border-radius:14px}
+/* títulos grandes sin caja (objetivo, receta, compra, idea) */
+#sheet #g-title,#sheet #xr-n,#sheet #i-title,#sheet #xc-en{background:none!important;border:0!important;border-bottom:1px solid #38383a!important;border-radius:0!important;font-size:21px;font-weight:600;padding:6px 2px 10px}
+#sheet .fcard{background:#2c2c2e;border-radius:14px}
+#sheet .frw input{background:none!important;border:0!important;min-height:0!important;padding:0;text-align:right}
+#sheet .gendq{justify-content:flex-end;gap:8px}
+#sheet .gendq .chip{background:#3a3a3c}
+#sheet .gyta{min-height:110px}
+/* «Por revisar» siempre abierta: sin flecha */
+.ihd.rv-open .fch{display:none}
+.mamtin{gap:4px}
+.mamtin input{width:auto;max-width:60%;field-sizing:content;min-width:3ch}
