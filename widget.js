@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v38 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v39 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -194,42 +194,33 @@ async function main() {
      lo no hecho apagado, los días que faltan solo con borde, hoy con borde naranja, la fila del bloque actual resaltada en su color
      y la racha a la derecha. Sin letras ni marcas al principio de las filas. Fondo negro. */
   function foco() {
-    const BG = '000000', B = Core.blocks ? Core.blocks(D, today) : null;
+    const BG = '000000';
     w.backgroundColor = new Color('#000000');
     const CW = (sw >= 428 ? 384 : W) - 24, LARGE = fam === 'large';
     const FS = LARGE ? 16 : 14, LH = Math.round(FS * 1.3);
-    const ord = Core.blockOrder ? Core.blockOrder(D) : SC.map(function (x) { return x.id; });
-    const cur = B && B.cur, cb = cur ? cur : null;
+    const cb = null; // v39 (16 dic, con la app v80): sin bloques. Fijadas arriba; luego atrasadas y las de hoy, por fecha y dentro de cada fecha por prioridad
+    const st = function (x) { return Core.getState(x.t, x.d); };
+    const byDP = function (a, b) {
+      const da = a.d || '9999', db = b.d || '9999'; if (da !== db) return da < db ? -1 : 1;
+      const pa = a.t.priority || 0, pb = b.t.priority || 0; if (pa !== pb) return pb - pa;
+      const ta = a.t.time || '99', tb = b.t.time || '99'; if (ta !== tb) return ta < tb ? -1 : 1;
+      return Core.cmp ? Core.cmp(a, b) : 0;
+    };
+    const tod = Core.tasksOn(D, today), pend = tod.filter(function (x) { return !st(x); });
+    const lateAll = Core.overdue ? Core.overdue(D) : [];
+    const tops = pend.filter(function (x) { return x.t.top; }).concat(lateAll.filter(function (x) { return x.t.top; })).sort(byDP);
+    const rest = lateAll.filter(function (x) { return !x.t.top; }).map(function (x) { return { x: x, late: true }; })
+      .concat(pend.filter(function (x) { return !x.t.top; }).map(function (x) { return { x: x }; }))
+      .sort(function (a, b) { return byDP(a.x, b.x); });
+    const rows = tops.map(function (x) { return { x: x, late: x.d < today }; }).concat(rest);
     // cabecera
-    const head = w.addStack(); head.centerAlignContent();
-    txt(head, cb ? 'Ahora · Bloque ' + (ord.indexOf(cb.k) + 1) + ' de ' + ord.length : 'Hoy', 13, GREY, true);
+    const head = w.addStack(); head.bottomAlignContent();
+    txt(head, 'Hoy', LARGE ? 20 : 17, TXT, true);
+    head.addSpacer(7);
+    txt(head, rows.length ? rows.length + (rows.length === 1 ? ' pendiente' : ' pendientes') : 'todo hecho', 13, GREY, true);
     head.addSpacer();
     txt(head, (res.stale ? 'sin conexión · ' : '') + DIAS[Core.weekday(pd)].slice(0, 3) + ' ' + pd.getDate(), 13, GREY, true);
-    w.addSpacer(2);
-    const tl = w.addStack(); tl.bottomAlignContent();
-    let title = cb ? cb.name : 'Todo hecho por hoy';
-    if (!cb && B && B.list.some(function (b) { return b.pend.length; })) title = 'Bloques saltados';
-    if (B && !B.list.length) title = 'Sin tareas hoy';
-    txt(tl, title, LARGE ? 24 : 20, TXT, true);
-    if (cb) { tl.addSpacer(7); const st = txt(tl, cb.done + ' de ' + cb.total, 16, GREY, true); }
-    // barra de bloques
-    if (B) {
-      w.addSpacer(8);
-      const bar = w.addStack(); bar.spacing = 4;
-      const sgW = Math.floor((CW - 4 * (ord.length - 1)) / ord.length);
-      ord.forEach(function (k) {
-        const b = B.list.filter(function (x) { return x.k === k; })[0], sc = Core.scopeById(k);
-        const tr = bar.addStack(); tr.size = new Size(sgW, 5); tr.cornerRadius = 2.5; tr.backgroundColor = new Color('#3a3a3c');
-        if (cb && cb.k === k) { tr.borderColor = new Color(sc.color); tr.borderWidth = 1.5; }
-        const f = b && b.total ? b.done / b.total : 0;
-        if (f > 0) { const fi = tr.addStack(); fi.size = new Size(Math.max(5, Math.round(sgW * f)), 5); fi.cornerRadius = 2.5; fi.backgroundColor = new Color(sc.color); }
-        tr.addSpacer();
-      });
-    }
     w.addSpacer(10);
-    // tareas: fijadas, las del bloque y sus atrasadas
-    const late = cb && Core.overdue ? Core.overdue(D).filter(function (x) { return x.t.scope === cb.k && !x.t.top; }) : [];
-    const rows = (B ? B.top : []).map(function (x) { return { x: x }; }).concat((cb ? cb.pend : []).map(function (x) { return { x: x }; })).concat(late.map(function (x) { return { x: x, late: true }; }));
     const split = function (s, wdt) {
       const max = Math.max(8, Math.floor(wdt / (FS * 0.5))), ws = String(s).split(' ');
       let a = '';
@@ -237,7 +228,7 @@ async function main() {
       if (!a) return [String(s)];
       return ws.length ? [a, ws.join(' ')] : [a];
     };
-    const MAXL = LARGE ? 4 : 3, GAP = 8;
+    const MAXL = LARGE ? 5 : 3, GAP = 8;
     let linesLeft = MAXL, used = 0, n = 0;
     rows.forEach(function (r0) {
       const t = r0.x.t, sc = Core.scopeById(t.scope), right = r0.late ? (r0.x.d ? Core.diffDays(r0.x.d, today) === 1 ? 'ayer' : 'atrasada' : 'atrasada') : (t.time || '');
@@ -254,7 +245,7 @@ async function main() {
       if (right) { const hs = r.addStack(); hs.layoutVertically(); hs.addSpacer(Math.round((LH - 16) / 2)); const ht = hs.addText(right); ht.font = Font.systemFont(13); ht.textColor = r0.late ? new Color('#ff453a') : GREY; ht.lineLimit = 1; }
       linesLeft -= L.length; used += L.length * LH; n++;
     });
-    if (!n) { txt(w, B && B.list.length ? 'Nada pendiente en este bloque' : 'No hay tareas para hoy.', 14, GREY); used += LH; }
+    if (!n) { txt(w, tod.length ? 'No te queda nada pendiente hoy.' : 'No hay tareas para hoy.', 14, GREY); used += LH; }
     if (!LARGE) { w.addSpacer(); return; }
     w.addSpacer(Math.max(0, MAXL * LH + (MAXL - 1) * GAP - used)); // las tareas ocupan siempre el mismo alto
     w.addSpacer();
