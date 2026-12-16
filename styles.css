@@ -1287,3 +1287,17 @@ body.hasfbar #toast{bottom:calc(152px + var(--sab))}
 .gykn{font-size:19px;font-weight:600}
 /* v78 */
 .gyrest .gyrb{padding:7px 9px}
+/* v80: Hoy · Todo | Horario | Bloques (cuadritos de ámbito, títulos en su color, botón Ordenar) */
+.hv8q{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:14px 0 2px}
+.hv8b{height:62px;border:0;border-radius:14px;background:color-mix(in srgb,var(--c) 20%,#1c1c1e);color:var(--c);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:0 2px;min-width:0;font:inherit;-webkit-tap-highlight-color:transparent}
+.hv8b b{font-size:21px;font-weight:700;line-height:1}
+.hv8b span{font-size:min(11px,2.75vw);letter-spacing:-.2px;font-weight:600;color:var(--text);opacity:.85;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hv8b.on{background:var(--c);color:#000}
+.hv8b.on span{color:#000;opacity:1}
+.hv8b.z{opacity:.45}
+.hv8b.z.on{opacity:1}
+.sec.hv8s>span:first-child{color:var(--c);display:flex;align-items:center;gap:8px}
+.sec.hv8s>span:first-child::before{content:'';width:10px;height:10px;border-radius:3px;background:var(--c)}
+.sec.hv8t{min-height:32px}
+.hv8o{display:flex;align-items:center;gap:6px;border:0;background:#1c1c1e;color:var(--muted);font:inherit;font-size:13px;font-weight:600;letter-spacing:0;padding:7px 12px;border-radius:999px;margin-left:auto}
+.hv8o svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
