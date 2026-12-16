@@ -431,23 +431,40 @@
      La lógica está en core.js (C.blocks), la misma que usa el widget. */
   /* v73 (rediseño): la tarjeta del bloque es la «tarjeta resumen» común: bloque que ves en grande, barra con los bloques (tocar uno = verlo),
      «Empezar» (enfoque con la siguiente tarea del bloque) y «Saltar bloque». Debajo, «Bloque | Todo el día | Horario». */
-  function blockCard(B) {
-    var hor = lvMode('hoy') === 'cal', all = !hor && ui.blkView === 'all', ord = C.blockOrder(D);
-    var vk = ui.blkView && ui.blkView !== 'all' && ord.indexOf(ui.blkView) >= 0 ? ui.blkView : (B.cur ? B.cur.k : '');
-    var vb = vk && B.list.filter(function (x) { return x.k === vk; })[0], sc = vk ? C.scopeById(vk) : null;
-    var nx = vb && vb.pend.length ? vb.pend[0] : null, nt = nx && (nx.t || nx);
-    var bar = ord.map(function (k) {
-      var b = B.list.filter(function (x) { return x.k === k; })[0], s2 = C.scopeById(k), fin = b && !b.pend.length;
-      return { n: s2.name, c: s2.color, f: b && b.total ? b.done / b.total : 0, vl: !b ? '—' : fin ? '✓' : b.done + '/' + b.total,
-        cls: (k === vk ? 'cur' : '') + (b && b.skip && !fin ? ' skip' : '') + (!b ? ' empty' : ''), a: 'blkset', v: k };
+  /* v80 (16 dic, pedido por el usuario): fuera la tarjeta del bloque y el enfoque. Debajo de Ideas, «Todo | Horario | Bloques».
+     Todo = la lista de hoy con «Ordenar» (prioridad, fecha y hora, ámbito…). Bloques = fijadas arriba y luego cada ámbito con su título
+     en su color; arriba, un cuadrito por ámbito: tocarlo enseña solo ese (ui.blkF, no se guarda); tocarlo otra vez, todos. */
+  function hoyM() { return lvMode('hoy') === 'cal' ? 'hor' : D.meta.hoyM === 'blk' ? 'blk' : 'all'; }
+  function hoySeg() {
+    var m = hoyM();
+    return '<div class="seg lvseg hseg"><button class="' + (m === 'all' ? 'on' : '') + '" data-a="blkall">Todo</button><button class="' + (m === 'hor' ? 'on' : '') + '" data-a="blkhor">Horario</button><button class="' + (m === 'blk' ? 'on' : '') + '" data-a="blkcur">Bloques</button></div>';
+  }
+  function hoyBlocks(items, od) {
+    var ord = C.blockOrder(D), f = ui.blkF && ord.indexOf(ui.blkF) >= 0 ? ui.blkF : '';
+    var st = function (x) { return C.getState(x.t, x.d); };
+    var srt = function (arr) { return C.layer(arr.slice().sort(C.sortWith('auto'))); };
+    var pend = items.filter(function (x) { return !st(x); }), fin = items.filter(st);
+    var h = '<div class="hv8q">' + ord.map(function (k) {
+      var sc = C.scopeById(k), n = pend.filter(function (x) { return !x.t.top && x.t.scope === k; }).length + od.filter(function (x) { return !x.t.top && x.t.scope === k; }).length;
+      return '<button class="hv8b' + (f === k ? ' on' : '') + (n ? '' : ' z') + '" style="--c:' + sc.color + '" data-a="blkf" data-v="' + k + '" aria-pressed="' + (f === k) + '"><b>' + n + '</b><span>' + esc(sc.name) + '</span></button>';
+    }).join('') + '</div>';
+    var rows = function (arr, g) { return doneLast(arr).map(function (x) { return taskRow(x.t, x.d, false).replace(/data-group="[^"]*"/, 'data-group="' + g + '"'); }).join(''); };
+    var top = srt(pend.filter(function (x) { return x.t.top; }));
+    if (top.length) h += '<div class="sec"><span>Fijadas</span><span class="sn">' + top.length + '</span></div><div class="sg">' + rows(top, 'top') + '</div>';
+    var late = od.filter(function (x) { return !x.t.top && (!f || x.t.scope === f); });
+    if (late.length) h += '<div class="sec seclate">Atrasadas<span class="sn">' + late.length + '</span></div><div class="sg">' + list(late, true) + '</div>';
+    var any = false;
+    (f ? [f] : ord).forEach(function (k) {
+      var its = srt(pend.filter(function (x) { return !x.t.top && x.t.scope === k; }));
+      if (!its.length) return;
+      any = true;
+      var sc = C.scopeById(k);
+      h += '<div class="sec hv8s" style="--c:' + sc.color + '"><span>' + esc(sc.name) + '</span><span class="sn">' + its.length + '</span></div><div class="sg">' + rows(its, 'b' + k) + '</div>';
     });
-    var idx = vk ? ord.indexOf(vk) + 1 : 0;
-    var h = sumCard({ lb: 'Ahora', rt: vk ? 'Bloque ' + idx + ' de ' + ord.length : '', big: sc ? esc(sc.name) : 'Todo hecho', small: vb ? vb.done + ' de ' + vb.total : '',
-      sub: nt && nt.title ? 'Siguiente: ' + esc(nt.title) : vb ? 'Bloque terminado' : (B.cur ? '' : 'No te queda nada pendiente hoy'), bar: bar,
-      acts: (nt && nt.id && secOn('enfoque') ? '<button class="btn primary sgo" data-a="blkgo" data-id="' + esc(nt.id) + '"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg>Empezar</button>' : '') +
-        (B.cur ? '<button class="btn" data-a="blkskip" data-v="' + B.cur.k + '">Saltar bloque</button>' : '') });
-    var m = hor ? 'hor' : all ? 'all' : 'blk';
-    return h + '<div class="seg lvseg hseg"><button class="' + (m === 'blk' ? 'on' : '') + '" data-a="blkcur">Bloque</button><button class="' + (m === 'all' ? 'on' : '') + '" data-a="blkall">Todo el día</button><button class="' + (m === 'hor' ? 'on' : '') + '" data-a="blkhor">Horario</button></div>';
+    if (!any) h += '<div class="empty">' + (f ? 'No te quedan tareas de ' + esc(C.scopeById(f).name) + ' hoy.' : items.length ? 'No te quedan tareas pendientes hoy.' : 'No hay tareas para hoy.') + '</div>';
+    var ff = fin.filter(function (x) { return !f || x.t.scope === f; });
+    if (ff.length) h += doneFold('hoyb', ff, false);
+    return h;
   }
   function hoyLista() { if (D.meta.lv && D.meta.lv.hoy === 'cal') { D.meta.lv.hoy = 'lista'; save(); } }
   function blkDay() {
@@ -502,24 +519,16 @@
     if (ui.hoyCal) { ui.calSel = td; ui.calMonth = ui.calMonth && ui.hoyCal === 2 ? ui.calMonth : td.slice(0, 7); ui.hoyCal = 2; h += '<div class="hoycal">' + monthCal() + '</div>' + hoyLists(); }
     if (isT) h += trayRow('ideas'); // v73 (pedido por el usuario): Ideas arriba, debajo de la fecha y encima del bloque
     if (!isT) h += '<button class="btn block backtoday" data-a="hoyback">‹ Volver a hoy</button>';
-    if (!isT) h += lvSeg('hoy'); // v69: hoy, el Horario se elige en «Bloques de hoy»
-    else if (lvMode('hoy') === 'cal') h += blockCard(C.blocks(D, td));
-    if (lvMode('hoy') === 'cal') return h + (od.length ? '<div class="note" style="margin:0 4px 8px">' + (od.length === 1 ? '1 tarea atrasada' : od.length + ' tareas atrasadas') + ': las ves en ' + (isT ? '«Todo el día»' : '«Lista»') + '.</div>' : '') + timeline(td); // v73: la semana y los objetivos están en Progreso
-    // v64: bloques del día. La lista de hoy enseña el bloque que estás viendo (por defecto el actual): sus tareas y las fijadas; «Todo» = todo el día.
+    if (!isT) h += lvSeg('hoy'); // v69: hoy, el Horario se elige en «Todo | Horario | Bloques»
+    else h += hoySeg();
+    if (lvMode('hoy') === 'cal') return h + (od.length ? '<div class="note" style="margin:0 4px 8px">' + (od.length === 1 ? '1 tarea atrasada' : od.length + ' tareas atrasadas') + ': las ves en ' + (isT ? '«Todo»' : '«Lista»') + '.</div>' : '') + timeline(td);
     var bk = '';
-    if (isT) {
-      var B = C.blocks(D, td);
-      h += blockCard(B);
-      bk = ui.blkView === 'all' ? '' : (ui.blkView && C.blockOrder(D).indexOf(ui.blkView) >= 0 ? ui.blkView : B.cur ? B.cur.k : '');
-      if (bk) {
-        var inBk = function (x) { return x.t.top || x.t.scope === bk; };
-        items = items.filter(inBk); od = od.filter(inBk);
-      }
-    }
+    if (isT && hoyM() === 'blk') { CL_ON = true; h += hoyBlocks(items, od); CL_ON = false; return h; }
     CL_ON = true;
     if (od.length) h += '<div class="sec seclate">Atrasadas<span class="sn">' + od.length + '</span></div><div class="sg">' + list(od, true) + '</div>'; // v73: solo sale si hay alguna
     var hv = vs('hoy');
-    if (hv.g === 'none') h += '<div class="sec"><span>' + (bk ? 'Tareas de ' + esc(C.scopeById(bk).name) : isT ? 'Todas las de hoy' : 'Tareas de este día') + '</span></div>';
+    var onm = (O_LIST.filter(function (o) { return o[0] === hv.o; })[0] || O_LIST[0])[1];
+    h += '<div class="sec hv8t"><span>' + (hv.g === 'none' ? (isT ? 'Todas las de hoy' : 'Tareas de este día') : '') + '</span><button class="hv8o" data-a="vsopen" data-v="hoy">' + IC_SORT + '<span>' + esc(onm) + '</span></button></div>';
     h += renderList('hoy', items, false, hv.hd && items.length ? 'No te quedan tareas pendientes hoy.' : isT ? 'No hay tareas para hoy.' : 'No hay tareas este día.');
     CL_ON = false;
     return h; // v73: la semana, los objetivos y el cuatrimestre pasan a la pestaña Progreso
@@ -1978,7 +1987,7 @@
       '<div class="mnote">Tus datos se guardan en este dispositivo y, si has iniciado sesión, también en la nube. Aun así, haz copias de vez en cuando y guárdalas en Archivos o iCloud.</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 79</div>';
+    return h + '<div class="ver">Versión 80</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -2362,7 +2371,6 @@
   MI.heart = 'M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z';
   var SECS = [
     { id: 'objetivos', t: 'Objetivos', sub: 'Metas con fecha límite y pasos, y el registro diario con rachas' },
-    { id: 'enfoque', t: 'Enfoque', sub: 'Pomodoro y cronómetro, con registro de horas' },
     { id: 'gestor', t: 'Gestor', sub: 'Tu dinero: ingresos, presupuestos y ahorro' },
     { id: 'entreno', t: 'Salud', sub: 'Entrenamiento (rutinas de fuerza) y comida (recetas y lista de la compra)' }
   ];
@@ -2373,7 +2381,7 @@
   // v68 (pedido por el usuario): barra de 4 botones, por defecto Tareas · Enfoque · Gestor · Entrenamiento. Se guarda en D.meta.nav4
   // (la preferencia antigua de 3 botones, D.meta.nav, ya no se usa).
   var NAV_ORDER = ['hoy', 'enfoque', 'gestor', 'entreno', 'objetivos', 'buzon', 'proximos', 'todo'];
-  function secOn(v) { return !(D.meta.off && D.meta.off[v]); }
+  function secOn(v) { if (v === 'enfoque') return false; return !(D.meta.off && D.meta.off[v]); } // v80: enfoque quitado (el usuario no lo usa)
   function navList() {
     var L = Array.isArray(D.meta.nav4) ? D.meta.nav4 : NAV_ORDER;
     L = L.filter(function (v, i) { return NAVV[v] && secOn(v) && L.indexOf(v) === i; }).slice(0, 4);
@@ -2786,7 +2794,7 @@
   }
   // Barra pequeña con el temporizador cuando estás en otra pantalla
   function drawFbar() {
-    var r = D.focus && D.focus.run, el = $('fbar');
+    var r = secOn('enfoque') && D.focus && D.focus.run, el = $('fbar');
     document.body.classList.toggle('hasfbar', !!(r && ui.view !== 'enfoque'));
     if (!r || ui.view === 'enfoque') { if (el) el.remove(); return; }
     if (!el) { el = document.createElement('button'); el.id = 'fbar'; el.dataset.a = 'nav'; el.dataset.view = 'enfoque'; document.body.appendChild(el); }
@@ -4380,7 +4388,8 @@
         ideasAll().push({ id: C.uid(), title: it.slice(0, 500), created: Date.now(), st: 'rev', at: C.today() }); save(); render();
         setTimeout(function () { var e3 = $('iq-in'); if (e3) e3.focus(); }, 30); break;
       }
-      case 'blkcur': hoyLista(); ui.blkView = null; render(); break;
+      case 'blkcur': hoyLista(); if (D.meta.hoyM !== 'blk') { D.meta.hoyM = 'blk'; save(); } render(); break;
+      case 'blkf': ui.blkF = ui.blkF === v ? null : v; render(); break;
       case 'blkgo': { // v73: «Empezar» del bloque = enfoque con la siguiente tarea del bloque (sale el mini-reproductor abajo)
         var bt = findTask(id); if (!bt) break;
         if (D.focus && D.focus.run) { go('enfoque'); break; }
@@ -4585,7 +4594,7 @@
       case 'pblk': openBlkPrefs(); break;
       case 'pblkmv': blkMove(v); break;
       case 'blkset': hoyLista(); blkSet(v); break; // v73: tocar un trozo de la barra de bloques
-      case 'blkall': hoyLista(); ui.blkView = 'all'; render(); break;
+      case 'blkall': hoyLista(); if (D.meta.hoyM) { delete D.meta.hoyM; save(); } render(); break;
       case 'blkhor': D.meta.lv = D.meta.lv || {}; if (D.meta.lv.hoy !== 'cal') { D.meta.lv.hoy = 'cal'; save(); } ui.tlScroll = true; render(); break;
       case 'blkskip': blkSkip(v); break;
       case 'psec': toggleSec(v); break;
