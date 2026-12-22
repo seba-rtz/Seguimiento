@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v39 · Widgets de Seguimiento para Scriptable (solo lectura): Parámetro «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v40 · Widgets de Seguimiento para Scriptable (solo lectura). Mediano: el Día por bloques. Parámetro: «dia», «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -51,7 +51,7 @@ async function getData(Core) {
     if (rows[0] && !Core.validate(rows[0].contenido)) throw new Error('datos');
     const D = rows[0] ? rows[0].contenido : Core.emptyData();
     fm.writeString(cp('data.json'), JSON.stringify({ D: D, at: Date.now() }));
-    return { D: D, stale: false };
+    return { D: D, stale: false, token: tj.access_token };
   } catch (e) {
     if (fm.fileExists(cp('data.json'))) {
       const c = JSON.parse(fm.readString(cp('data.json')));
@@ -94,7 +94,9 @@ async function main() {
   // Qué widget es: el «Parámetro» del widget (tareas, semana u objetivos) o, si está vacío, según el tamaño.
   const fam = config.widgetFamily || 'large';
   let kind = String(args.widgetParameter || '').trim().toLowerCase();
-  if (['tareas', 'semana', 'objetivos'].indexOf(kind) < 0) kind = fam === 'small' ? 'objetivos' : fam === 'medium' ? 'semana' : config.runsInApp ? 'todo' : 'tareas'; // sin parámetro: grande = tareas, mediano = semana
+  // v40: el mediano es siempre el Día (salvo que el parámetro diga «semana» u «objetivos»); con ▶ en Scriptable también se ve el Día
+  if (['dia', 'tareas', 'semana', 'objetivos'].indexOf(kind) < 0) kind = fam === 'small' ? 'objetivos' : fam === 'medium' || config.runsInApp ? 'dia' : 'tareas';
+  if (kind === 'tareas' && fam === 'medium') kind = 'dia';
   w.setPadding(fam === 'large' ? 14 : 12, 12, 12, 12);
   if (false) { // v38: el widget de Tareas ya no lleva el tono de la zona (fondo negro)
     const zc = Core.scopeById(zn.z.k).color, gr = new LinearGradient();
@@ -385,7 +387,88 @@ async function main() {
     if (big) w.addSpacer();
   }
 
-  if (kind === 'tareas') foco();
+  /* v40 (23 dic, elegido por el usuario: opción «A1»): el Día de la app en el widget mediano. Solo el horario a todo el ancho, unas 4 horas
+     alrededor de la hora actual, con la línea naranja, las guías y los bloques; sin «por colocar» ni nada más. Se dibuja como una imagen. */
+  async function dia() {
+    const DW = sw >= 428 ? 384 : W, DH = Math.round(DW * 0.4685), HH = 44, L0 = 59, R0 = DW - 12;
+    const hx = function (m) { return Math.floor(m / 60) % 24 + ':' + Core.pad(m % 60); };
+    const now = new Date(), nm = now.getHours() * 60 + now.getMinutes(), span = DH / HH * 60;
+    const top = Math.max(0, Math.min(1440 - span + 12, nm - 72 / HH * 60)), Y = function (m) { return (m - top) / 60 * HH; };
+    const hourOf = Core.hourOf || function (t) { if (!t.time) return null; const f = function (x) { const p = x.split(':'); return +p[0] * 60 + +p[1]; }, a = f(t.time), b = t.end ? f(t.end) : a + 30; return { s: a, l: Math.max(15, b - a) }; };
+    const evs = [];
+    Core.tasksOn(D, today).forEach(function (x) { const h = hourOf(x.t, x.d); if (h) evs.push({ t: x.t, s: h.s, e: h.s + h.l, st: Core.getState(x.t, x.d), c: Core.scopeById(x.t.scope).color }); });
+    (await eventos()).forEach(function (g) {
+      if (g.allDay) return;
+      const d0 = Core.parse(today).getTime(), a = Math.max(0, Math.round((new Date(g.start).getTime() - d0) / 60000)), b = Math.min(1440, Math.round((new Date(g.end).getTime() - d0) / 60000));
+      if (b > a) evs.push({ g: g, s: a, e: b, c: gcol(g) });
+    });
+    // lo que coincide, en columnas: calendario a la izquierda y tareas a la derecha (igual que la app)
+    evs.sort(function (a, b) { return a.s - b.s || (a.g ? 0 : 1) - (b.g ? 0 : 1) || b.e - a.e; });
+    const lanes = function (L) { const en = []; L.forEach(function (v) { let c = 0; while (c < en.length && en[c] > v.s) c++; en[c] = v.e; v.k = c; }); return en.length; };
+    let cl = [], end = 0;
+    const flush = function () { const a = cl.filter(function (v) { return v.g; }), b = cl.filter(function (v) { return !v.g; }), na = lanes(a), nb = lanes(b); b.forEach(function (v) { v.k += na; }); cl.forEach(function (v) { v.n = na + nb; }); cl = []; };
+    evs.forEach(function (v) { if (cl.length && v.s >= end) flush(); end = cl.length ? Math.max(end, v.e) : v.e; cl.push(v); });
+    flush();
+    const x = new DrawContext(); x.size = new Size(DW, DH); x.opaque = true; x.respectScreenScale = true;
+    const box = function (a, b, c, d, r, col) { r = Math.max(0, Math.min(r, c / 2, d / 2)); const p = new Path(); p.addRoundedRect(new Rect(a, b, c, d), r, r); x.addPath(p); x.setFillColor(new Color(col)); x.fillPath(); };
+    // recorta el texto con «…» según un ancho aproximado de cada letra
+    const gaps = []; let lastW = 0; // sitios con letras: la línea naranja se los salta
+    const cut = function (s, size, wd) { let u = 0; lastW = wd; s = String(s); for (let i = 0; i < s.length; i++) { u += size * (/[iljtfrI1.,:;'!|() ]/.test(s[i]) ? 0.34 : /[mwMW@]/.test(s[i]) ? 0.88 : /[A-ZÁÉÍÓÚÑ0-9]/.test(s[i]) ? 0.68 : 0.57); if (u > wd) return s.slice(0, Math.max(1, i - 1)).trim() + '…'; } lastW = u; return s; };
+    const put = function (s, a, b, wd, size, col, bold, al) { x.setFont(bold ? Font.semiboldSystemFont(size) : Font.systemFont(size)); x.setTextColor(new Color(col)); if (al === 'c') x.setTextAlignedCenter(); else if (al === 'r') x.setTextAlignedRight(); else x.setTextAlignedLeft(); x.drawTextInRect(cut(s, size, wd + (al ? 20 : 0)), new Rect(a, b, wd, size * 1.4)); if (a >= L0) { const u = Math.min(wd, lastW); gaps.push([al === 'r' ? a + wd - u : a, al === 'r' ? a + wd : a + u, b, b + size * 1.25]); } };
+    x.setFillColor(new Color('#000000')); x.fillRect(new Rect(0, 0, DW, DH));
+    for (let h = Math.ceil(top / 60); h <= 24; h++) {
+      const y = Y(h * 60); if (y > DH) break;
+      x.setFillColor(new Color('#2b2b30')); x.fillRect(new Rect(52, y, DW - 52, 1));
+      if (Math.abs(y - Y(nm)) > 16) put(h % 24 + ':00', 4, y - 7, 40, 11, '#98989f', false, 'r');
+    }
+    (Core.zonesOn ? Core.zonesOn(D, today) : []).forEach(function (z) {
+      if (z.z.k === 'sueno') return;
+      const a = Math.max(-4, Y(z.s) + 1), b = Math.min(DH + 4, Y(z.e) - 1); if (b > a) box(49, a, 3, b - a, 1.5, mix(Core.scopeById(z.z.k).color, 0.75, '000000'));
+    });
+    evs.forEach(function (v) {
+      const y0 = Y(v.s), y1 = Y(v.e) - 2; if (y1 < 4 || y0 > DH - 4) return;
+      const bw = (R0 - L0) / v.n, bx = L0 + bw * v.k, w0 = bw - (v.n > 1 ? 3 : 0), h = Math.max(13, y1 - y0);
+      const cur = !v.g && !v.st && v.s <= nm && v.e > nm, pastG = v.g && v.e <= nm;
+      const n = parseInt(v.c.slice(1), 16), lum = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+      const bg = v.g ? '#232328' : v.st ? '#17171a' : cur ? v.c : mix(v.c, 0.34, '0c0c0e'), fg = v.g ? (pastG ? '#7c7c84' : '#d0d0d6') : v.st ? '#8d8d93' : cur ? (lum > 105 ? '#0b0b0d' : '#ffffff') : '#f4f4f6';
+      box(bx, y0, w0, h, Math.min(8, h / 2), bg);
+      if (v.g) box(bx, y0 + 4, 3, Math.max(4, h - 8), 1.5, mix(v.c, pastG ? 0.5 : 0.85, '000000'));
+      const vis0 = Math.max(y0, 3), vh = Math.min(y0 + h, DH) - vis0, tx = bx + 10, tw = w0 - 18, nmT = (v.st === 'done' ? '✓ ' : v.st ? '✕ ' : '') + (v.g ? v.g.title : v.t.title);
+      if (vh < 12) return;
+      const big2 = v.n === 1 ? 15 : 13;
+      if (vh >= 36) { put(nmT, tx, vis0 + 3, tw, big2, fg, true); put(hx(v.s) + ' – ' + hx(v.e), tx, vis0 + 4 + big2 * 1.25, tw, 11, v.g || v.st ? '#98989f' : cur ? fg : '#cfcfd4', false); }
+      else { const f = vh < 17 ? 10 : 13, hr = v.n === 1 && vh >= 17 ? 40 : 0; put(nmT, tx, vis0 + (vh - f * 1.25) / 2, tw - hr, f, fg, true); if (hr) put(hx(v.s), bx + w0 - 50, vis0 + (vh - 14) / 2, 42, 11, v.g || v.st ? '#98989f' : cur ? fg : '#cfcfd4', false, 'r'); }
+    });
+    const yn = Y(nm);
+    x.setFillColor(ORANGE); let xs = 46; gaps.filter(function (q) { return yn > q[2] - 1 && yn < q[3] + 1; }).sort(function (a, b) { return a[0] - b[0]; }).forEach(function (q) { if (q[0] - 4 > xs) x.fillRect(new Rect(xs, yn - 1, q[0] - 4 - xs, 2)); xs = Math.max(xs, q[1] + 4); }); if (xs < DW) x.fillRect(new Rect(xs, yn - 1, DW - xs, 2)); box(6, yn - 9, 42, 18, 9, '#ff7a21'); put(hx(nm), 6, yn - 7, 42, 11, '#1a0a00', true, 'c');
+    if (res.stale) put('sin conexión', DW - 100, DH - 18, 88, 10, '#98989f', false, 'r');
+    w.setPadding(0, 0, 0, 0); w.backgroundColor = new Color('#000000'); w.backgroundImage = x.getImage();
+  }
+  // Eventos de Google Calendar: los mismos que en la app (función «calendario»); si falla, los últimos guardados
+  async function eventos() {
+    const f = cp('gcal.json'), m = D.meta || {}; let L = [];
+    try {
+      if (!res.token) throw new Error('sin sesión');
+      const q = new Request(SB + '/functions/v1/calendario'); q.method = 'POST'; q.timeoutInterval = 12;
+      q.headers = { apikey: KEY, Authorization: 'Bearer ' + res.token, 'Content-Type': 'application/json' };
+      q.body = JSON.stringify({ from: Core.parse(today).toISOString(), to: Core.parse(Core.addDays(today, 1)).toISOString(), uni: m.uniUrl || '', urls: m.gUrls || '' });
+      const j = await q.loadJSON();
+      if (q.response.statusCode !== 200 || !j || !Array.isArray(j.events)) throw new Error('calendario');
+      L = j.events; fm.writeString(f, JSON.stringify({ d: today, L: L }));
+    } catch (e) { try { const c = JSON.parse(fm.readString(f)); L = c.L || []; } catch (e2) { L = []; } }
+    return L;
+  }
+  function gcol(g) {
+    const nz = function (s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }, c = D.meta && D.meta.gColors && D.meta.gColors[g.calName], n = nz(g.calName);
+    if (c) return c;
+    for (let i = 0; i < Core.SCOPES.length; i++) { let s = nz(Core.SCOPES[i].name).trim(); if (s.length > 4) s = s.replace(/s$/, ''); if (s.length >= 3 && n.indexOf(s) >= 0) return Core.SCOPES[i].color; }
+    const F = [['trabajo', '#ff7b7b'], ['obligaci', '#dcd75a'], ['universidad', '#4f9dff'], ['horario', '#4f9dff']];
+    for (let i = 0; i < F.length; i++) if (n.indexOf(F[i][0]) >= 0) return F[i][1];
+    return ['#6f7c99', '#c46fa8', '#3fa7b5', '#a9805a', '#8c9f4f', '#d0796a'][(g.cal || 0) % 6];
+  }
+
+  if (kind === 'dia') await dia();
+  else if (kind === 'tareas') foco();
   else if (kind === 'semana') semana();
   else if (kind === 'objetivos') objetivos();
   else { tareas(); semana(); objetivos(); }
@@ -393,6 +476,6 @@ async function main() {
 }
 
 const widget = await main();
-if (config.runsInApp) await widget.presentLarge(); // al ejecutarlo con ▶ se ve el grande (todo junto)
+if (config.runsInApp) await widget.presentMedium(); // al ejecutarlo con ▶ se ve el mediano (el Día)
 Script.setWidget(widget);
 Script.complete();
