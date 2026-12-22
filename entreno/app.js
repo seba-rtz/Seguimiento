@@ -129,7 +129,7 @@
       }
       h += '</div>' + (dl && gDeltaCls(dl) !== 'eq' ? '<div class="gydl gyd ' + gDeltaCls(dl) + '">' + dl + ' respecto a la vez anterior</div>' : '') + '</div>';
     });
-    h += '<button class="btn block gytest" data-a="gbeeptest">🔔 Probar el pitido</button><button class="btn primary block gyfin" data-a="gfin">Terminar entreno</button><button class="btn block gydisc" data-a="gdiscard">Descartar entreno</button>';
+    h += '<button class="btn block gytest" data-a="gsndopen">Sonido del descanso: ' + gSndName() + '</button><button class="btn primary block gyfin" data-a="gfin">Terminar entreno</button><button class="btn block gydisc" data-a="gdiscard">Descartar entreno</button>';
     return h;
   }
   function gProg(eid) {
@@ -184,21 +184,29 @@
   }
   // Pitido al terminar el descanso (v79). Se usa un reproductor de audio (como un vídeo o una canción), no «sonido de fondo»:
   // así el iPhone lo deja sonar aunque esté en modo silencio. El reproductor se «desbloquea» con el primer toque.
-  function gWav() {
-    var sr = 22050, dur = 2.1, n = Math.floor(sr * dur), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
-    function w(o, t) { for (var i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); }
-    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
-    var tones = []; [0, 0.7, 1.4].forEach(function (b) { tones.push([b, 880], [b + 0.16, 1320]); });
-    for (var i = 0; i < n; i++) {
-      var t = i / sr, x = 0;
-      tones.forEach(function (q) { var d = t - q[0]; if (d >= 0 && d < 0.15) { var env = Math.min(1, d / 0.01, (0.15 - d) / 0.02); x += env * (Math.sin(2 * Math.PI * q[1] * d) > 0 ? 1 : -1) * 0.55 + env * Math.sin(2 * Math.PI * q[1] * d) * 0.3; } });
-      v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32000, true);
-    }
-    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  // v2: el sonido lo elige el usuario (D.gym.snd) entre grabaciones reales (carpeta s/, de la Versilian Community Sample Library, dominio público CC0).
+  // Se cargan enteras y se guardan en la caché, así suenan sin conexión.
+  var SNDS = [['marimba', 'Marimba', 'Madera cálida, sube dos veces'], ['campana', 'Campana', 'Dos toques, tin-ton'], ['cuenco', 'Campanilla de mano', 'Nepalí, dos toques que se apagan'],
+    ['kalimba', 'Kalimba', 'Láminas pulsadas con los dedos'], ['madera', 'Tambor de madera', 'Golpes secos'], ['arpa', 'Arpa', 'Cuerdas, suave'], ['silbato', 'Silbato', 'Uno de verdad, con bolita']];
+  var sndU = {}; // sonido -> dirección local ya cargada
+  function gSnd() { var k = D.gym && D.gym.snd; return SNDS.some(function (x) { return x[0] === k; }) ? k : 'marimba'; }
+  function gSndName() { var k = gSnd(); return SNDS.filter(function (x) { return x[0] === k; })[0][1]; }
+  function gLoad(k) {
+    if (sndU[k]) return Promise.resolve(sndU[k]);
+    return fetch('s/' + k + '.wav').then(function (r) { if (!r.ok) throw new Error('sonido'); return r.blob(); }).then(function (b) { return sndU[k] = URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); });
+  }
+  function openSnd() {
+    SNDS.forEach(function (x) { gLoad(x[0]).catch(function () {}); });
+    var c = gSnd();
+    openSheet(B.head('Sonido del descanso') + '<div class="note" style="margin:0 0 10px">Toca uno para oírlo. Se queda puesto el último que toques.</div><div class="card">' + SNDS.map(function (x) {
+      return '<button class="li" data-a="gsnd" data-v="' + x[0] + '" aria-pressed="' + (x[0] === c) + '"><span>' + x[1] + '<small>' + x[2] + '</small></span>' + (x[0] === c ? '<em class="sndok">✓</em>' : '') + '</button>';
+    }).join('') + '</div>');
   }
   function gAud() {
-    if (!gAud.a) { try { var a = new Audio(gWav()); a.preload = 'auto'; a.setAttribute('playsinline', ''); gAud.a = a; } catch (e) { gAud.a = null; } }
+    var k = gSnd(), u = sndU[k];
+    if (!u) { gLoad(k).catch(function () {}); return gAud.a && gAud.k ? gAud.a : null; }
+    if (!gAud.a) { try { var a = new Audio(u); a.preload = 'auto'; a.setAttribute('playsinline', ''); gAud.a = a; gAud.k = k; } catch (e) { gAud.a = null; } }
+    else if (gAud.k !== k) { gAud.a.src = u; gAud.k = k; } // mismo reproductor: sigue desbloqueado
     return gAud.a;
   }
   function gUnlock() { // en un toque: deja el reproductor listo para sonar luego sin toque
@@ -214,18 +222,19 @@
   function gBeep() {
     var a = gAud();
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
-    if (a) { try { gAud.want = true; a.onended = function () { gAud.want = false; }; a.muted = false; a.volume = 1; a.currentTime = 0; var pr = a.play(); if (pr && pr.catch) pr.catch(function () { gBeepWA(); }); } catch (e) { gBeepWA(); } } else gBeepWA();
+    if (a) { try { gAud.want = true; a.onended = function () { gAud.want = false; }; a.muted = false; a.volume = 1; a.currentTime = 0; var pr = a.play(); if (pr && pr.catch) pr.catch(function (e) { if (!e || e.name !== 'AbortError') gBeepWA(); }); } catch (e) { gBeepWA(); } } else gBeepWA();
   }
   function gBeepWA() { // reserva: sonido sintetizado
     try {
       var A = window.AudioContext || window.webkitAudioContext; if (!A) return;
       var ac = gBeepWA.ac || (gBeepWA.ac = new A()); if (ac.state !== 'running' && ac.resume) ac.resume();
-      [0, 0.7, 1.4].forEach(function (b) { [[0, 880], [0.16, 1320]].forEach(function (x) {
-        var t = ac.currentTime + 0.05 + b + x[0], o = ac.createOscillator(), gn = ac.createGain(); o.type = 'square'; o.frequency.value = x[1]; o.connect(gn); gn.connect(ac.destination);
-        gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(0.5, t + 0.015); gn.gain.setValueAtTime(0.5, t + 0.11); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.15); o.start(t); o.stop(t + 0.16);
-      }); });
+      [[0, 784], [0.18, 988], [0.36, 1175]].forEach(function (z) { // toque suave
+        var t = ac.currentTime + 0.05 + z[0], o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = z[1]; o.connect(g); g.connect(ac.destination);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7); o.start(t); o.stop(t + 0.75);
+      });
     } catch (e) {}
   }
+  setTimeout(function () { gAud(); }, 1500); // el elegido, listo desde el principio
   function gSched() { gUnlock(); ui.gsched = 0; }
   document.addEventListener('touchend', function () { if (D.gym && D.gym.cur) gUnlock(); }, { passive: true });
   document.addEventListener('click', function () { if (D.gym && D.gym.cur) gUnlock(); }, true);
@@ -410,7 +419,8 @@
       case 'gexopen': ui.gopen[id] = 1; render(); break;
       case 'grest30': if (cur && cur.rest) { gUnlock(); cur.rest.end += 30000; cur.rest.len += 30; gSched(); save(); gRepaintRest(); } break;
       case 'grestm30': if (cur && cur.rest) { gUnlock(); cur.rest.end = Math.max(Date.now(), cur.rest.end - 30000); gSched(); save(); gRepaintRest(); } break;
-      case 'gbeeptest': gBeep(); break;
+      case 'gsndopen': openSnd(); break;
+      case 'gsnd': if (D.gym) { D.gym.snd = v; save(); } if (sndU[v]) gBeep(); else gLoad(v).then(gBeep, function () { B.toast('No se ha podido cargar. Comprueba la conexión.'); }); openSnd(); break;
       case 'grestskip': if (cur) { cur.rest = null; gSched(); save(); gRepaintRest(); } break;
       case 'gfin': if (cur) gFinish(); break;
       case 'gdiscard': if (cur && confirm('¿Descartar este entreno? No se guardará nada de lo marcado hoy.')) { g.cur = null; save(); render(); } break;
@@ -441,7 +451,7 @@
     var g = GY(), td = C.today();
     if (!g) {
       setTop('Entreno', '');
-      return '<div class="intro"><b>Tus rutinas</b><p>Cada ejercicio empieza con el peso de la última vez. Marca las series con dos toques y descansa con un pitido.</p><button class="btn primary block" data-a="gtpl">Cargar mis rutinas (Pecho, Espalda, Pierna)</button><button class="btn block" data-a="gblank">Empezar en blanco</button></div>';
+      return '<div class="intro"><b>Tus rutinas</b><p>Cada ejercicio empieza con el peso de la última vez. Marca las series con dos toques y te avisa cuando acaba el descanso.</p><button class="btn primary block" data-a="gtpl">Cargar mis rutinas (Pecho, Espalda, Pierna)</button><button class="btn block" data-a="gblank">Empezar en blanco</button></div>';
     }
     if (g.cur && rutById(g.cur.rut)) return viewGymRun(g);
     var W = gWeek(g, td), nx = W.next, n = W.done.length, movOk = g.movd === td;
@@ -553,7 +563,7 @@
   });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) wake(!!(D.gym && D.gym.cur)); });
   B.start({
-    id: 'entreno', name: 'Entreno', ver: 1,
+    id: 'entreno', name: 'Entreno', ver: 2, settings: function () { return D.gym ? '<div class="lbl">Descanso</div><div class="card"><button class="li" data-a="gsndopen"><span>Sonido al terminar<small>' + gSndName() + '</small></span><em>›</em></button></div>' : ''; },
     empty: function () { return { gym: null }; },
     valid: function (d) { return !!(d && 'gym' in d && (d.gym === null || (typeof d.gym === 'object' && Array.isArray(d.gym.rut) && Array.isArray(d.gym.ses)))); },
     has: function (d) { return !!(d && d.gym); },

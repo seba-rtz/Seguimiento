@@ -1,6 +1,6 @@
 /* Service worker: la app funciona sin conexión. Con conexión, usa siempre la versión más nueva. */
-var P = 'entreno-', V = P + 'v1';
-var FILES = ['./', 'index.html', 'styles.css?v=1', 'base.js?v=1', 'sync.js?v=1', 'app.js?v=1', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+var P = 'entreno-', V = P + 'v2';
+var FILES = ['./', 'index.html', 'styles.css?v=2', 'base.js?v=2', 'sync.js?v=2', 'app.js?v=2', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'].concat(['marimba', 'campana', 'cuenco', 'kalimba', 'madera', 'arpa', 'silbato'].map(function (k) { return 's/' + k + '.wav'; }));
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(V).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
