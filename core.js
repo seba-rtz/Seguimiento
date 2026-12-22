@@ -76,8 +76,8 @@
   // Cumplimiento por ámbito en un trimestre: días marcados entre días transcurridos.
   // Cuenta desde el primer día con registro (si cae dentro del trimestre) hasta hoy o el fin del trimestre.
   // v45: el registro cuenta desde el 1 dic 2026 (lo anterior no cuenta). v48: cada persona elige su fecha (D.meta.regStart).
-  var REG_START = '2026-12-09'; // v69: el usuario cuenta desde el 9 dic 2026
-  function regStart(data) { var r = data && data.meta && data.meta.regStart; return /^\d{4}-\d{2}-\d{2}$/.test(r || '') ? r : REG_START; }
+  var REG_START = '2026-12-23'; // v81: el usuario cuenta desde el 23 dic 2026 (antes, 9 dic)
+  function regStart(data) { var r = data && data.meta && data.meta.regStart; return /^\d{4}-\d{2}-\d{2}$/.test(r || '') && r !== '2026-12-01' && r !== '2026-12-09' ? r : REG_START; } // las dos fechas de inicio antiguas pasan a la nueva sin tocar los datos
   /* v69 (pedido por el usuario): el «Cumplimiento del trimestre» va por trimestres de 3 meses que empiezan el día del inicio del registro
      (p. ej. 9 dic → 8 mar, 9 mar → 8 jun…), no por trimestres del calendario. k = número de trimestre (0 = el primero). */
   function addMonths(s, n) { var d = parse(s), y = d.getFullYear(), m = d.getMonth() + n, dd = d.getDate(); var t = new Date(y, m, 1); return fmt(new Date(t.getFullYear(), t.getMonth(), Math.min(dd, dim(t.getFullYear(), t.getMonth() + 1)))); }
@@ -210,6 +210,32 @@
     var m = now.getHours() * 60 + now.getMinutes(), hit = null;
     zonesOn(D, fmt(now)).forEach(function (x) { if (x.s <= m && m < x.e) hit = x; });
     return hit;
+  }
+
+  /* v81: hora y duración de una tarea un día concreto. t.time/t.end como siempre; t.dur = minutos si no tiene hora.
+     Las repetidas pueden tener otra hora solo un día: t.hr = { día: 'HH:MM-HH:MM' } ('-' = ese día, sin hora). */
+  function hhmm(m) { return pad(Math.floor(m / 60)) + ':' + pad(m % 60); }
+  function hourOf(t, d) {
+    var v = t.rec && t.hr && d ? t.hr[d] : '', s, e;
+    if (v === '-') return null;
+    if (v) { s = hmToMin(v.split('-')[0]); e = hmToMin(v.split('-')[1]); }
+    else { if (!t.time) return null; s = hmToMin(t.time); e = t.end ? hmToMin(t.end) : s + (t.dur || 30); }
+    if (e <= s) e = s + 30;
+    if (e >= 1439) e = 1440;
+    return { s: s, l: Math.max(15, e - s) };
+  }
+  function durOf(t, d) { var h = hourOf(t, d) || (t.time ? hourOf({ time: t.time, end: t.end, dur: t.dur }) : null); return h ? h.l : t.dur || 30; }
+  function setHour(t, d, s, l) {
+    var e = s == null ? null : hhmm(Math.min(s + l, 1439));
+    if (t.rec && d) {
+      var base = t.time ? hourOf({ time: t.time, end: t.end, dur: t.dur }) : null, same = s == null ? !base : !!base && base.s === s && base.l === l;
+      t.hr = t.hr || {};
+      if (same) delete t.hr[d]; else t.hr[d] = s == null ? '-' : hhmm(s) + '-' + e;
+      var lim = addDays(today(), -60); Object.keys(t.hr).forEach(function (k) { if (k < lim) delete t.hr[k]; });
+      if (!Object.keys(t.hr).length) delete t.hr;
+      return;
+    }
+    t.dur = l; t.time = s == null ? null : hhmm(s); t.end = e;
   }
 
   function getState(t, d) {
@@ -355,7 +381,8 @@
     var items = [];
     data.tasks.forEach(function (t) {
       if (t.deleted) return;
-      if (t.rec) { var ms = missed(t, td); if (ms.length) items.push({ t: t, d: ms[0], n: ms.length }); }
+      if (t.rec) { if (occursOn(t, td)) return; var ms = missed(t, td); // v81: si hoy vuelve a tocar, la de ayer ya no cuenta como atrasada
+        if (ms.length) items.push({ t: t, d: ms[0], n: ms.length }); }
       else if (t.date && t.date < td && !getState(t)) items.push({ t: t, d: t.date });
     });
     return sortItems(items).sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
@@ -459,7 +486,8 @@
       if (t.rec != null && !(t.rec && typeof t.rec === 'object' && typeof t.rec.type === 'string')) t.rec = null;
       if (t.rec && t.rec.days != null && !Array.isArray(t.rec.days)) delete t.rec.days;
       if (t.ex != null && !Array.isArray(t.ex)) t.ex = [];
-      ['states', 'mv', 'cl'].forEach(function (k) { if (t[k] != null && !ok(t[k])) delete t[k]; });
+      if (t.dur != null) { t.dur = Math.round(+t.dur); if (!(t.dur > 0 && t.dur <= 1440)) delete t.dur; }
+      ['states', 'mv', 'cl', 'hr'].forEach(function (k) { if (t[k] != null && !ok(t[k])) delete t[k]; });
       if (t.rem != null && !Array.isArray(t.rem)) delete t.rem;
       delete t.order; // v52: el orden a mano antiguo (un número para todos los días) se sustituye por t.pin
       if (t.pin != null) {
@@ -509,7 +537,7 @@
     shiftQuarter: shiftQuarter, quarterStart: quarterStart, quarterEnd: quarterEnd, goalStart: goalStart, goalEnd: goalEnd,
     quarterStats: quarterStats, triStart: triStart, triEnd: triEnd, triOf: triOf, triStats: triStats, occursOn: occursOn, getState: getState, setState: setState,
     origOf: origOf, planMove: planMove, applyMoves: applyMoves, removeOcc: removeOcc, missed: missed, nextOccurrence: nextOccurrence, sortItems: sortItems, cmp: cmp, tasksOn: tasksOn, emptyData: emptyData,
-    uid: uid, validate: validate, load: load, save: save, streak: streak, zonesOn: zonesOn, zoneNow: zoneNow
+    uid: uid, validate: validate, load: load, save: save, streak: streak, zonesOn: zonesOn, zoneNow: zoneNow, hourOf: hourOf, durOf: durOf, setHour: setHour
   };
   if (typeof module !== 'undefined') module.exports = root.Core;
 })(typeof window !== 'undefined' ? window : globalThis);
