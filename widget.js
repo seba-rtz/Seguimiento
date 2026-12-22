@@ -1,4 +1,4 @@
-// SEGUIMIENTO-WIDGET v40 · Widgets de Seguimiento para Scriptable (solo lectura). Mediano: el Día por bloques. Parámetro: «dia», «tareas», «semana» u «objetivos»
+// SEGUIMIENTO-WIDGET v41 · Widgets de Seguimiento para Scriptable (solo lectura). Mediano: el Día por bloques. Parámetro: «dia», «tareas», «semana» u «objetivos»
 const BASE = 'https://seba-rtz.github.io/Seguimiento/';
 const SB = 'https://brclicidivpxqmzfxwsb.supabase.co';
 const KEY = 'sb_publishable_javfWi55UYm9z1f8pEYZMg_KSKgIlsa';
@@ -390,16 +390,20 @@ async function main() {
   /* v40 (23 dic, elegido por el usuario: opción «A1»): el Día de la app en el widget mediano. Solo el horario a todo el ancho, unas 4 horas
      alrededor de la hora actual, con la línea naranja, las guías y los bloques; sin «por colocar» ni nada más. Se dibuja como una imagen. */
   async function dia() {
-    const DW = sw >= 428 ? 384 : W, DH = Math.round(DW * 0.4685), HH = 44, L0 = 59, R0 = DW - 12;
-    const hx = function (m) { return Math.floor(m / 60) % 24 + ':' + Core.pad(m % 60); };
-    const now = new Date(), nm = now.getHours() * 60 + now.getMinutes(), span = DH / HH * 60;
-    const top = Math.max(0, Math.min(1440 - span + 12, nm - 72 / HH * 60)), Y = function (m) { return (m - top) / 60 * HH; };
+    const DW = sw >= 428 ? 384 : W, DH = Math.round(DW * 0.4685), HH = 44, L0 = 60, R0 = DW - 14;
+    const hx = function (m) { m = (m + 1440) % 1440; return Math.floor(m / 60) % 24 + ':' + Core.pad(m % 60); };
+    const now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
+    // v41: 4 horas siempre en los mismos sitios, con el mismo margen arriba y abajo; la de ahora es la segunda. Cruza la medianoche sin cortes.
+    const h0 = Math.floor(nm / 60) - 1, top = h0 * 60 - (DH - 3 * HH) / 2 / HH * 60, Y = function (m) { return (m - top) / 60 * HH; };
     const hourOf = Core.hourOf || function (t) { if (!t.time) return null; const f = function (x) { const p = x.split(':'); return +p[0] * 60 + +p[1]; }, a = f(t.time), b = t.end ? f(t.end) : a + 30; return { s: a, l: Math.max(15, b - a) }; };
     const evs = [];
-    Core.tasksOn(D, today).forEach(function (x) { const h = hourOf(x.t, x.d); if (h) evs.push({ t: x.t, s: h.s, e: h.s + h.l, st: Core.getState(x.t, x.d), c: Core.scopeById(x.t.scope).color }); });
+    const days = [-1, 0, 1].filter(function (k) { return k === 0 || (k < 0 ? top < 0 : top + DH / HH * 60 > 1440); }); // ayer o mañana, solo si se ven
+    days.forEach(function (k) {
+      Core.tasksOn(D, Core.addDays(today, k)).forEach(function (x) { const h = hourOf(x.t, x.d); if (h) evs.push({ t: x.t, s: h.s + k * 1440, e: h.s + h.l + k * 1440, st: Core.getState(x.t, x.d), c: Core.scopeById(x.t.scope).color }); });
+    });
     (await eventos()).forEach(function (g) {
       if (g.allDay) return;
-      const d0 = Core.parse(today).getTime(), a = Math.max(0, Math.round((new Date(g.start).getTime() - d0) / 60000)), b = Math.min(1440, Math.round((new Date(g.end).getTime() - d0) / 60000));
+      const d0 = Core.parse(today).getTime(), a = Math.round((new Date(g.start).getTime() - d0) / 60000), b = Math.round((new Date(g.end).getTime() - d0) / 60000);
       if (b > a) evs.push({ g: g, s: a, e: b, c: gcol(g) });
     });
     // lo que coincide, en columnas: calendario a la izquierda y tareas a la derecha (igual que la app)
@@ -416,15 +420,15 @@ async function main() {
     const cut = function (s, size, wd) { let u = 0; lastW = wd; s = String(s); for (let i = 0; i < s.length; i++) { u += size * (/[iljtfrI1.,:;'!|() ]/.test(s[i]) ? 0.34 : /[mwMW@]/.test(s[i]) ? 0.88 : /[A-ZÁÉÍÓÚÑ0-9]/.test(s[i]) ? 0.68 : 0.57); if (u > wd) return s.slice(0, Math.max(1, i - 1)).trim() + '…'; } lastW = u; return s; };
     const put = function (s, a, b, wd, size, col, bold, al) { x.setFont(bold ? Font.semiboldSystemFont(size) : Font.systemFont(size)); x.setTextColor(new Color(col)); if (al === 'c') x.setTextAlignedCenter(); else if (al === 'r') x.setTextAlignedRight(); else x.setTextAlignedLeft(); x.drawTextInRect(cut(s, size, wd + (al ? 20 : 0)), new Rect(a, b, wd, size * 1.4)); if (a >= L0) { const u = Math.min(wd, lastW); gaps.push([al === 'r' ? a + wd - u : a, al === 'r' ? a + wd : a + u, b, b + size * 1.25]); } };
     x.setFillColor(new Color('#000000')); x.fillRect(new Rect(0, 0, DW, DH));
-    for (let h = Math.ceil(top / 60); h <= 24; h++) {
-      const y = Y(h * 60); if (y > DH) break;
-      x.setFillColor(new Color('#2b2b30')); x.fillRect(new Rect(52, y, DW - 52, 1));
-      if (Math.abs(y - Y(nm)) > 16) put(h % 24 + ':00', 4, y - 7, 40, 11, '#98989f', false, 'r');
+    for (let h = h0; h < h0 + 4; h++) {
+      const y = Y(h * 60);
+      x.setFillColor(new Color('#2b2b30')); x.fillRect(new Rect(54, y, R0 - 54, 1));
+      if (Math.abs(y - Y(nm)) > 16) put((h + 24) % 24 + ':00', 6, y - 7, 40, 11, '#98989f', false, 'r');
     }
-    (Core.zonesOn ? Core.zonesOn(D, today) : []).forEach(function (z) {
+    days.forEach(function (k) { (Core.zonesOn ? Core.zonesOn(D, Core.addDays(today, k)) : []).forEach(function (z) {
       if (z.z.k === 'sueno') return;
-      const a = Math.max(-4, Y(z.s) + 1), b = Math.min(DH + 4, Y(z.e) - 1); if (b > a) box(49, a, 3, b - a, 1.5, mix(Core.scopeById(z.z.k).color, 0.75, '000000'));
-    });
+      const a = Math.max(-4, Y(z.s + k * 1440) + 1), b = Math.min(DH + 4, Y(z.e + k * 1440) - 1); if (b > a) box(51, a, 3, b - a, 1.5, mix(Core.scopeById(z.z.k).color, 0.75, '000000'));
+    }); });
     evs.forEach(function (v) {
       const y0 = Y(v.s), y1 = Y(v.e) - 2; if (y1 < 4 || y0 > DH - 4) return;
       const bw = (R0 - L0) / v.n, bx = L0 + bw * v.k, w0 = bw - (v.n > 1 ? 3 : 0), h = Math.max(13, y1 - y0);
@@ -440,7 +444,7 @@ async function main() {
       else { const f = vh < 17 ? 10 : 13, hr = v.n === 1 && vh >= 17 ? 40 : 0; put(nmT, tx, vis0 + (vh - f * 1.25) / 2, tw - hr, f, fg, true); if (hr) put(hx(v.s), bx + w0 - 50, vis0 + (vh - 14) / 2, 42, 11, v.g || v.st ? '#98989f' : cur ? fg : '#cfcfd4', false, 'r'); }
     });
     const yn = Y(nm);
-    x.setFillColor(ORANGE); let xs = 46; gaps.filter(function (q) { return yn > q[2] - 1 && yn < q[3] + 1; }).sort(function (a, b) { return a[0] - b[0]; }).forEach(function (q) { if (q[0] - 4 > xs) x.fillRect(new Rect(xs, yn - 1, q[0] - 4 - xs, 2)); xs = Math.max(xs, q[1] + 4); }); if (xs < DW) x.fillRect(new Rect(xs, yn - 1, DW - xs, 2)); box(6, yn - 9, 42, 18, 9, '#ff7a21'); put(hx(nm), 6, yn - 7, 42, 11, '#1a0a00', true, 'c');
+    x.setFillColor(ORANGE); let xs = 50; gaps.filter(function (q) { return yn > q[2] - 1 && yn < q[3] + 1; }).sort(function (a, b) { return a[0] - b[0]; }).forEach(function (q) { if (q[0] - 4 > xs) x.fillRect(new Rect(xs, yn - 1, q[0] - 4 - xs, 2)); xs = Math.max(xs, q[1] + 4); }); if (xs < R0) x.fillRect(new Rect(xs, yn - 1, R0 - xs, 2)); box(10, yn - 9, 42, 18, 9, '#ff7a21'); put(hx(nm), 10, yn - 7, 42, 11, '#1a0a00', true, 'c');
     if (res.stale) put('sin conexión', DW - 100, DH - 18, 88, 10, '#98989f', false, 'r');
     w.setPadding(0, 0, 0, 0); w.backgroundColor = new Color('#000000'); w.backgroundImage = x.getImage();
   }
@@ -451,7 +455,7 @@ async function main() {
       if (!res.token) throw new Error('sin sesión');
       const q = new Request(SB + '/functions/v1/calendario'); q.method = 'POST'; q.timeoutInterval = 12;
       q.headers = { apikey: KEY, Authorization: 'Bearer ' + res.token, 'Content-Type': 'application/json' };
-      q.body = JSON.stringify({ from: Core.parse(today).toISOString(), to: Core.parse(Core.addDays(today, 1)).toISOString(), uni: m.uniUrl || '', urls: m.gUrls || '' });
+      q.body = JSON.stringify({ from: Core.parse(Core.addDays(today, -1)).toISOString(), to: Core.parse(Core.addDays(today, 2)).toISOString(), uni: m.uniUrl || '', urls: m.gUrls || '' });
       const j = await q.loadJSON();
       if (q.response.statusCode !== 200 || !j || !Array.isArray(j.events)) throw new Error('calendario');
       L = j.events; fm.writeString(f, JSON.stringify({ d: today, L: L }));
