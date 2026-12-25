@@ -1838,54 +1838,121 @@
     }).join('');
   }
 
-  /* ---------- v53: marcar un hábito del registro con una pantalla propia (color del ámbito) ----------
-     Arriba, el ámbito y el día; en medio, la lista de cosas que hay que valorar antes de marcarlo (se escribe aquí mismo:
-     Enter = otra línea; se guarda en D.meta.hab[ámbito] y vale para todos los días); abajo, un deslizador:
-     de izquierda a derecha marca el día cumplido y de derecha a izquierda lo desmarca. */
+  /* ---------- v82: marcar una categoría del registro (pantalla del color de la categoría) ----------
+     La lista de cada categoría la crea el usuario: D.meta.hab[ámbito] = [{ id, n }] (las de antes de la v82, textos sueltos, siguen valiendo).
+     Cada punto se marca deslizando; lo marcado se guarda en D.chk[día][ámbito] = [ids]. Con MÁS de la mitad, el día queda cumplido
+     (D.log[día][ámbito]); si baja, se quita. Sin lista, un solo deslizador marca la categoría, como antes. */
   var hb = null;
-  function habList(sc) { var a = D.meta.hab && D.meta.hab[sc]; return Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string' && x.trim(); }) : []; }
-  function openHabit(d, sc, edit) {
-    closeHabit();
-    var s = C.scopeById(sc), on = !!(D.log[d] && D.log[d][sc]), its = habList(sc), el = document.createElement('div');
-    hb = { d: d, sc: sc, on: on, edit: !!edit };
-    el.id = 'habit'; el.style.setProperty('--c', s.color);
+  function habList(sc) {
+    var a = D.meta.hab && D.meta.hab[sc];
+    return (Array.isArray(a) ? a : []).map(function (x) { return typeof x === 'string' ? { id: x, n: x } : x; })
+      .filter(function (x) { return x && x.id && typeof x.n === 'string' && x.n.trim(); });
+  }
+  function habOn(d, sc) { return !!(D.log[d] && D.log[d][sc]); }
+  // Puntos marcados ese día. Un día cumplido sin detalle (de antes de la v82 o marcado sin lista) cuenta como completo.
+  function habDone(d, sc) {
+    var its = habList(sc), r = D.chk && D.chk[d] && D.chk[d][sc];
+    if (!Array.isArray(r)) return habOn(d, sc) ? its.map(function (x) { return x.id; }) : [];
+    return its.filter(function (x) { return r.indexOf(x.id) >= 0; }).map(function (x) { return x.id; });
+  }
+  function habNeed(n) { return Math.floor(n / 2) + 1; } // más de la mitad
+  function habLog(d, sc, on) {
+    if (on) { D.log[d] = D.log[d] || {}; D.log[d][sc] = true; }
+    else if (D.log[d]) { delete D.log[d][sc]; if (!Object.keys(D.log[d]).length) delete D.log[d]; }
+  }
+  function habChk(d, sc, ids) {
+    if (!D.chk || typeof D.chk !== 'object' || Array.isArray(D.chk)) D.chk = {};
+    if (ids && ids.length) { D.chk[d] = D.chk[d] || {}; D.chk[d][sc] = ids; }
+    else if (D.chk[d]) { delete D.chk[d][sc]; if (!Object.keys(D.chk[d]).length) delete D.chk[d]; }
+  }
+  function habTop(d, pen) {
     var dw = d === C.today() ? 'Hoy' : dayWord(d);
-    // v55: al marcar, la lista solo se lee; se cambia tocando el nombre del ámbito en el registro
-    if (!edit) {
-      el.innerHTML = '<div class="hbtop"><button class="hbb" data-a="hbclose" aria-label="Volver">' + TI.back + '</button><span class="hbday">' + esc(dw + (dw.indexOf(',') < 0 ? ', ' + shortDate(d) : '')) + '</span><span class="hbsp"></span></div>' +
-        '<div class="hbmid"><h1>' + esc(s.name) + '</h1>' + (its.length ? '<ul class="hbread">' + its.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') + '</div>' +
+    return '<div class="hbtop"><button class="hbb" data-a="hbclose" aria-label="Volver">' + TI.back + '</button><span class="hbday">' + esc(dw + (dw.indexOf(',') < 0 ? ', ' + shortDate(d) : '')) + '</span>' +
+      (pen ? '<button class="hbb" data-a="hbpen" aria-label="Editar la lista"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/></svg></button>' : '<span class="hbsp"></span>') + '</div>';
+  }
+  function habState() { // solo «2 de 5»: lo marca todo al final del día (pedido por el usuario)
+    return '<b>' + habDone(hb.d, hb.sc).length + ' de ' + habList(hb.sc).length + '</b>';
+  }
+  function openHabit(d, sc, edit, back) {
+    closeHabit();
+    var s = C.scopeById(sc), on = habOn(d, sc), its = habList(sc), el = document.createElement('div');
+    hb = { d: d, sc: sc, on: on, edit: !!edit, back: !!back };
+    el.id = 'habit'; el.style.setProperty('--c', s.color);
+    if (edit) {
+      el.innerHTML = habTop(d) + '<div class="hbmid"><h1>' + esc(s.name) + '</h1><div class="hblbl">Tu lista</div>' +
+        '<div class="hbeds" id="hb-eds">' + its.map(habRow).join('') + habRow() + '</div>' +
+        '<div class="hbhint">Vale para todos los días. La categoría se cumple al marcar más de la mitad.</div></div>' +
+        '<div class="hbbot"><button class="btn primary hbok" data-a="hbok">Hecho</button></div>';
+    } else if (its.length) {
+      var dn = habDone(d, sc);
+      el.innerHTML = habTop(d, true) + '<div class="hbmid"><h1 class="hbh1">' + esc(s.name) + '</h1><div class="hbst" id="hb-st" aria-live="polite">' + habState() + '</div>' +
+        '<div class="hbchk">' + its.map(function (x) {
+          var y = dn.indexOf(x.id) >= 0;
+          return '<div class="hbit' + (y ? ' on' : '') + '" role="checkbox" tabindex="0" aria-checked="' + y + '" aria-label="' + esc(x.n) + '" data-hid="' + esc(x.id) + '"><span class="hbin">' + esc(x.n) + '</span><span class="hbik">' + TI.check + '</span></div>';
+        }).join('') + '</div></div>';
+    } else {
+      el.innerHTML = habTop(d, true) + '<div class="hbmid"><h1>' + esc(s.name) + '</h1><button class="btn hbok hbnew" data-a="hbpen">Crear mi lista</button></div>' +
         '<div class="hbbot"><div class="hbtrack' + (on ? ' on' : '') + '" id="hb-track"><span class="hbtxt">' + (on ? '‹ Desliza para desmarcar' : 'Desliza para marcar ›') + '</span>' +
         '<div class="hbknob" id="hb-knob">' + TI.check + '</div></div></div>';
-      document.body.appendChild(el); document.body.classList.add('noscroll');
-      requestAnimationFrame(function () { habPos(on ? 1 : 0); });
-      return;
     }
-    el.innerHTML = '<div class="hbtop"><button class="hbb" data-a="hbclose" aria-label="Volver">' + TI.back + '</button><span class="hbday">' + esc(dw + (dw.indexOf(',') < 0 ? ', ' + shortDate(d) : '')) + '</span><span class="hbsp"></span></div>' +
-      '<div class="hbmid"><h1>' + esc(s.name) + '</h1>' +
-      '<div class="hblbl">Lo que repasas antes de marcarlo</div>' +
-      '<div class="hblist" id="hb-list" contenteditable="true" data-ph="Escribe lo que vas a valorar…"><ul>' +
-      (its.length ? its.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') : '<li><br></li>') + '</ul></div><div class="hbhint">Enter = otro punto. Vale para todos los días de ' + esc(s.name) + '.</div></div>' +
-      '<div class="hbbot"><button class="btn primary hbok" data-a="hbclose">Hecho</button></div>';
-    document.body.appendChild(el);
-    document.body.classList.add('noscroll');
-    habEmpty();
-    var ed = $('hb-list');
-    setTimeout(function () { ed.focus(); var r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); var sl = window.getSelection(); sl.removeAllRanges(); sl.addRange(r); }, 250);
-    ed.addEventListener('input', function () {
-      if (!ed.querySelector('ul')) { var tx = ed.textContent; ed.innerHTML = '<ul><li>' + (esc(tx) || '<br>') + '</li></ul>'; var r = document.createRange(), li = ed.querySelector('li'); r.selectNodeContents(li); r.collapse(false); var sl = window.getSelection(); sl.removeAllRanges(); sl.addRange(r); }
-      habEmpty(); clearTimeout(hb.t); hb.t = setTimeout(habSave, 500);
-    });
+    document.body.appendChild(el); document.body.classList.add('noscroll');
+    if (edit) { if (!its.length) el.querySelector('.hbed input').focus(); }
+    else if (!its.length) requestAnimationFrame(function () { habPos(on ? 1 : 0); });
   }
-  function habEmpty() { var ed = $('hb-list'); if (ed) ed.classList.toggle('empty', !ed.textContent.trim()); }
+  /* Editar la lista: una línea por punto y siempre una vacía al final para añadir. Se guarda sola. */
+  function habRow(x) {
+    return '<div class="hbed"' + (x ? ' data-hid="' + esc(x.id) + '"' : '') + '><input type="text" maxlength="80" enterkeyhint="next" autocomplete="off" placeholder="Añadir…" aria-label="Punto de la lista" value="' + (x ? esc(x.n) : '') + '">' +
+      '<button data-a="hbdel" aria-label="Quitar"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>';
+  }
+  function habBlank() {
+    var b = $('hb-eds'), l = b && b.lastElementChild;
+    if (b && (!l || l.querySelector('input').value.trim())) b.insertAdjacentHTML('beforeend', habRow());
+  }
   function habSave() {
-    var ed = $('hb-list'); if (!ed || !hb) return;
-    var lines = [].map.call(ed.querySelectorAll('li'), function (li) { return li.textContent.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
-    if (!ed.querySelector('li')) lines = ed.innerText.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+    var b = $('hb-eds'); if (!b || !hb) return;
+    var old = habList(hb.sc), td = C.today(), its = [];
+    [].forEach.call(b.children, function (r) {
+      var n = r.querySelector('input').value.replace(/\s+/g, ' ').trim(); if (!n) return;
+      if (!r.dataset.hid) r.dataset.hid = C.uid().slice(-7);
+      its.push({ id: r.dataset.hid, n: n });
+    });
+    if (JSON.stringify(old) === JSON.stringify(its)) return;
     D.meta.hab = D.meta.hab || {};
-    if (JSON.stringify(habList(hb.sc)) === JSON.stringify(lines)) return;
-    if (lines.length) D.meta.hab[hb.sc] = lines.slice(0, 40).map(function (x) { return x.slice(0, 200); }); else delete D.meta.hab[hb.sc];
+    if (its.length) D.meta.hab[hb.sc] = its; else delete D.meta.hab[hb.sc];
     if (!Object.keys(D.meta.hab).length) delete D.meta.hab;
+    // Hoy se vuelve a contar con la lista nueva; los días anteriores se quedan como estaban
+    if (its.length && D.chk && D.chk[td] && D.chk[td][hb.sc]) habLog(td, hb.sc, habDone(td, hb.sc).length >= habNeed(its.length));
     save();
+  }
+  document.addEventListener('input', function (e) {
+    if (!hb || !e.target.closest || !e.target.closest('#hb-eds')) return;
+    habBlank(); clearTimeout(hb.t); hb.t = setTimeout(habSave, 500);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (!hb || !e.target.closest) return;
+    var r = e.target.closest('.hbed'), it = e.target.closest('.hbit');
+    if (r && e.key === 'Enter') { e.preventDefault(); habBlank(); var nx = r.nextElementSibling; if (nx) nx.querySelector('input').focus(); }
+    if (it && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); habMark(it, e.key === 'ArrowRight'); }
+  });
+  function habDel(el) {
+    var r = el.closest('.hbed'); if (!r) return;
+    r.remove(); habBlank(); habSave();
+  }
+  function habOk() {
+    var b = hb && hb.back, d = hb.d, sc = hb.sc;
+    closeHabit(); if (b) openHabit(d, sc);
+  }
+  function habMark(it, y) {
+    if (it.classList.contains('on') === y) return;
+    var d = hb.d, sc = hb.sc, id = it.dataset.hid, was = habOn(d, sc), dn = habDone(d, sc).filter(function (x) { return x !== id; });
+    if (y) dn.push(id);
+    var on = dn.length >= habNeed(habList(sc).length);
+    habChk(d, sc, dn); habLog(d, sc, on);
+    save(); render();
+    it.classList.toggle('on', y); it.setAttribute('aria-checked', y);
+    $('hb-st').innerHTML = habState();
+    if (on && !was) { $('hb-st').classList.remove('hbpop'); void $('hb-st').offsetWidth; $('hb-st').classList.add('hbpop'); }
+    if (navigator.vibrate) navigator.vibrate(on && !was ? [15, 40, 25] : 15);
   }
   function habMax() { var tr = $('hb-track'), kn = $('hb-knob'); return tr && kn ? tr.clientWidth - kn.offsetWidth - 12 : 0; }
   function habPos(f, anim) {
@@ -1896,14 +1963,12 @@
   }
   function closeHabit() {
     var el = $('habit'); if (!el) return;
-    habSave(); if (hb) clearTimeout(hb.t);
-    el.remove(); hb = null; document.body.classList.remove('noscroll');
+    if (hb) { clearTimeout(hb.t); if (hb.edit) { habSave(); render(); } }
+    el.remove(); hb = null; hbDrag = null; document.body.classList.remove('noscroll');
   }
   function habSet(on) {
-    var d = hb.d, sc = hb.sc;
-    D.log[d] = D.log[d] || {};
-    if (on) D.log[d][sc] = true; else delete D.log[d][sc];
-    if (!Object.keys(D.log[d]).length) delete D.log[d];
+    var me = hb;
+    habChk(hb.d, hb.sc, null); habLog(hb.d, hb.sc, on);
     save(); render();
     if (navigator.vibrate) navigator.vibrate(on ? [15, 40, 25] : 15);
     var tr = $('hb-track');
@@ -1911,27 +1976,37 @@
     tr.querySelector('.hbtxt').textContent = on ? '¡Hecho!' : 'Desmarcado';
     $('hb-knob').innerHTML = on ? TI.check : '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>';
     hb.on = on; hb.lock = true;
-    setTimeout(closeHabit, 750);
+    setTimeout(function () { if (hb === me) closeHabit(); }, 750);
   }
+  /* Deslizar: el círculo grande (sin lista) o cualquier fila de la lista. Un toque no hace nada. */
   var hbDrag = null;
   document.addEventListener('pointerdown', function (e) {
-    var kn = e.target.closest && e.target.closest('#hb-knob'); if (!kn || !hb || hb.lock) return;
-    e.preventDefault();
-    var ed = $('hb-list'); if (ed && document.activeElement === ed) ed.blur();
-    hbDrag = { x: e.clientX, f0: hb.on ? 1 : 0, f: hb.on ? 1 : 0, max: habMax() };
-    try { kn.setPointerCapture(e.pointerId); } catch (x) {}
+    if (!hb || hb.lock || hbDrag || !e.target.closest) return;
+    var kn = e.target.closest('#hb-knob'), it = e.target.closest('.hbit'), el = kn || it; if (!el) return;
+    if (kn) e.preventDefault();
+    var f0 = (it ? it.classList.contains('on') : hb.on) ? 1 : 0;
+    hbDrag = { x: e.clientX, id: e.pointerId, it: it, f0: f0, f: f0, max: it ? it.clientWidth - it.querySelector('.hbik').offsetWidth - 10 : habMax() };
+    if (it) it.classList.add('drag');
+    try { el.setPointerCapture(e.pointerId); } catch (x) {}
   });
   document.addEventListener('pointermove', function (e) {
-    if (!hbDrag) return;
+    if (!hbDrag || e.pointerId !== hbDrag.id) return;
     e.preventDefault();
     hbDrag.f = Math.max(0, Math.min(1, hbDrag.f0 + (e.clientX - hbDrag.x) / (hbDrag.max || 1)));
-    habPos(hbDrag.f);
+    if (hbDrag.it) hbDrag.it.querySelector('.hbik').style.transform = 'translateX(' + ((hbDrag.f - hbDrag.f0) * hbDrag.max) + 'px)';
+    else habPos(hbDrag.f);
   }, { passive: false });
-  function hbEnd() {
-    if (!hbDrag) return;
-    var g = hbDrag; hbDrag = null;
-    if (!hb.on && g.f > 0.82) { habPos(1, true); habSet(true); }
-    else if (hb.on && g.f < 0.18) { habPos(0, true); habSet(false); }
+  function hbEnd(e) {
+    if (!hbDrag || e.pointerId !== hbDrag.id) return;
+    var g = hbDrag, ok = e.type === 'pointerup'; hbDrag = null;
+    if (g.it) { // en la lista basta con pasar de algo más de la mitad del recorrido
+      g.it.classList.remove('drag'); g.it.querySelector('.hbik').style.transform = '';
+      if (ok && !g.f0 && g.f > 0.6) habMark(g.it, true);
+      else if (ok && g.f0 && g.f < 0.4) habMark(g.it, false);
+      return;
+    }
+    if (ok && !hb.on && g.f > 0.82) { habPos(1, true); habSet(true); }
+    else if (ok && hb.on && g.f < 0.18) { habPos(0, true); habSet(false); }
     else habPos(hb.on ? 1 : 0, true);
   }
   document.addEventListener('pointerup', hbEnd);
@@ -1994,7 +2069,7 @@
       mrow({ a: 'nav', view: 'entreno', i: 'heart', c: '#34c759', t: 'Salud (lo anterior)', sub: 'Entrenamiento y recetas' }) + '</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 81</div>';
+    return h + '<div class="ver">Versión 82</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -2540,7 +2615,7 @@
       it('list', '#a56bff', 'Por colocar', 'Lo que no tiene hora y lo que quedó sin hacer. Está encima del horario: mantén pulsado y llévalo a su hora.') +
       it('cal', '#4a9bff', 'Otros días', 'Toca un día de arriba para ver su lista, o el título para abrir el calendario. Los puntos son categorías con tareas pendientes, sin contar las repetidas.') +
       it('bulb', '#f5c518', 'Ideas', 'Apunta una idea y revísala cuando puedas: conviértela en tarea, déjala para más adelante o descártala.') +
-      it('target', '#ff4d4d', 'Progreso', 'La semana, el cuatrimestre y tus objetivos. Un punto rojo en la barra avisa de ideas con más de 7 días o de un objetivo en su fecha límite.') +
+      it('target', '#ff4d4d', 'Progreso', 'La semana, el cuatrimestre y tus objetivos. Un punto rojo en la barra avisa de ideas con más de 7 días o de un objetivo en su fecha límite. Toca una casilla de la semana para marcar tu lista: con más de la mitad, la categoría queda cumplida. La lista se cambia con el lápiz.') +
       it('sliders', '#34c759', 'Guías del día', 'Las líneas de color junto a las horas. Toca la columna de las horas para cambiarlas.');
     openSheet(h + '<div class="actions"><button class="btn primary" data-a="close">Entendido</button></div>', 'tall');
   }
@@ -4422,7 +4497,10 @@
         setQS($('qs-d').value, $('qs-t').value); break;
       case 'wk': ui.weekOff += +el.dataset.n; render(); break;
       case 'cell': openHabit(d, el.dataset.scope); break; // v53: se marca deslizando en su propia pantalla
-      case 'hbclose': closeHabit(); break;
+      case 'hbclose': habOk(); break;
+      case 'hbok': habOk(); break;
+      case 'hbdel': habDel(el); break;
+      case 'hbpen': openHabit(hb.d, hb.sc, true, true); break;
       case 'hbedit': openHabit(C.today(), el.dataset.scope, true); break;
       case 'slot': // tocar un hueco del horario crea una tarea ahí; tocar la columna de las horas abre las guías
         if (ui.sel) { ui.sel = null; render(); break; }
