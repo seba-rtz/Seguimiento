@@ -357,7 +357,7 @@
 
   /* v62: cómo se ve una lista (Agrupar y ordenar) y la lista de Hoy, compartido por la app y el widget:
      así el widget siempre enseña lo mismo y en el mismo orden que la pantalla Hoy. */
-  var VS_DEF = { hoy: { g: 'none', o: 'auto' }, proximos: { g: 'fecha', o: 'auto' }, todo: { g: 'fecha', o: 'auto' }, buzon: { g: 'none', o: 'auto' }, ambito: { g: 'sub', o: 'auto' } };
+  var VS_DEF = { hoy: { g: 'none', o: 'auto' }, proximos: { g: 'fecha', o: 'auto' }, todo: { g: 'fecha', o: 'auto' }, buzon: { g: 'none', o: 'auto' }, ambito: { g: 'estado', o: 'auto' } };
   function listView(data, k) {
     var all = (data.meta && data.meta.vs) || {}, v = all[k] || {}, d = VS_DEF[k] || { g: 'none', o: 'auto' };
     return { g: v.g || d.g, o: (data.meta && data.meta.ordV47 && v.o) || d.o, hd: !!v.hd };
@@ -468,10 +468,12 @@
     // v60: ideas con estado (por revisar / futuro / descartada); las antiguas (ideas de objetivo) pasan a «por revisar»
     (d.ideas || []).forEach(function (x) {
       if (x.st !== 'rev' && x.st !== 'fut' && x.st !== 'desc') x.st = 'rev';
-      str(x, 'sub'); if (x.at != null && !RX_DAY.test(x.at)) delete x.at;
+      if (x.at != null && !RX_DAY.test(x.at)) delete x.at;
       if (x.st === 'fut') { if (x.until == null || (x.until !== '' && !RX_DAY.test(String(x.until)))) x.until = ''; } else { delete x.until; delete x.h; }
     });
+    delete d.meta.subs; // v83: sin subcategorías (el usuario no las usaba); las tareas se quedan en su categoría
     d.tasks.concat(d.goals, d.ideas || []).forEach(function (t) {
+      delete t.sub;
       if (t.id == null) t.id = uid();
       str(t, 'id'); str(t, 'title', 500); str(t, 'scope'); str(t, 'notes', 100000);
       if (t.title == null) t.title = '';

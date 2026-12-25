@@ -397,24 +397,15 @@ body.hasfbar #fab{bottom:calc(134px + var(--sab))}
 .grp.shut{padding-bottom:4px}
 .grp .gch{transition:transform .15s}
 .grp.shut>.gh .gch{transform:rotate(-90deg)}
-.gadd,.sbadd{flex:none;width:30px;height:30px;border-radius:9px;color:var(--muted);font-size:17px;display:flex;align-items:center;justify-content:center}
-.gadd:active,.sbadd:active{background:var(--card2)}
-.sbk{margin:6px 0 2px}
-.sbh{display:flex;align-items:center;gap:8px;padding:7px 6px 7px 8px;border-radius:10px;background:color-mix(in srgb,var(--c) 8%,transparent);border-left:3px solid color-mix(in srgb,var(--c) 60%,transparent);cursor:pointer}
-.sbh .gch{color:var(--muted);font-size:14px;width:14px;text-align:center;transition:transform .15s}
-.sbk.shut .sbh .gch{transform:rotate(-90deg)}
-.sbn{flex:1;min-width:0;font-size:14.5px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sbc{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
-.sbb{padding:2px 0 2px 14px}
-.sbe{color:var(--muted);font-size:13.5px;padding:8px 2px 6px}
-.grp .gbody>.sbe{padding:8px 2px}
+.gadd{flex:none;width:30px;height:30px;border-radius:9px;color:var(--muted);font-size:17px;display:flex;align-items:center;justify-content:center}
+.gadd:active{background:var(--card2)}
 .task .qs{flex:none;width:36px;height:36px;margin:-4px -4px -4px 0;border-radius:10px;color:var(--muted);display:flex;align-items:center;justify-content:center}
 .task .qs svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .task .qs:active{background:var(--card2);color:var(--accent)}
 .qd button small{display:block;font-size:11px;color:var(--muted);margin-top:2px;font-weight:400}
 /* v28: respuesta inmediata al tocar */
-button,.task .body,.gh,.sbh{-webkit-tap-highlight-color:transparent}
-button:active,.gh:active,.sbh:active{opacity:.62}
+button,.task .body,.gh{-webkit-tap-highlight-color:transparent}
+button:active,.gh:active{opacity:.62}
 .task .body:active{opacity:.7}
 #nav button:active{opacity:.5}
 #sheet:not(.hidden) .panel{animation:sheetIn .2s cubic-bezier(.2,.8,.3,1)}
@@ -464,7 +455,7 @@ button:active,.gh:active,.sbh:active{opacity:.62}
 .frw.act.danger .fic{color:#ff6b6b;background:rgba(255,107,107,.12)}
 /* selector Ámbito › Subcategoría */
 .wtree{display:flex;flex-direction:column;padding-top:2px}
-.wsc,.wsb,.wnew{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border-radius:10px}
+.wsc,.wsb{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border-radius:10px}
 .wsc{padding:10px 8px;font-weight:600;font-size:15.5px;margin-top:4px}
 .wsc .sw{width:11px;height:11px}
 .wsb{padding:8px 8px 8px 30px;font-size:15px}
@@ -473,24 +464,11 @@ button:active,.gh:active,.sbh:active{opacity:.62}
 .wsc span,.wsb span:not(.wtg){flex:1;min-width:0}
 .wsc.on,.wsb.on{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
 .wsc .ck,.wsb .ck{flex:none;color:var(--accent)}
-.wnew{padding:7px 8px 7px 30px;color:var(--muted);font-size:13.5px}
 .wedit{display:flex;align-items:center;gap:8px;margin:10px 4px 2px;color:var(--muted);font-size:13.5px}
-.wedit svg,.seb svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.wedit svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 /* editor de subcategorías */
-.sedit{background:var(--card2);border-radius:16px;padding:4px 12px 8px}
-.serow{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
-.serow:first-child{border-top:0}
-.serow.arch .sen b{opacity:.55}
-.sen{flex:1;min-width:0}
-.sen b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sen small{color:var(--muted);font-size:12.5px}
-.seb{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 6px;border-radius:9px;color:var(--muted);font-size:10.5px;min-width:46px}
-.seb.danger{color:#ff6b6b}
-.sedit .wnew{padding:10px 0 4px;color:var(--accent);font-size:14.5px}
 .panel.tall.form2 .tk-notesbtn .np{display:block}
 .panel.tall.form2 .tk-notesbtn .npv{flex:none;max-height:112px;overflow-y:auto}
-.grp.amb{padding:6px 8px 8px}
-.grp.amb .gbody{background:none;padding:0 2px}
 /* v31: Gestor (dinero) */
 .mintro b{font-size:18px}
 .mintro p{color:var(--muted);font-size:14.5px;line-height:1.45;margin:8px 0}
@@ -745,8 +723,6 @@ html.th-negro{--bg:#000;--card:#141416;--card2:#202024;--line:#28282e;--bar:#0b0
 .pmi span{flex:1;min-width:0}
 .pmi small{color:var(--muted);font-size:13px}
 .pmi .sw{width:18px;height:18px;border-radius:50%;flex:none;margin:0 1px}
-.pmi.sub{padding:9px 12px 9px 44px;font-size:15px;color:#d8d8de}
-.pmi.sub .sd{width:7px;height:7px;border-radius:50%;background:var(--c);flex:none;opacity:.8}
 .pmi .ck{flex:none;color:var(--accent);display:flex}
 .pmi .ck svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .pmi.danger{color:#ff6b6b}
@@ -815,7 +791,6 @@ html.th-negro{--bg:#000;--card:#141416;--card2:#202024;--line:#28282e;--bar:#0b0
 .whdots{font-size:20px;color:#fff;width:8px;text-align:center}
 .task .tpin{display:inline-flex;vertical-align:-2px;margin-right:4px;color:var(--accent)}
 .task .tpin svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-.grp .gbody>.sg.loose{padding-bottom:4px;margin-bottom:2px}
 /* v53: pantalla de un hábito (deslizar para marcar) */
 #habit{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;color:#fff;background:color-mix(in srgb,var(--c) 74%,#fff);animation:hbIn .22s ease;
   padding:calc(var(--sat) + 10px) 20px calc(var(--sab) + 26px)}
@@ -844,9 +819,7 @@ html.th-negro{--bg:#000;--card:#141416;--card2:#202024;--line:#28282e;--bar:#0b0
 .mhero .msep+.bud{border-top:0;margin-top:4px}
 /* v54: menú de ámbitos desplegable y sin arrastrar el fondo */
 .pmenu,#sheet .panel,.whc{overscroll-behavior:contain}
-.pmi .pmch{flex:none;color:var(--muted);font-size:20px;line-height:1;transition:transform .15s;margin-left:2px}
-.pmi .pmch.open{transform:rotate(90deg)}
-.pmi.cur>span:not(.ck):not(.pmch){font-weight:600}
+.pmi.cur>span:not(.ck){font-weight:600}
 /* v55 */
 input:focus,select:focus,textarea:focus,[contenteditable]:focus{outline:none}
 input:focus,select:focus{border-color:var(--accent)}

@@ -1,5 +1,5 @@
 /* Seguimiento · interfaz. Índice:
-   1. Estado y utilidades · 2. Pintar la pantalla y hoja inferior · 3. Listas de tareas y subcategorías
+   1. Estado y utilidades · 2. Pintar la pantalla y hoja inferior · 3. Listas de tareas
    4. Formulario de tarea, notas y mover · 5. Objetivos e ideas
    6. Ajustes (cuenta, calendarios, avisos, zonas, copia, personalización, bienvenida) · 7. Enfoque · 8. Gestor
    9. Eventos y arranque · 10. Entreno (antes de la 9). La lógica sin pantalla está en core.js (tareas y fechas), money.js (dinero) y sync.js (nube). */
@@ -34,7 +34,7 @@
   function findTask(id) { return byId(D.tasks, id) || undefined; }
   function goalById(id) { return byId(D.goals, id); }
   function inboxTasks() { return D.tasks.filter(function (t) { return !t.deleted && !t.date && !C.getState(t); }); } // Ideas › Activas: tareas sin fecha y sin hacer
-  /* v60: Ideas. Cada idea: { id, title, created, scope?, sub?, st: 'rev' (por revisar) | 'fut' (futuro) | 'desc' (descartada), at: día en que entró en ese estado,
+  /* v60: Ideas. Cada idea: { id, title, created, scope?, st: 'rev' (por revisar) | 'fut' (futuro) | 'desc' (descartada), at: día en que entró en ese estado,
      h y until (futuro: meses y día en que vuelve sola a «Por revisar»; until '' = más de un año, no vuelve) }. Al pasarla a «Activa» se convierte en una tarea sin fecha.
      No se escribe nada solo: una idea de futuro cuyo día ya llegó se MUESTRA en «Por revisar» hasta que la toques. */
   var IDEA_V60 = '2026-12-04';
@@ -150,7 +150,7 @@
       if (TABS.indexOf(v) >= 0) ui.stack = [];
       else if (v !== ui.view) { ui.stack = (ui.stack || []).filter(function (x) { return x !== v; }); if (ui.view) ui.stack.push(ui.view); }
     }
-    if (v === 'buzon') ui.iblk = {}; if (v === 'hoy') { ui.hoyDate = null; ui.hoyCal = 0; ui.hoyV = 0; ui.wkOff = 0; ui.sel = null; } $('main').scrollTop = 0; // v81: tocar «Día» es como abrir la app: hoy, en la hora actual
+    if (v === 'buzon') ui.iblk = {}; if (v === 'hoy') { ui.hoyDate = null; ui.hoyCal = 0; ui.wkOff = 0; ui.sel = null; } $('main').scrollTop = 0; // v81: tocar «Día» es como abrir la app: hoy, en la hora actual
       if (v === 'entreno') ui.gymProg = false; ui.view = v; ui.tlScroll = true; render(); }
   /* ---------- Hoja inferior ---------- */
   // La hoja se ajusta a la parte visible de la pantalla (si sale el teclado del iPhone, queda encima de él).
@@ -170,59 +170,7 @@
   }
   function closeSheet() { closeNotes(true); var s = $('sheet'); s.classList.add('hidden'); s.innerHTML = ''; s.style.top = s.style.height = s.style.bottom = ''; form = null; }
 
-  /* ============ 3. LISTAS DE TAREAS Y SUBCATEGORÍAS ============ */
-  /* ---------- Subcategorías (dentro de cada ámbito; las crea el usuario; D.meta.subs) ---------- */
-  function subsOf(scope) { return (D.meta.subs || []).filter(function (x) { return x.scope === scope; }); }
-  function subById(id) { return id ? (D.meta.subs || []).filter(function (x) { return x.id === id; })[0] || null : null; }
-  function addSub(scope, name) {
-    name = String(name || '').trim().slice(0, 40);
-    if (!name) return null;
-    var ex = subsOf(scope).filter(function (x) { return x.name.toLowerCase() === name.toLowerCase(); })[0];
-    if (ex) { if (ex.archived) { ex.archived = false; save(); } return ex; }
-    D.meta.subs = D.meta.subs || [];
-    var n = { id: C.uid(), scope: scope, name: name };
-    D.meta.subs.push(n); save();
-    return n;
-  }
-  /* ---------- Editar subcategorías (renombrar, ocultar, borrar) ---------- */
-  function subEditor(scope) {
-    var sc = C.scopeById(scope), subs = subsOf(scope);
-    var h = '<div class="sedit" style="--c:' + sc.color + '">';
-    if (!subs.length) h += '<div class="note" style="margin:6px 2px 10px">' + esc(sc.name) + ' aún no tiene subcategorías.</div>';
-    subs.forEach(function (x) {
-      var n = D.tasks.filter(function (t) { return !t.deleted && t.sub === x.id; }).length;
-      h += '<div class="serow' + (x.archived ? ' arch' : '') + '"><span class="wtg">' + FI.tag + '</span><div class="sen"><b>' + esc(x.name) + '</b><small>' + (n === 1 ? '1 tarea' : n + ' tareas') + (x.archived ? ' · oculta al crear tareas' : '') + '</small></div>' +
-        '<button class="seb" data-a="subren" data-id="' + esc(x.id) + '" aria-label="Renombrar">' + FI.edit + '<span>Nombre</span></button>' +
-        '<button class="seb" data-a="subarch" data-id="' + esc(x.id) + '" aria-label="' + (x.archived ? 'Mostrar' : 'Ocultar') + '">' + (x.archived ? FI.eye : FI.eyeoff) + '<span>' + (x.archived ? 'Mostrar' : 'Ocultar') + '</span></button>' +
-        '<button class="seb danger" data-a="subdel" data-id="' + esc(x.id) + '" aria-label="Borrar">' + FI.trash + '<span>Borrar</span></button></div>';
-    });
-    return h + '<button class="wnew" data-a="subadd">＋ Nueva subcategoría en ' + esc(sc.name) + '</button></div>';
-  }
-  var subBack = null; // si se abrió desde el formulario, volver a él al cerrar
-  function openSubs(scope) {
-    if (scope) ui.subScope = scope;
-    var s = ui.subScope || ui.scope;
-    var h = '<div class="tkh"><button class="tkx" data-a="subsback">' + (subBack ? '‹ Volver' : 'Cerrar') + '</button><b>Subcategorías</b><span style="width:70px"></span></div>' +
-      '<div class="chips" style="margin:2px 0 12px">' + C.SCOPES.map(function (x) {
-        return '<button class="chip sc ' + (x.id === s ? 'on' : '') + '" style="--c:' + x.color + '" data-a="subscope" data-v="' + x.id + '"><span class="sw"></span>' + x.name + '</button>'; }).join('') + '</div>' +
-      subEditor(s) +
-      '<div class="note" style="margin:12px 2px 0">«Ocultar» la quita de la lista al crear tareas, pero sus tareas la conservan. «Borrar» no borra las tareas: pasan a «sin subcategoría».</div>';
-    openSheet(h);
-  }
-  function subAction(a, id) {
-    var x = subById(id);
-    if (a === 'subadd') { addSub(ui.subScope || ui.scope, prompt('Nombre de la nueva subcategoría')); }
-    else if (a === 'subren' && x) { var nn = String(prompt('Nuevo nombre', x.name) || '').trim().slice(0, 40); if (nn) { x.name = nn; save(); } }
-    else if (a === 'subarch' && x) { x.archived = !x.archived; save(); }
-    else if (a === 'subdel' && x) {
-      var n = D.tasks.filter(function (t) { return t.sub === x.id; }).length;
-      if (!confirm('¿Borrar la subcategoría «' + x.name + '»? ' + (n ? 'Sus ' + n + ' tareas no se borran: pasan a «Sin subcategoría».' : ''))) return;
-      D.tasks.forEach(function (t) { if (t.sub === x.id) t.sub = null; });
-      ideasAll().forEach(function (t) { if (t.sub === x.id) delete t.sub; });
-      D.meta.subs = D.meta.subs.filter(function (y) { return y.id !== x.id; }); save();
-    }
-    render(); openSubs();
-  }
+  /* ============ 3. LISTAS DE TAREAS ============ */
   /* ---------- Filas ---------- */
   // «L, X, V», «De lunes a viernes», «Fines de semana», «Todos los días»
   function daysText(ds) {
@@ -290,14 +238,14 @@
     t.notes = notesHtml(box.innerHTML);
     if (t.cl) Object.keys(t.cl).forEach(function (d) { t.cl[d] = t.cl[d].map(function (i) { return order.indexOf(i); }).filter(function (i) { return i >= 0; }); });
   }
-  function taskRow(t, d, showDate, inbox, noSub, noScope, extra) {
+  function taskRow(t, d, showDate, inbox, noScope, extra) {
     var sc = C.scopeById(t.scope), st = C.getState(t, d || t.date);
     var dots = '';
     for (var i = 0; i < (t.priority || 0); i++) dots += '<i></i>';
     var meta = [];
     if (showDate && d) meta.push(extra ? 'desde ' + shortDate(d) + ' · ' + extra : shortDate(d));
     if (t.time) meta.push(t.end ? t.time + '–' + t.end : t.time);
-    if (!inbox) { var sb = noSub ? null : subById(t.sub); if (!noScope) meta.push(sc.name + (sb ? ' › ' + sb.name : '')); else if (sb) meta.push(sb.name); }
+    if (!inbox && !noScope) meta.push(sc.name);
     if (t.rec) meta.push('↻ ' + recLabel(t.rec));
     if (t.rec && t.mv && d) { var og = C.origOf(t, d); if (og && og !== d) meta.push('movida del ' + shortDate(og)); }
     var mark = st === 'done' ? '✓' : st === 'wontdo' ? '✕' : '';
@@ -322,13 +270,13 @@
   }
   function list(items, showDate, empty) {
     if (!items.length) return empty ? '<div class="empty">' + empty + '</div>' : '';
-    return doneLast(items).map(function (x) { return taskRow(x.t, x.d, showDate, false, false, false, x.n > 1 ? x.n + ' días' : ''); }).join('');
+    return doneLast(items).map(function (x) { return taskRow(x.t, x.d, showDate, false, false, x.n > 1 ? x.n + ' días' : ''); }).join('');
   }
 
   /* ---------- Agrupar y ordenar (cada lista recuerda el suyo; lo que arrastras manda) ---------- */
-  var VS_DEF = { hoy: { g: 'none', o: 'auto' }, proximos: { g: 'fecha', o: 'auto' }, todo: { g: 'fecha', o: 'auto' }, buzon: { o: 'auto' }, ambito: { g: 'sub', o: 'auto' } };
-  var VS_G = { hoy: ['none', 'ambito', 'prioridad'], proximos: ['fecha', 'ambito', 'prioridad', 'none'], todo: ['fecha', 'ambito', 'prioridad', 'none'], ambito: ['sub', 'estado'] };
-  var G_NAME = { none: 'Ninguno', fecha: 'Fecha', ambito: 'Ámbito', prioridad: 'Prioridad', sub: 'Subcategoría', estado: 'Atrasadas / con fecha / sin fecha' };
+  var VS_DEF = { hoy: { g: 'none', o: 'auto' }, proximos: { g: 'fecha', o: 'auto' }, todo: { g: 'fecha', o: 'auto' }, buzon: { o: 'auto' }, ambito: { g: 'estado', o: 'auto' } };
+  var VS_G = { hoy: ['none', 'ambito', 'prioridad'], proximos: ['fecha', 'ambito', 'prioridad', 'none'], todo: ['fecha', 'ambito', 'prioridad', 'none'] };
+  var G_NAME = { none: 'Ninguno', fecha: 'Fecha', ambito: 'Ámbito', prioridad: 'Prioridad' };
   var O_LIST = [['auto', 'Ámbito y prioridad'], ['prioridad', 'Prioridad'], ['hora', 'Fecha y hora'], ['titulo', 'Título'], ['creacion', 'Más nuevas']];
   function vs(k) {
     D.meta.vs = D.meta.vs || {};
@@ -470,7 +418,7 @@
     return { un: U, bk: B, dn: dn };
   }
   function lateTxt(d) { var n = C.diffDays(d, C.today()); return n === 1 ? 'De ayer' : 'Del ' + shortDate(d); }
-  function subTxt(t) { var sb = subById(t.sub); return esc(C.scopeById(t.scope).name) + (sb && sb.scope === t.scope ? ' › ' + esc(sb.name) : ''); }
+  function subTxt(t) { return esc(C.scopeById(t.scope).name); }
   function unRow(x) {
     var t = x.t;
     return '<div class="ut' + (x.st ? ' dn' : '') + '" data-bk="' + esc(t.id) + '" data-date="' + x.d + '" data-a="edit" data-id="' + esc(t.id) + '" style="' + cvar(C.scopeById(t.scope)) + '"><button class="ck" data-a="toggle" data-id="' + esc(t.id) + '" data-date="' + x.d + '" aria-label="Completar"></button>' +
@@ -511,6 +459,8 @@
     return '<div id="up" class="' + (h ? 'has' : '') + '">' + h + '</div>';
   }
   // Un día que no es hoy: lista de ese día, con lo del calendario en su sitio
+  // v83: Lista u Horario se queda como lo dejaste al pasar de un día a otro (y al volver a abrir la app), en este dispositivo
+  try { ui.hoyV = localStorage.getItem('seguimiento.dayv') ? 1 : 0; } catch (x) {}
   function dayList(d, I) {
     var L = I.un.concat(I.dn).map(function (x) { return { x: x, s: -1 }; }).concat(I.bk.map(function (x) { return { x: x, s: x.s, e: x.e }; }));
     gOn(d).forEach(function (ev) { if (ev.allDay) L.push({ g: ev, s: -2 }); else { var m = gMins(ev, d); L.push({ g: ev, s: m[0], e: m[1] }); } });
@@ -712,17 +662,6 @@
   // La línea de la hora avanza sola mientras miras el día
   setInterval(function () { if (ui.view === 'hoy' && !dd && !drag && !document.hidden && $('sheet').classList.contains('hidden')) render(); }, 30000);
 
-  // Subcategorías plegables (en la lista de una categoría)
-  var inbOpen = {};
-  function isOpen(key, def) { return key in inbOpen ? inbOpen[key] : !!def; }
-  function setOpen(key, on) { inbOpen[key] = on; }
-  function subBlock(scope, sub, items, row) {
-    var key = 's:' + (sub ? sub.id : scope + ':none'), open = isOpen(key, items.length > 0);
-    return '<div class="sbk' + (open ? '' : ' shut') + '"><div class="sbh" data-a="grp" data-s="' + key + '" data-def="' + (items.length ? 1 : 0) + '"><span class="gch">⌄</span>' +
-      '<span class="sbn">' + esc(sub ? sub.name : 'Sin subcategoría') + (sub && sub.archived ? ' (archivada)' : '') + '</span><span class="sbc">' + items.length + '</span>' +
-      '<button class="sbadd" data-a="sbadd" data-scope="' + esc(scope) + '" data-sub="' + (sub ? esc(sub.id) : '') + '" aria-label="Añadir tarea aquí">＋</button></div>' +
-      (open ? '<div class="sbb">' + (items.length ? '<div class="sg">' + items.map(row).join('') + '</div>' : '<div class="sbe">Sin tareas. Pulsa ＋ para añadir una.</div>') + '</div>' : '') + '</div>';
-  }
   /* ---------- v60: Ideas (antes Buzón): Por revisar · Activas (tareas sin fecha) · Futuro · Descartadas ---------- */
   var IC_OK = '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>';
   var IC_CLK = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
@@ -779,12 +718,11 @@
   }
 
   /* Vista de un ámbito: TODAS sus tareas (con fecha, sin fecha, hechas…) con buscador y filtros. */
-  function ambF() { ui.af = ui.af || { q: '', st: 'pend', fd: 'all', sub: '' }; return ui.af; }
+  function ambF() { ui.af = ui.af || { q: '', st: 'pend', fd: 'all' }; return ui.af; }
   function ambItems() {
     var f = ambF(), td = C.today(), q = f.q.trim().toLowerCase(), out = [];
     D.tasks.forEach(function (t) {
       if (t.deleted || t.scope !== ui.scope) return;
-      if (f.sub && (f.sub === '-' ? subById(t.sub) : t.sub !== f.sub)) return;
       if (q && (t.title + ' ' + plain(t.notes)).toLowerCase().indexOf(q) < 0) return;
       var d = t.date || null, st = '';
       if (t.rec) { d = C.nextOccurrence(t, td) || t.date; }
@@ -808,21 +746,7 @@
     if (ao !== 'auto') { late = sortList(late, ao); next = sortList(next, ao); none = sortList(none, ao); }
     late = C.layer(late); next = C.layer(next); none = C.layer(none);
     done.sort(function (a, b) { return (b.d || '') < (a.d || '') ? -1 : (b.d || '') > (a.d || '') ? 1 : 0; });
-    var row = function (x) { return taskRow(x.t, x.d, true, false, false, true); };
-    // Agrupada por subcategoría (todas, también las vacías), con las hechas al final de cada una
-    var subs = subsOf(ui.scope);
-    if (vs('ambito').g === 'sub' && subs.length && !ambF().sub) {
-      var ordered = late.concat(next, none, done), rowS = function (x) { return taskRow(x.t, x.d, true, false, true, true); }, hs = '';
-      var loose = ordered.filter(function (x) { var sb = subById(x.t.sub); return !sb || sb.scope !== ui.scope; });
-      if (loose.length) hs += '<div class="sg loose">' + loose.map(rowS).join('') + '</div>'; // v53: sin subcategoría, primero y sueltas
-      subs.forEach(function (sb) {
-        var its = ordered.filter(function (x) { return x.t.sub === sb.id; });
-        if (sb.archived && !its.length) return;
-        hs += subBlock(ui.scope, sb, its, rowS);
-      });
-      return '<div class="grp amb" style="--c:' + C.scopeById(ui.scope).color + '"><div class="gbody">' + hs + '</div></div>' +
-        (ambF().q && !items.length ? '<div class="empty">No hay tareas que coincidan con «' + esc(ambF().q) + '».</div>' : '');
-    }
+    var row = function (x) { return taskRow(x.t, x.d, true, false, true); };
     if (late.length) h += '<div class="sec">Atrasadas · ' + late.length + '</div>' + late.map(row).join('');
     if (next.length) h += '<div class="sec">Con fecha · ' + next.length + '</div>' + next.map(row).join('');
     if (none.length) h += '<div class="sec">Sin fecha · ' + none.length + '</div>' + none.map(row).join('');
@@ -831,7 +755,7 @@
   }
   function fchip(k, v, label, cur) { return '<button class="chip' + (cur === v ? ' on' : '') + '" data-a="af" data-k="' + k + '" data-v="' + esc(v) + '">' + label + '</button>'; }
   function viewAmbito() {
-    var sc = C.scopeById(ui.scope), f = ambF(), subs = subsOf(ui.scope);
+    var sc = C.scopeById(ui.scope), f = ambF();
     var n = D.tasks.filter(function (t) { return !t.deleted && t.scope === ui.scope; }).length;
     setTop(sc.name, n === 1 ? '1 tarea en total' : n + ' tareas en total');
     var h = '<div class="chips" style="margin:4px 2px 10px">';
@@ -842,10 +766,6 @@
     h += '<div class="seg sm">' + [['pend', 'Pendientes'], ['done', 'Hechas'], ['all', 'Todas']].map(function (o) {
       return '<button class="' + (f.st === o[0] ? 'on' : '') + '" data-a="af" data-k="st" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
     h += '<div class="chips fl">' + fchip('fd', 'all', 'Con y sin fecha', f.fd) + fchip('fd', 'dated', 'Con fecha', f.fd) + fchip('fd', 'undated', 'Sin fecha', f.fd) + '</div>';
-    if (vs('ambito').g === 'sub' && subs.length) f.sub = '';
-    if (vs('ambito').g === 'sub' && subs.length) h += '<div class="chips fl"><button class="chip" data-a="subman" data-v="' + esc(ui.scope) + '">✎ Editar subcategorías</button></div>';
-    else h += '<div class="chips fl">' + fchip('sub', '', 'Todas las subcategorías', f.sub) + subs.map(function (x) { return fchip('sub', x.id, esc(x.name), f.sub); }).join('') +
-      (subs.length ? fchip('sub', '-', 'Sin subcategoría', f.sub) : '') + '<button class="chip" data-a="subman" data-v="' + esc(ui.scope) + '">✎ Editar subcategorías</button></div>';
     return h + '<div id="amb-res">' + ambResults() + '</div>';
   }
 
@@ -1038,7 +958,6 @@
       id: id, mode: t ? 'edit' : 'new', ctx: ctxDate || (t && t.date) || null,
       // v81: una tarea nueva trae la categoría de la guía de esa hora o la última que usaste (se cambia en la barra)
       scope: t ? t.scope : (preset && preset.scope) || (ui.view === 'ambito' ? ui.scope : ui.lastScope),
-      sub: t ? (subById(t.sub) ? t.sub : '') : (preset && preset.sub) || '',
       priority: t ? (t.priority || 0) : 0, top: !!(t && t.top),
       date: date || null, time: t ? (h0 ? hm(h0.s) : null) : ((preset && preset.time) || null), dur: t ? C.durOf(t, ctxDate) : 30,
       notes: t && t.notes ? t.notes : '',
@@ -1126,7 +1045,7 @@
   /* Ideas con la misma ficha. La fecha, la hora y la prioridad que le pongas se guardan con ella hasta que la conviertas en tarea. */
   function openIdea(id) {
     var x = byId(ideasAll(), id); if (!x) return;
-    form = { ideaId: id, id: null, mode: 'edit', ctx: null, scope: x.scope || null, sub: subById(x.sub) ? x.sub : '', priority: x.priority || 0, top: false, date: x.date || null, time: x.time || null, dur: x.dur || 30,
+    form = { ideaId: id, id: null, mode: 'edit', ctx: null, scope: x.scope || null, priority: x.priority || 0, top: false, date: x.date || null, time: x.time || null, dur: x.dur || 30,
       notes: x.notes || '', recType: '', days: [], n: 2, unit: 'd', rem: x.rem || null, calMonth: null, title: x.title, clNew: null };
     form.date0 = form.date; form.time0 = form.time; form.dur0 = form.dur;
     drawForm();
@@ -1135,7 +1054,7 @@
     var x = clTask(), el = $('f-title'); if (!x) return;
     var before = JSON.stringify(x), put = function (k, v) { if (v) x[k] = v; else delete x[k]; };
     if (el && el.value.trim()) x.title = el.value.trim().slice(0, 500);
-    put('scope', form.scope); put('sub', form.sub && subById(form.sub) && subById(form.sub).scope === form.scope ? form.sub : null);
+    put('scope', form.scope);
     put('priority', form.priority); put('date', form.date); put('time', form.time); put('rem', form.rem); put('notes', form.notes && form.notes.trim() ? form.notes : null);
     if (JSON.stringify(x) !== before) save();
   }
@@ -1143,7 +1062,7 @@
     flushCl(); flushDesc(); saveIdea();
     var x = clTask(); if (!x) return;
     if (!form.scope) { var b = document.querySelector('.dwhere'); if (b) { b.classList.remove('need'); void b.offsetWidth; b.classList.add('need'); openMenu('where', b); } return; }
-    var rec = formRec(), t = { id: C.uid(), created: Date.now(), title: x.title, scope: form.scope, sub: x.sub || null, priority: form.priority || 0, date: form.date || null, time: form.date ? form.time || null : null, end: null, dur: 30, rec: form.date ? rec : null }, keep = JSON.stringify(x);
+    var rec = formRec(), t = { id: C.uid(), created: Date.now(), title: x.title, scope: form.scope, priority: form.priority || 0, date: form.date || null, time: form.date ? form.time || null : null, end: null, dur: 30, rec: form.date ? rec : null }, keep = JSON.stringify(x);
     if (t.time) t.end = hm(Math.min(mins(t.time) + 30, 1439));
     if (x.notes) t.notes = x.notes; if (form.rem) t.rem = form.rem;
     D.tasks.push(t); D.ideas = ideasAll().filter(function (y) { return y !== x; });
@@ -1164,17 +1083,17 @@
   }
   function updSend() { var b = document.querySelector('.csend'), x = $('f-title'); if (b && x) b.classList.toggle('off', !x.value.trim() || !form.scope); }
   function barHtml() {
-    var sc = C.scopeById(form.scope), sb = subById(form.sub), w = shortWhen();
+    var sc = C.scopeById(form.scope), w = shortWhen();
     return '<button class="ctbb' + (form.date || form.recType ? ' on' : '') + '" data-a="frow" data-v="date" aria-label="Fecha">' + TI.cal + (w ? '<span>' + esc(w) + '</span>' : '') + '</button>' +
       '<button class="ctbb" data-a="pm" data-v="prio" aria-label="Prioridad">' + flagSvg(form.priority) + '</button>' +
-      (form.scope ? '<button class="ctbb sc cwhere" data-a="pm" data-v="where" aria-label="Categoría"><i class="sw" style="background:' + sc.color + '"></i><span>' + esc(sb ? sb.name : sc.name) + '</span></button>' :
+      (form.scope ? '<button class="ctbb sc cwhere" data-a="pm" data-v="where" aria-label="Categoría"><i class="sw" style="background:' + sc.color + '"></i><span>' + esc(sc.name) + '</span></button>' :
         '<button class="ctbb sc none cwhere" data-a="pm" data-v="where" aria-label="Categoría"><i class="sw"></i><span>Categoría</span></button>') +
       '<button class="csend" data-a="savetask" aria-label="Añadir">' + TI.send + '</button>';
   }
   function headHtml() {
-    var sc = form.scope ? C.scopeById(form.scope) : { name: 'Elige categoría', color: '#636366' }, sb = subById(form.sub);
+    var sc = form.scope ? C.scopeById(form.scope) : { name: 'Elige categoría', color: '#636366' };
     return '<button class="rb" data-a="tkback" aria-label="Volver">' + TI.back + '</button>' +
-      '<button class="dwhere" data-a="pm" data-v="where"><i class="sw" style="background:' + sc.color + '"></i><span>' + esc(sc.name) + (sb ? ' › ' + esc(sb.name) : '') + '</span>' + TI.updown + '</button>' +
+      '<button class="dwhere" data-a="pm" data-v="where"><i class="sw" style="background:' + sc.color + '"></i><span>' + esc(sc.name) + '</span>' + TI.updown + '</button>' +
       (form.top ? '<span class="dpin" aria-label="Fijada arriba">' + TI.pin + '</span>' : '') +
       '<div class="rgrp"><button data-a="pm" data-v="prio" aria-label="Prioridad">' + flagSvg(form.priority) + '</button><button data-a="pm" data-v="more" aria-label="Más opciones">' + TI.more + '</button></div>';
   }
@@ -1305,17 +1224,9 @@
     if (k === 'prio') {
       [3, 2, 1, 0].forEach(function (p) { h += '<button class="pmi" data-a="pmprio" data-v="' + p + '">' + flagSvg(p) + '<span>' + PRIO_TXT[p] + '</span>' + ((form.priority || 0) === p ? ck : '') + '</button>'; });
     } else if (k === 'where') {
-      // v54: solo los ámbitos; las subcategorías salen debajo del ámbito que tocas (el de la tarea, al abrir)
-      if (form.wx == null) form.wx = form.scope;
       C.SCOPES.forEach(function (s) {
-        var subs = subsOf(s.id).filter(function (x) { return !x.archived || x.id === form.sub; }), ex = form.wx === s.id && subs.length;
-        h += '<button class="pmi' + (form.scope === s.id ? ' cur' : '') + '" data-a="pmwhere" data-v="' + s.id + '|"><i class="sw" style="background:' + s.color + '"></i><span>' + esc(s.name) + '</span>' +
-          (form.scope === s.id && !form.sub ? ck : '') + (subs.length ? '<span class="pmch' + (ex ? ' open' : '') + '">›</span>' : '') + '</button>';
-        if (ex) subs.forEach(function (x) {
-          h += '<button class="pmi sub" data-a="pmwhere" data-v="' + s.id + '|' + esc(x.id) + '" style="--c:' + s.color + '"><i class="sd"></i><span>' + esc(x.name) + '</span>' + (form.sub === x.id ? ck : '') + '</button>';
-        });
+        h += '<button class="pmi' + (form.scope === s.id ? ' cur' : '') + '" data-a="pmwhere" data-v="' + s.id + '"><i class="sw" style="background:' + s.color + '"></i><span>' + esc(s.name) + '</span>' + (form.scope === s.id ? ck : '') + '</button>';
       });
-      if (form.scope) h += '<div class="pmsep"></div><button class="pmi muted" data-a="subman" data-v="' + esc(form.scope) + '">' + FI.edit + '<span>Crear o editar subcategorías</span></button>';
     } else if (form.ideaId) {
       h += '<button class="pmi" data-a="tknotes">' + TI.note + '<span>Escribir en grande</span></button><button class="pmi danger" data-a="ideadel">' + FI.trash + '<span>Eliminar para siempre</span></button>';
     } else {
@@ -1522,7 +1433,7 @@
     // v52: si cambia de día, de ámbito o de prioridad, vuelve a su sitio normal (lo demás movido a mano no se toca)
     if (!isNew && (t.date !== date || t.scope !== form.scope || (t.priority || 0) !== (form.priority || 0) || !!t.top !== !!form.top)) C.unpin(D, t);
     if (form.top) t.top = true; else delete t.top; // v53: fijada arriba
-    t.title = title; t.scope = form.scope; t.sub = (subById(form.sub) && subById(form.sub).scope === form.scope) ? form.sub : null; t.priority = form.priority; t.date = date; t.rec = rec;
+    t.title = title; t.scope = form.scope; t.priority = form.priority; t.date = date; t.rec = rec;
     // v81: en una repetida, si no tocas la hora ni la duración, se quedan las de la serie (lo cambiado un día suelto no la cambia)
     if (isNew || !wasRec || !rec || form.time !== form.time0 || form.dur !== form.dur0) {
       t.time = time; t.end = end; t.dur = form.dur || 30;
@@ -2069,7 +1980,7 @@
       mrow({ a: 'nav', view: 'entreno', i: 'heart', c: '#34c759', t: 'Salud (lo anterior)', sub: 'Entrenamiento y recetas' }) + '</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 82</div>';
+    return h + '<div class="ver">Versión 83</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -2508,7 +2419,7 @@
     C.SCOPES.forEach(function (s, i) {
       var n = scopeUse(s.id);
       h += '<button class="mr" data-a="pscope" data-id="' + esc(s.id) + '"><span class="mic" style="--c:' + s.color + '"><i class="sdot"></i></span><span class="mt"><b>' + esc(s.name) + '</b><small>' +
-        (n ? n + (n === 1 ? ' tarea u objetivo' : ' tareas y objetivos') : 'Sin tareas') + ((subsOf(s.id).length) ? ' · ' + subsOf(s.id).length + ' subcategorías' : '') + '</small></span><span class="chev">›</span></button>';
+        (n ? n + (n === 1 ? ' tarea u objetivo' : ' tareas y objetivos') : 'Sin tareas') + '</small></span><span class="chev">›</span></button>';
     });
     h += '</div>';
     if (C.SCOPES.length < C.MAX_SCOPES) h += '<button class="btn block" data-a="pscopenew">＋ Nuevo ámbito</button>';
@@ -2522,8 +2433,7 @@
     var h = '<h2>' + (s ? 'Editar ámbito' : 'Nuevo ámbito') + '</h2><div class="lbl" style="margin-top:0">Nombre</div><input id="ps-name" maxlength="24" value="' + (s ? esc(s.name) : '') + '" placeholder="Por ejemplo: Trabajo">' +
       '<div class="lbl">Color</div><div id="ps-col">' + swatches(form.color, 'pscol') + '</div>';
     if (s) {
-      h += '<div class="lbl">Posición</div><div class="row"><button class="btn" style="flex:1" data-a="pscopemv" data-v="-1"' + (i === 0 ? ' disabled' : '') + '>↑ Subir</button><button class="btn" style="flex:1" data-a="pscopemv" data-v="1"' + (i === C.SCOPES.length - 1 ? ' disabled' : '') + '>↓ Bajar</button></div>' +
-        '<button class="btn block" data-a="pscopesubs" style="margin-top:10px">Subcategorías' + (subsOf(id).length ? ' (' + subsOf(id).length + ')' : '') + '</button>';
+      h += '<div class="lbl">Posición</div><div class="row"><button class="btn" style="flex:1" data-a="pscopemv" data-v="-1"' + (i === 0 ? ' disabled' : '') + '>↑ Subir</button><button class="btn" style="flex:1" data-a="pscopemv" data-v="1"' + (i === C.SCOPES.length - 1 ? ' disabled' : '') + '>↓ Bajar</button></div>';
     }
     h += '<div class="note" id="ps-msg" style="color:#ff6b6b"></div><div class="actions"><button class="btn primary" data-a="pscopesave">' + (s ? 'Guardar' : 'Añadir') + '</button><button class="btn" data-a="pscopes">Cancelar</button>' +
       (s && C.SCOPES.length > 1 ? '<button class="btn danger" data-a="pscopedel">Borrar ámbito</button>' : '') + '</div>';
@@ -2545,10 +2455,10 @@
     var keep = { name: $('ps-name').value, color: form.color }, id = form.id;
     prefsChanged(); openScope(id); $('ps-name').value = keep.name; form.color = keep.color; $('ps-col').innerHTML = swatches(keep.color, 'pscol');
   }
-  // Borrar un ámbito: sus tareas, objetivos, ideas, subcategorías, zonas y tiempo de enfoque pasan a otro.
+  // Borrar un ámbito: sus tareas, objetivos, ideas, zonas y tiempo de enfoque pasan a otro.
   function askDelScope() {
     var s = C.scopeById(form.id), others = C.SCOPES.filter(function (x) { return x.id !== form.id; });
-    var h = '<h2>Borrar «' + esc(s.name) + '»</h2><div class="note" style="margin:0 0 10px">Lo que tiene este ámbito (' + scopeUse(form.id) + ' tareas y objetivos, sus subcategorías y zonas del día) pasa al ámbito que elijas. No se borra ninguna tarea.</div>' +
+    var h = '<h2>Borrar «' + esc(s.name) + '»</h2><div class="note" style="margin:0 0 10px">Lo que tiene este ámbito (' + scopeUse(form.id) + ' tareas y objetivos, y zonas del día) pasa al ámbito que elijas. No se borra ninguna tarea.</div>' +
       '<div class="lbl">Pasar todo a</div><select id="ps-to">' + others.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>'; }).join('') + '</select>' +
       '<div class="actions"><button class="btn danger" data-a="pscopedelgo">Borrar y pasar a ese ámbito</button><button class="btn" data-a="pscope" data-id="' + esc(form.id) + '">Cancelar</button></div>';
     var keep = form; openSheet(h); form = keep;
@@ -2559,7 +2469,6 @@
     D.tasks.forEach(function (t) { if (t.scope === from) t.scope = to; });
     D.goals.forEach(function (g) { if (g.scope === from) g.scope = to; });
     (D.ideas || []).forEach(function (x) { if (x.scope === from) x.scope = to; });
-    (D.meta.subs || []).forEach(function (x) { if (x.scope === from) x.scope = to; });
     (D.meta.zones || []).forEach(function (z) { if (z.k === from) z.k = to; });
     if (D.focus && D.focus.s) D.focus.s.forEach(function (x) { if (x.scope === from) x.scope = to; });
     D.meta.scopes = ownScopes().filter(function (x) { return x.id !== from; });
@@ -4362,7 +4271,7 @@
         else if (ui.view === 'entreno') { var fi = $('xf-in'); if (fi) fi.focus(); }
         else openTask();
         break;
-      case 'dayv': ui.hoyV = v ? 1 : 0; ui.tlScroll = true; $('main').scrollTop = 0; render(); break;
+      case 'dayv': ui.hoyV = v ? 1 : 0; try { localStorage.setItem('seguimiento.dayv', v ? '1' : ''); } catch (x) {} ui.tlScroll = true; $('main').scrollTop = 0; render(); break;
       case 'goup': $('main').scrollTo({ top: 0, behavior: 'smooth' }); break;
       case 'updn': ui.updn = !ui.updn; render(); break;
       case 'addday': openTask(null, null, { date: viewDate() }); break;
@@ -4370,7 +4279,7 @@
       case 'goalx': ui.gx = ui.gx === id ? null : id; render(); break;
       case 'gtoday':
         var gt = goalById(id), gs = gt && clItems(gt)[+v]; if (!gs) break;
-        var nt = { id: C.uid(), created: Date.now(), title: gs.txt, scope: gt.scope, sub: null, priority: 0, date: C.today(), time: null, end: null, dur: 60, rec: null };
+        var nt = { id: C.uid(), created: Date.now(), title: gs.txt, scope: gt.scope, priority: 0, date: C.today(), time: null, end: null, dur: 60, rec: null };
         D.tasks.push(nt); save(); render();
         toast('En «Por colocar» de hoy', function () { D.tasks = D.tasks.filter(function (x) { return x !== nt; }); save(); render(); }); break;
       case 'gdonefold': ui.gdoneOpen = !ui.gdoneOpen; render(); break;
@@ -4488,8 +4397,6 @@
       case 'cltog': t = findTask(id); if (t) clToggle(t, d || t.date, +v); break;
       case 'edit': openTask(id, d); break;
       case 'scope': if (ui.scope !== el.dataset.scope) ui.af = null; ui.scope = el.dataset.scope; render(); break;
-      case 'grp': setOpen(el.dataset.s, !isOpen(el.dataset.s, el.dataset.def === '1')); render(); break;
-      case 'sbadd': openTask(null, null, { scope: el.dataset.scope, sub: el.dataset.sub || '', nodate: true }); break;
       case 'qsched': openQS(id); break;
       case 'qsday': setQS(el.dataset.date); break;
       case 'qsgo':
@@ -4509,7 +4416,7 @@
         openTask(null, null, { date: viewDate(), time: hm(sm), scope: sz ? sz.z.k : null }); break;
       case 'donefold': ui.doneOpen = ui.doneOpen || {}; ui.doneOpen[v] = !ui.doneOpen[v]; render(); break;
       case 'calsel': // tocar un día; tocar otra vez el que ves = volver a la hora actual (o al principio de su lista)
-        ui.hoyDate = d === C.today() ? null : d; ui.hoyCal = 0; ui.hoyV = 0; ui.wkOff = 0; ui.sel = null; ui.tlScroll = true; $('main').scrollTop = 0; render(); break;
+        ui.hoyDate = d === C.today() ? null : d; ui.hoyCal = 0; ui.wkOff = 0; ui.sel = null; ui.tlScroll = true; $('main').scrollTop = 0; render(); break;
       case 'titletap': if (ui.view === 'hoy') { ui.hoyCal = ui.hoyCal ? 0 : 1; render(); } break;
       case 'hoyback': go('hoy'); break;
       case 'calmove':
@@ -4572,7 +4479,6 @@
       case 'pscol': form.color = v; $('ps-col').innerHTML = swatches(v, 'pscol'); break;
       case 'pscopesave': saveScope(); break;
       case 'pscopemv': moveScope(+v); break;
-      case 'pscopesubs': var sid = form.id; closeSheet(); openSubs(sid); break;
       case 'pscopedel': askDelScope(); break;
       case 'pscopedelgo': delScope(); break;
       case 'plook': openLook(); break;
@@ -4607,18 +4513,11 @@
       /* formulario de tarea */
       case 'frow': openDT(); break;
       /* v53: menús de la ficha y de la barra de crear */
-      case 'pm': if (form) form.wx = null; openMenu(v, el); break;
+      case 'pm': openMenu(v, el); break;
       case 'pmclose': closeMenu(); break;
       case 'pmprio': form.priority = +v; closeMenu(); if (form.mode === 'edit') saveTask(true); refreshTop(); break;
       case 'pmwhere':
-        var wp = v.split('|'); form.scope = wp[0]; form.sub = wp[1] || '';
-        var wsubs = subsOf(wp[0]).filter(function (x) { return !x.archived; });
-        if (!wp[1] && wsubs.length) { // v54: tocar un ámbito con subcategorías lo elige y despliega las suyas (el menú sigue abierto)
-          form.wx = wp[0]; if (form.mode === 'edit') saveTask(true); refreshTop();
-          var wa = document.querySelector('[data-a="pm"][data-v="where"]'); if (wa) openMenu('where', wa);
-          break;
-        }
-        form.wx = null; closeMenu(); if (form.mode === 'edit') saveTask(true); refreshTop(); break;
+        form.scope = v; closeMenu(); if (form.mode === 'edit') saveTask(true); refreshTop(); break;
       case 'tktop': form.top = !form.top; closeMenu(); if (form.mode === 'edit') saveTask(true); refreshTop(); break;
       case 'tkback': saveTask(); break;
       case 'tkdup':
@@ -4637,14 +4536,6 @@
       case 'whi': var wc = el.parentNode; wc.scrollTo({ top: +v * WH_IT, behavior: 'smooth' }); break;
       case 'wclose': closeWheel(); drawDT(); break;
       case 'tclr': form.time = null; closeWheel(); drawDT(); break;
-      case 'subman':
-        if (form && $('f-title')) { flushCl(); closeMenu(); form.title = $('f-title').value; subBack = true; } else subBack = false;
-        openSubs(v || ui.scope); break;
-      case 'subscope': ui.subScope = v; openSubs(); break;
-      case 'subsback':
-        if (subBack && form) { subBack = false; drawForm(); } else { subBack = false; closeSheet(); render(); }
-        break;
-      case 'subadd': case 'subren': case 'subarch': case 'subdel': subAction(a, id); break;
       case 'frem':
         var cur = remsOf(form.rem, !!form.time), mm = +v, ix = cur.indexOf(mm);
         if (ix >= 0) cur.splice(ix, 1); else cur.push(mm);
