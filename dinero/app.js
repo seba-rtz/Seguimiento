@@ -1210,6 +1210,40 @@
     $('nav').classList.toggle('hidden', lg);
     $('nav').innerHTML = '<div>' + TABS.map(function (t) { return '<button class="' + (t[0] === ui.tab ? 'on' : '') + '" data-a="tab" data-v="' + t[0] + '"><svg viewBox="0 0 24 24">' + IC[t[0]] + '</svg>' + t[1] + '</button>'; }).join('') + '</div><button class="plus" data-a="plus" aria-label="Añadir">+</button>';
   }
+  function delMov(id) { // borra el movimiento y lo que cuelga de él; siempre se puede deshacer
+    var M = MD(), bf = JSON.stringify(M.mov), n = backs(id).length;
+    M.mov = M.mov.filter(function (y) { return y.id !== id && !(y.ref === id && y.cat === 'devolucion') && !(y.auto && y.g === id); });
+    MY.heal(M, C.today()); save(); render();
+    toast(n ? 'Borrado, con lo que te devolvieron' : 'Movimiento borrado', function () { MD().mov = JSON.parse(bf); save(); render(); });
+  }
+  // v6: deslizar un movimiento a la derecha lo borra (el borde izquierdo se deja para el gesto de volver del iPhone)
+  var sw = null, swEnd = 0;
+  function swMove(x) { sw.el.style.transform = x ? 'translateX(' + x + 'px)' : ''; sw.el.classList.toggle('go', x >= sw.lim); }
+  function swBack(o) { o.el.classList.add('an'); o.el.classList.remove('go'); o.el.style.transform = ''; setTimeout(function () { o.el.classList.remove('an', 'sw'); }, 200); }
+  document.addEventListener('touchstart', function (e) {
+    if (sw) { if (sw.on) swBack(sw); sw = null; }
+    var el = e.touches.length === 1 && e.target.closest('#main .mov'), t = e.touches[0];
+    if (el && t.clientX > 24) sw = { el: el, id: el.dataset.id, x: t.clientX, y: t.clientY, dx: 0, lim: Math.min(150, el.offsetWidth * .38) };
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!sw) return;
+    var t = e.touches[0], dx = t.clientX - sw.x, dy = Math.abs(t.clientY - sw.y);
+    if (!sw.on) {
+      if (dy > 10 || dx < -10) { sw = null; return; }
+      if (dx < 10 || dx < dy * 1.5) return;
+      sw.on = 1; sw.el.classList.add('sw');
+    }
+    if (e.cancelable) e.preventDefault();
+    sw.dx = Math.max(0, dx); swMove(sw.dx);
+  }, { passive: false });
+  document.addEventListener('touchend', function () {
+    var o = sw; sw = null; if (!o || !o.on) return;
+    swEnd = Date.now();
+    if (o.dx < o.lim) return swBack(o);
+    o.el.classList.add('an'); o.el.style.transform = 'translateX(100%)';
+    setTimeout(function () { if (byId(MD().mov, o.id)) delMov(o.id); }, 170);
+  });
+  document.addEventListener('touchcancel', function () { if (sw && sw.on) swBack(sw); sw = null; });
   function act(a, el) {
     var v = el.dataset.v, id = el.dataset.id;
     if (a === 'close') cap = null; // lo leído de una captura no se queda en ningún sitio
@@ -1235,8 +1269,7 @@
       case 'mosave': saveMov(); break;
       case 'model':
         if (!confirm(backs(mf.id).length ? '¿Borrar este gasto y lo que te devolvieron de él?' : '¿Borrar este movimiento?')) break;
-        var M = MD(), bf = JSON.stringify(M.mov); M.mov = M.mov.filter(function (y) { return y.id !== mf.id && !(y.ref === mf.id && y.cat === 'devolucion') && !(y.auto && y.g === mf.id); }); MY.heal(M, C.today()); save(); closeSheet(); render();
-        toast('Movimiento borrado', function () { MD().mov = JSON.parse(bf); save(); render(); }); break;
+        var dl = mf.id; closeSheet(); delMov(dl); break;
       case 'mo-owe': openDebt(mf.id); break;
       case 'debts': openDebts(); break;
       case 'dbedit': openDebt(id); break;
@@ -1259,7 +1292,7 @@
     }
   }
   var GEAR = '<svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>';
-  document.addEventListener('click', function (e) { var b = e.target.closest('[data-a]'); if (b) act(b.dataset.a, b); });
+  document.addEventListener('click', function (e) { if (Date.now() - swEnd < 350 && e.target.closest('.mov')) return; var b = e.target.closest('[data-a]'); if (b) act(b.dataset.a, b); });
   document.addEventListener('input', function (e) {
     var i = e.target.id || '';
     if (i === 'mo-c') moPreview(); else if (i.slice(0, 3) === 'ms-') msPreview();
@@ -1271,7 +1304,7 @@
     if (i === 'xc-n') { e.preventDefault(); $('xc-c').focus(); } else if (i === 'xc-c') act('xcadd', e.target); else if (i === 'lg-p') act('lgin', e.target); else if (i === 'mo-txt') e.target.blur();
   });
   B.start({
-    id: 'dinero', name: 'Dinero', ver: 5,
+    id: 'dinero', name: 'Dinero', ver: 6,
     empty: function () { return { money: MY.blank(), compras: [] }; },
     valid: function (d) { return !!(d && d.money && typeof d.money === 'object' && Array.isArray(d.money.mov) && Array.isArray(d.compras)); },
     has: function (d) { return !!(d && ((d.money && (d.money.cfg || d.money.mov.length)) || d.compras.length)); },
