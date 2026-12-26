@@ -158,6 +158,8 @@
       cur.ahIni = bag.ahorro; cur.ivIni = bag.inversion; // v53: acumulado de meses anteriores (sin contar el mes nuevo)
       var hh = hold; hold = []; hh.forEach(assign); // nóminas cobradas antes de tiempo, para este mes
     }
+    // v5: lag = dinero de una bolsa que en el banco sigue en la cuenta (visto al comprobar). El apartado enseña lo que hay de verdad
+    var LG = M.cfg.lag || {}, lag = { ah: LG.ah || 0, iv: LG.iv || 0 };
     var limit = td && td > cf.start ? td : cf.start;
     sorted(M.mov).forEach(function (m) {
       if (m.date < cf.start) return;
@@ -167,7 +169,8 @@
       switch (m.cat) {
         case 'nomina':
           site[acc] += c; assign(m); break; // si es la primera de su mes, ya ha cerrado el anterior (cuts)
-        case 'extra': site[acc] += c; bag.ahorro += c; cur.extra += c; break;
+        case 'extra': site[acc] += c; bag[bagOk(m.b) ? m.b : 'ahorro'] += c; // v5: lo que le dan en efectivo queda en Libres
+          cur.extra += c; break;
         case 'devolucion': // no es un ingreso: devuelve el dinero a la bolsa del gasto
           var db = bagOk(m.b) ? m.b : 'libres';
           site[acc] += c; bag[db] += c;
@@ -188,6 +191,7 @@
             if (en[1] === z) base[z] -= Math.max(0, c - Math.max(0, pd)); else if (en[0] === z) base[z] += Math.max(0, c - Math.max(0, -pd));
           });
           site[en[0]] -= c; site[en[1]] += c;
+          if (LG.at && (m.at || 0) > LG.at && lag[en[1]] != null) lag[en[1]] = Math.max(0, lag[en[1]] - (c - (m.bc || 0))); // guardar a mano salda primero lo pendiente
           if (m.bc && bagOk(m.bd) && bagOk(m.ba)) pass(m.bd, m.ba, m.bc); break; // v2: guardar o sacar de un apartado cambia también la bolsa
         case 'reasignar':
           if (bagOk(m.de) && bagOk(m.a)) { pass(m.de, m.a, c); } break;
@@ -207,7 +211,7 @@
     // Primero lo que vuelve a la tarjeta y después lo que sale de ella
     [-1, 1].forEach(function (dir) {
       ['ah', 'iv'].forEach(function (z) {
-        var x = Math.max(0, bag[APB[z]] - base[z]) - site[z]; if (x * dir <= 0) return;
+        var x = Math.max(0, bag[APB[z]] - base[z] - lag[z]) - site[z]; if (x * dir <= 0) return;
         x = x > 0 ? Math.min(x, Math.max(0, site.t)) : -Math.min(-x, Math.max(0, site[z]));
         site.t -= x; site[z] += x;
       });
@@ -215,7 +219,7 @@
     var held = hold.reduce(function (x, y) { return x + Math.round(y.c || 0); }, 0);
     var total = site.t + site.e + site.ah + site.iv;
     return {
-      cfg: cf, period: { start: cur.start, end: cur.end }, due: due, late: late, cur: cur, hist: hist,
+      cfg: cf, period: { start: cur.start, end: cur.end }, due: due, late: late, lag: { ah: Math.max(0, bag.ahorro - site.ah - base.ah), iv: Math.max(0, bag.inversion - site.iv - base.iv) }, cur: cur, hist: hist,
       site: site, bag: bag, hold: held, sobra: sobraAt(cf, cur.end), t: site.t, e: site.e, total: total,
       fijos: bag.fijos, libres: bag.libres, inversion: bag.inversion, ahorro: bag.ahorro, invTot: invTot,
       // Lo que la bolsa tiene de más (o de menos) respecto a su apartado: se avisa para mover el dinero de verdad
@@ -235,6 +239,12 @@
   }
   // Para cuadrar con el banco: movimientos de ajuste que hacen falta para llegar a los saldos reales
   // real = { t, e, ah, iv } con lo que hay de verdad (null = no se cuadra ese sitio)
+  // Deja escrito cuánto falta por pasar para que cada apartado enseñe lo que hay de verdad. real = { ah, iv } (los que se conozcan)
+  function pin(M, real, td, at) {
+    var S = calc(M, td), g = { at: at, ah: S.lag.ah, iv: S.lag.iv };
+    if (real.ah != null) g.ah = Math.max(0, S.pendAh + S.site.ah - real.ah); if (real.iv != null) g.iv = Math.max(0, S.pendIv + S.site.iv - real.iv);
+    if (g.ah || g.iv || M.cfg.lag) M.cfg.lag = g;
+  }
   function adjustFor(S, real, realE) {
     if (typeof real !== 'object' || real === null) real = { t: real, e: realE }; // forma antigua (t, e)
     var out = [];
@@ -280,7 +290,7 @@
     sobraAt: sobraAt, settle: settle, link: link, linked: linked, heal: heal, takeCash: takeCash,
     CATS: CATS, SITES: SITES, BAGS: BAGS, siteOk: siteOk, bagOk: bagOk, moveEnds: moveEnds, SPLIT: SPLIT, SUBS: SUBS, cat: cat, periodOf: periodOf, nextPeriod: nextPeriod, prevPeriod: prevPeriod,
     toCents: toCents, eur: eur, plain: plain, blank: blank, cfgOf: cfgOf, splitOk: splitOk, share: share,
-    calc: calc, statsFor: statsFor, movIn: movIn, adjustFor: adjustFor
+    calc: calc, statsFor: statsFor, movIn: movIn, adjustFor: adjustFor, pin: pin
   };
   if (typeof module !== 'undefined') module.exports = root.Money;
 })(typeof self !== 'undefined' ? self : this);
