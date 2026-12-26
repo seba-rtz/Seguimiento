@@ -51,3 +51,11 @@ nav .plus{width:64px;height:64px;border-radius:50%;background:var(--ac);color:va
 .rnd{width:44px;height:44px;border-radius:50%;background:var(--c2);text-align:center;flex:none}.rnd.ok{color:var(--ac)}
 .mamtin{display:flex;align-items:center;justify-content:center;gap:4px;font:600 46px/1.2 var(--f);margin:6px 0 12px}.mamtin input{font:inherit;background:none;box-shadow:none;width:4.4em;text-align:center;padding:0}.mamtin.ingreso{color:var(--ok)}.mamtin.ingreso input{color:inherit}
 .seg.sm{margin-top:14px}.mdet{margin:8px 2px}.mdet summary{color:var(--ac);min-height:36px}.msplit{gap:6px}.msplit input{padding:0 8px}
+/* v2: apuntar con preguntas de un toque */
+.flq{font-size:27px;line-height:1.12;margin:4px 2px 16px}
+.flg{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.flg button{min-height:38px;padding:0 13px;border-radius:19px;background:#16392b;color:var(--ac);font-weight:600;font-size:15px}
+.flo{display:flex;align-items:center;width:100%;min-height:64px;padding:9px 18px;border-radius:18px;background:var(--c2);font-weight:600;font-size:18px;margin-top:10px}.flo span{flex:1;overflow-wrap:anywhere}.flo small{display:block;font-weight:400;font-size:14px;color:var(--mu)}.flo.on{background:var(--ac);color:var(--on)}
+.flgr{display:grid;grid-template-columns:1fr 1fr;gap:10px}.flgr .flo{margin:0;padding:9px 15px;font-size:16.5px}
+.flmore{display:block;width:100%;min-height:44px;text-align:center;color:var(--mu);font-size:15px;margin-top:8px}
+#fl-m:empty{display:none}.mamt{text-align:right}.mamt s{display:block;font-weight:400;font-size:13.5px;color:var(--mu)}
+.bdash{border-top:2px dashed #46524d;margin:10px 2px 4px}.bdash+.bud{border-top:0}
