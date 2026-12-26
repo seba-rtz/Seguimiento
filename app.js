@@ -489,10 +489,10 @@
     flush();
     var h = '<div class="dl" id="tl" data-a="slot" style="height:' + (24 - H0) * HH + 'px">';
     for (var i = H0; i <= 24; i++) h += '<div class="hr" style="top:' + (i - H0) * HH + 'px"><span>' + i % 24 + ':00</span></div>';
-    C.zonesOn(D, d).forEach(function (z) {
-      var a = Math.max(z.s, H0 * 60); if (z.z.k === 'sueno' || z.e <= a) return;
-      h += '<div class="zn" style="--c:' + zoneColor(z.z.k) + ';top:' + (posY(a) + 2) + 'px;height:' + (posY(z.e) - posY(a) - 4) + 'px"></div>';
-      if (!evs.some(function (v) { return v.s < a + 25 && v.e > a; })) h += '<span class="znt" style="--c:' + zoneColor(z.z.k) + ';top:' + (posY(a) + 4) + 'px">' + esc(zoneName(z.z.k)) + '</span>';
+    zoneRuns(C.zonesOn(D, d)).forEach(function (z) {
+      var a = Math.max(z.s, H0 * 60); if (z.k === 'sueno' || z.e <= a) return;
+      h += '<div class="zn" style="--c:' + zoneColor(z.k) + ';top:' + (posY(a) + 2) + 'px;height:' + (posY(z.e) - posY(a) - 4) + 'px"></div>';
+      if (!evs.some(function (v) { return v.s < a + 25 && v.e > a; })) h += '<span class="znt" style="--c:' + zoneColor(z.k) + ';top:' + (posY(a) + 4) + 'px">' + esc(zoneName(z.k)) + '</span>';
     });
     evs.forEach(function (v) {
       var pos = 'top:' + posY(v.s) + 'px;height:' + Math.max(18, (v.e - v.s) / 60 * HH - 3) + 'px;left:calc(56px + (100% - 56px) * ' + v.c + ' / ' + v.n + ');width:calc((100% - 56px) / ' + v.n + ' - 3px)';
@@ -1959,7 +1959,7 @@
       mrow({ a: 'pscopes', i: 'tag', c: C.SCOPES[0].color, t: 'Categorías', sub: C.SCOPES.map(function (x) { return esc(x.name); }).join(', '), val: C.SCOPES.length }) +
       mrow({ a: 'plook', i: 'palette', c: acc, t: 'Color y fondo', sub: (D.meta.theme === 'gris' ? 'Fondo gris oscuro' : 'Fondo negro'), val: '<i class="sw" style="background:' + acc + ';width:14px;height:14px"></i>' }) +
       mrow({ a: 'preg', i: 'flag', c: '#ff4d4d', t: 'Registro de cumplimiento', sub: 'Cuenta desde el ' + longDate(C.regStart(D)).replace(/^\S+ /, '') + ' de ' + C.regStart(D).slice(0, 4) }) +
-      mrow({ a: 'zones', i: 'sliders', c: '#34c759', t: 'Guías del día', sub: !nz && zoneBackup() ? 'Hay una copia con tus guías: toca para recuperarlas' : 'Las líneas de color junto a las horas', val: nz || '' }) +
+      mrow({ a: 'zones', i: 'sliders', c: '#34c759', t: 'Guías del día', sub: !nz && zoneBackup() ? 'Hay una copia con tus guías: toca para recuperarlas' : 'Tu día estándar: las líneas de color junto a las horas' }) +
       mrow({ a: 'pblk', i: 'grid', c: '#ff7a21', t: 'Orden del widget', sub: C.blockOrder(D).map(function (k) { return esc(C.scopeById(k).name); }).join(' → ') }) + '</div>';
     h += '<div class="sec">Todas tus tareas</div>' + hoyLists();
     if (email) {
@@ -1980,7 +1980,7 @@
       mrow({ a: 'nav', view: 'entreno', i: 'heart', c: '#34c759', t: 'Salud (lo anterior)', sub: 'Entrenamiento y recetas' }) + '</div>';
     h += '<div class="sec">Ayuda</div><div class="card set">' + mrow({ a: 'guide', i: 'help', c: '#a56bff', t: 'Guía rápida', sub: 'Cómo funciona cada parte de la app' }) + '</div>';
     if (email) h += '<div class="card set" style="margin-top:16px">' + mrow({ a: 'logout', i: 'out', c: '#ff6b6b', t: 'Cerrar sesión', danger: true }) + '</div>';
-    return h + '<div class="ver">Versión 83</div>';
+    return h + '<div class="ver">Versión 84</div>';
   }
 
   /* ---------- Calendarios: nuevo, cambiar enlace, quitar y colores, todo en un sitio ---------- */
@@ -2260,18 +2260,14 @@
       return Sync.rest('/rest/v1/suscripciones?endpoint=eq.' + encodeURIComponent(ep), { method: 'DELETE', prefer: 'return=minimal' });
     }).then(done, done);
   }
-  /* ---------- v38: Zonas del día ---------- */
-  function zkList() { return C.SCOPES.map(function (x) { return x.id; }).concat(['sueno']); } // v48: según los ámbitos de cada persona
+  /* ---------- v84: Guías del día, pintadas con el dedo (elegido por el usuario entre tres maquetas) ----------
+     Día estándar = D.meta.zones, igual todos los días. Un día retocado guarda su línea entera en D.meta.zday[día] = [{ k, s, e }] en minutos
+     (Core.zonesOn la usa en vez del estándar, también en el widget). Se pinta en tramos de 30 min; por dentro van casillas de 5 min
+     para no perder guías antiguas que empiecen en otra hora. Cada pasada se guarda sola y se puede deshacer. */
+  var pz = null, PZH = 60; // PZH = píxeles por hora
   function zoneName(k) { return k === 'sueno' ? 'Sueño' : C.scopeById(k).name; }
   function zoneColor(k) { return k === 'sueno' ? '#8d8d96' : C.scopeById(k).color; }
-  function daysLabel(ds) {
-    ds = (ds || []).slice().sort();
-    if (ds.length === 7) return 'Todos los días';
-    if (ds.join() === '0,1,2,3,4') return 'De lunes a viernes';
-    if (ds.join() === '5,6') return 'Fin de semana';
-    return ds.map(function (i) { return DL[i]; }).join(' ');
-  }
-  // v45: si las zonas se perdieron (otro dispositivo subió datos sin ellas), buscarlas en las copias que guarda este dispositivo
+  // v45: si las guías se perdieron (otro dispositivo subió datos sin ellas), buscarlas en las copias que guarda este dispositivo
   function zoneBackup() {
     var best = null;
     ['seguimiento.copia-local', 'seguimiento.copia-nube', 'seguimiento.copia-antes-de-importar'].forEach(function (k) {
@@ -2279,46 +2275,101 @@
     });
     return best;
   }
-  function openZones() {
-    var zs = (D.meta.zones || []).slice().sort(function (a, b) { return a.s < b.s ? -1 : a.s > b.s ? 1 : 0; });
-    var h = '<h2>Guías del día</h2><div class="note" style="margin:0 0 10px">Son las líneas de color junto a las horas. Solo orientan: puedes poner cualquier tarea a cualquier hora. El sueño no se pinta.</div>';
-    var zb = !zs.length && zoneBackup();
-    if (zb) h += '<button class="btn primary block" data-a="zrestore" style="margin:0 0 12px">↺ Recuperar mis guías (' + zb.length + ')</button><div class="note" style="margin:-6px 0 12px">Están en una copia que guardó este iPhone antes de que se sustituyeran sus datos.</div>';
-    else if (!zs.length) h += '<div class="empty" style="margin:6px 0 12px">Aún no tienes guías.</div>';
-    zs.forEach(function (z) {
-      h += '<button class="zrow" data-a="zedit" data-id="' + esc(z.id) + '" style="--c:' + zoneColor(z.k) + '"><i></i><span class="zt"><b>' + esc(zoneName(z.k)) + '</b><small>' + esc(daysLabel(z.days)) + '</small></span><span class="zh">' + esc(z.s + '–' + z.e) + '</span><span class="chev">›</span></button>';
-    });
-    h += '<div class="actions"><button class="btn primary" data-a="zedit">＋ Nueva guía</button><button class="btn" data-a="close">Cerrar</button></div>';
-    openSheet(h);
+  // Guías seguidas de la misma categoría = una sola línea
+  function zoneRuns(L) {
+    var o = []; L.forEach(function (z) { var p = o[o.length - 1]; if (p && p.k === z.z.k && z.s <= p.e) p.e = Math.max(p.e, z.e); else o.push({ k: z.z.k, s: z.s, e: z.e }); });
+    return o;
   }
-  function openZone(id) {
-    var z = id ? byId(D.meta.zones, id) : null;
-    form = { zone: true, zid: id || null, k: z ? z.k : (C.SCOPES[1] || C.SCOPES[0]).id, days: z ? z.days.slice() : [0, 1, 2, 3] };
-    var h = '<h2>' + (z ? 'Editar guía' : 'Nueva guía') + '</h2><div class="lbl">Categoría</div><div class="chips" id="z-k">' + zkChips() + '</div>' +
-      '<div class="row" style="gap:10px"><div style="flex:1"><div class="lbl">Desde</div><input id="z-s" type="time" value="' + esc(z ? z.s : '09:00') + '"></div>' +
-      '<div style="flex:1"><div class="lbl">Hasta</div><input id="z-e" type="time" value="' + esc(z ? z.e : '13:00') + '"></div></div>' +
-      '<div class="lbl">Días</div><div class="chips" id="z-d">' + zdChips() + '</div>' +
-      '<div class="chips" style="margin-top:8px"><button class="chip" data-a="zdset" data-v="0,1,2,3,4">L a V</button><button class="chip" data-a="zdset" data-v="5,6">Fin de semana</button><button class="chip" data-a="zdset" data-v="0,1,2,3,4,5,6">Todos</button></div>' +
-      '<div class="note" id="z-msg" style="color:#ff6b6b"></div>' +
-      '<div class="actions"><button class="btn primary" data-a="zsave">' + (z ? 'Guardar' : 'Añadir') + '</button>' + (z ? '<button class="btn danger" data-a="zdel">Eliminar guía</button>' : '') + '<button class="btn" data-a="zones">Volver</button></div>';
-    openSheet(h);
+  function pzList() { return pz.std ? C.zonesOn({ meta: { zones: D.meta.zones } }, pz.d) : C.zonesOn(D, pz.d); }
+  function pzCells() {
+    var c = []; for (var i = 0; i < 288; i++) c.push('');
+    pzList().forEach(function (z) { for (var i = Math.round(z.s / 5); i < Math.round(z.e / 5); i++) c[i] = z.z.k; });
+    return c;
   }
-  function zkChips() {
-    return zkList().map(function (k) { return '<button class="chip sc ' + (form.k === k ? 'on' : '') + '" style="--c:' + zoneColor(k) + '" data-a="zk" data-v="' + k + '"><span class="sw"></span>' + zoneName(k) + '</button>'; }).join('');
+  function pzRuns(c) { var o = [], i = 0, j; while (i < 288) { j = i; while (j < 288 && c[j] === c[i]) j++; if (c[i]) o.push({ k: c[i], s: i * 5, e: j * 5 }); i = j; } return o; }
+  function openPaint(d, std) {
+    closePaint();
+    pz = { d: d, std: !!std, k: C.SCOPES[0].id, un: [] };
+    var el = document.createElement('div'); el.id = 'paint';
+    el.innerHTML = '<div class="pztop"><h1>Guías del día</h1><button class="btn primary" data-a="pzok">Listo</button></div><div class="seg pzseg" id="pz-seg"></div><div class="pznote" id="pz-note"></div><div class="pzs" id="pz-s"><div class="pzl" id="pz-l" style="height:' + 24 * PZH + 'px"></div></div><div class="pzf" id="pz-f"></div>';
+    document.body.appendChild(el); document.body.classList.add('noscroll');
+    drawPaint();
+    $('pz-s').scrollTop = 6.6 * PZH;
   }
-  function zdChips() {
-    return DL.map(function (l, i) { return '<button class="chip dchip ' + (form.days.indexOf(i) >= 0 ? 'on' : '') + '" data-a="zday" data-v="' + i + '">' + l + '</button>'; }).join('');
+  function closePaint() { var el = $('paint'); if (el) { el.remove(); document.body.classList.remove('noscroll'); pz = null; pzDrag = null; } }
+  function drawPaint() {
+    var wd = DIAS[C.weekday(C.parse(pz.d))], ov = !!(D.meta.zday && D.meta.zday[pz.d]), h = '', i;
+    $('pz-seg').innerHTML = '<button class="' + (pz.std ? '' : 'on') + '" data-a="pzstd" data-v="">' + (pz.d === C.today() ? 'Solo hoy' : 'Solo ' + wd + ' ' + C.parse(pz.d).getDate()) + '</button><button class="' + (pz.std ? 'on' : '') + '" data-a="pzstd" data-v="1">Día estándar</button>';
+    $('pz-note').textContent = pz.std ? ((D.meta.zones || []).some(function (z) { return (z.days || []).length < 7; }) ? 'Ahora tienes guías distintas según el día de la semana. Si pintas aquí, estas quedan para todos.' : 'Es el que sale todos los días que no hayas cambiado.') : ov ? 'Este día tiene su propia línea.' : 'Ahora sigue el día estándar. Lo que pintes cambia solo este día.';
+    for (i = 0; i <= 24; i++) h += '<div class="hr" style="top:' + i * PZH + 'px"><span>' + i % 24 + ':00</span></div>';
+    if (!pz.std) {
+      var bl = dayItems(pz.d).bk.map(function (x) { return { n: x.t.title, s: x.s, e: x.e }; });
+      gOn(pz.d).forEach(function (ev) { if (!ev.allDay) { var m = gMins(ev, pz.d); bl.push({ n: ev.title, s: m[0], e: m[1] }); } });
+      h += bl.map(function (b) { return '<div class="pzb" style="top:' + (b.s / 60 * PZH + 1) + 'px;height:' + Math.max(16, (b.e - b.s) / 60 * PZH - 2) + 'px">' + esc(b.n) + '</div>'; }).join('');
+    }
+    $('pz-l').innerHTML = h + '<div id="pz-z"></div><div class="pzt" id="pz-t" aria-label="Línea de colores: desliza para pintar"></div>';
+    drawLine(pzCells()); drawPal();
   }
-  function saveZone() {
-    var s = $('z-s').value, e = $('z-e').value;
-    if (!s || !e || s === e) { $('z-msg').textContent = 'Pon una hora de inicio y otra de fin distintas.'; return; }
-    if (!form.days.length) { $('z-msg').textContent = 'Elige al menos un día.'; return; }
-    D.meta.zones = D.meta.zones || [];
-    var z = form.zid ? byId(D.meta.zones, form.zid) : null;
-    if (!z) { z = { id: C.uid() }; D.meta.zones.push(z); }
-    z.k = form.k; z.s = s; z.e = e; z.days = form.days.slice().sort();
-    save(); render(); openZones();
+  function drawLine(c) {
+    $('pz-z').innerHTML = pzRuns(c).map(function (r) {
+      if (r.k === 'sueno') return '';
+      return '<div class="pzn" style="--c:' + zoneColor(r.k) + ';top:' + (r.s / 60 * PZH + 2) + 'px;height:' + ((r.e - r.s) / 60 * PZH - 4) + 'px"></div><span class="pzx" style="--c:' + zoneColor(r.k) + ';top:' + (r.s / 60 * PZH + 4) + 'px">' + esc(zoneName(r.k)) + '</span>';
+    }).join('');
   }
+  function drawPal() {
+    var ov = !pz.std && D.meta.zday && D.meta.zday[pz.d], bk = pz.std && !(D.meta.zones || []).length && zoneBackup();
+    $('pz-f').innerHTML = '<div class="pzp">' + C.SCOPES.map(function (s) { return [s.id, s.name, s.color]; }).concat([['', 'Borrar', '#3a3a3e']]).map(function (x) {
+      return '<button class="' + (pz.k === x[0] ? 'on' : '') + '" data-a="pzk" data-v="' + esc(x[0]) + '" aria-pressed="' + (pz.k === x[0]) + '" style="--c:' + x[2] + '"><i></i><span>' + esc(x[1]) + '</span></button>'; }).join('') + '</div><div class="pza">' +
+      (pz.un.length ? '<button data-a="pzundo">Deshacer</button>' : '') + (ov ? '<button data-a="pzback">Volver al estándar</button>' : '') + (bk ? '<button data-a="pzrest">Recuperar mis guías</button>' : '') +
+      (!pz.un.length && !ov && !bk ? '<span>Elige un color y desliza sobre las horas</span>' : '') + '</div>';
+  }
+  function pzSnap() { pz.un.push(JSON.stringify([D.meta.zones || [], D.meta.zday || {}])); if (pz.un.length > 40) pz.un.shift(); }
+  function pzStore(c) {
+    var R = pzRuns(c);
+    if (pz.std) D.meta.zones = R.map(function (r) { return { id: C.uid(), k: r.k, s: hm(r.s), e: r.e < 1440 ? hm(r.e) : r.s ? '00:00' : '23:59', days: [0, 1, 2, 3, 4, 5, 6] }; });
+    else {
+      var z = D.meta.zday = D.meta.zday || {}, old = C.addDays(C.today(), -60);
+      z[pz.d] = R; Object.keys(z).forEach(function (k) { if (k < old) delete z[k]; });
+    }
+    save(); render(); drawPaint();
+  }
+  function paintAct(a, v) {
+    if (a === 'pzk') { pz.k = v; drawPal(); }
+    else if (a === 'pzstd') { pz.std = !!v; drawPaint(); }
+    else if (a === 'pzundo') { var u = JSON.parse(pz.un.pop()); D.meta.zones = u[0]; if (Object.keys(u[1]).length) D.meta.zday = u[1]; else delete D.meta.zday; save(); render(); drawPaint(); }
+    else if (a === 'pzback') { pzSnap(); delete D.meta.zday[pz.d]; if (!Object.keys(D.meta.zday).length) delete D.meta.zday; save(); render(); drawPaint(); }
+    else if (a === 'pzrest') { var b = zoneBackup(); if (b) { pzSnap(); D.meta.zones = JSON.parse(JSON.stringify(b)); save(); render(); drawPaint(); } }
+    else closePaint();
+  }
+  // Pintar: se arrastra por la franja de las horas. Cerca del borde, el horario avanza solo.
+  var pzDrag = null;
+  function pzMove() {
+    if (!pzDrag) return;
+    var i = Math.max(0, Math.min(47, Math.floor((pzDrag.y - $('pz-l').getBoundingClientRect().top) / (PZH / 2)))), a = Math.min(i, pzDrag.i), b = Math.max(i, pzDrag.i), c = pzDrag.c0.slice();
+    // desde donde empezaste hasta donde estás: al volver atrás se despinta
+    for (var k = a * 6; k < (b + 1) * 6; k++) c[k] = pz.k;
+    pzDrag.c = c; drawLine(c);
+  }
+  document.addEventListener('pointerdown', function (e) {
+    if (!pz || pzDrag || !e.target.closest || !e.target.closest('#pz-t')) return;
+    e.preventDefault();
+    pzDrag = { id: e.pointerId, y: e.clientY, i: Math.max(0, Math.min(47, Math.floor((e.clientY - $('pz-l').getBoundingClientRect().top) / (PZH / 2)))), c0: pzCells() };
+    try { $('pz-s').setPointerCapture(e.pointerId); } catch (x) {}
+    pzDrag.t = setInterval(function () {
+      if (!pzDrag || !$('pz-s')) return;
+      var r = $('pz-s').getBoundingClientRect(), v = pzDrag.y > r.bottom - 36 ? 6 : pzDrag.y < r.top + 36 ? -6 : 0;
+      if (v && pzDrag.mv) { $('pz-s').scrollTop += v; pzMove(); }
+    }, 16);
+    pzMove();
+  });
+  document.addEventListener('pointermove', function (e) { if (pzDrag && e.pointerId === pzDrag.id) { if (Math.abs(e.clientY - pzDrag.y) > 1) pzDrag.mv = 1; pzDrag.y = e.clientY; pzMove(); } });
+  function pzEnd(e) {
+    if (!pzDrag || e.pointerId !== pzDrag.id) return;
+    var g = pzDrag; clearInterval(g.t); pzDrag = null; if (!pz) return;
+    if (e.type === 'pointerup' && g.c && g.c.join() !== g.c0.join()) { pzSnap(); pzStore(g.c); } else drawLine(pzCells());
+  }
+  document.addEventListener('pointerup', pzEnd);
+  document.addEventListener('pointercancel', pzEnd);
   /* ---------- Copia de seguridad ---------- */
   function exportData() {
     D.meta.lastBackup = C.today(); save();
@@ -2470,6 +2521,7 @@
     D.goals.forEach(function (g) { if (g.scope === from) g.scope = to; });
     (D.ideas || []).forEach(function (x) { if (x.scope === from) x.scope = to; });
     (D.meta.zones || []).forEach(function (z) { if (z.k === from) z.k = to; });
+    if (D.meta.zday) Object.keys(D.meta.zday).forEach(function (k) { D.meta.zday[k].forEach(function (z) { if (z.k === from) z.k = to; }); });
     if (D.focus && D.focus.s) D.focus.s.forEach(function (x) { if (x.scope === from) x.scope = to; });
     D.meta.scopes = ownScopes().filter(function (x) { return x.id !== from; });
     if (ui.lastScope === from) ui.lastScope = to;
@@ -2525,7 +2577,7 @@
       it('cal', '#4a9bff', 'Otros días', 'Toca un día de arriba para ver su lista, o el título para abrir el calendario. Los puntos son categorías con tareas pendientes, sin contar las repetidas.') +
       it('bulb', '#f5c518', 'Ideas', 'Apunta una idea y revísala cuando puedas: conviértela en tarea, déjala para más adelante o descártala.') +
       it('target', '#ff4d4d', 'Progreso', 'La semana, el cuatrimestre y tus objetivos. Un punto rojo en la barra avisa de ideas con más de 7 días o de un objetivo en su fecha límite. Toca una casilla de la semana para marcar tu lista: con más de la mitad, la categoría queda cumplida. La lista se cambia con el lápiz.') +
-      it('sliders', '#34c759', 'Guías del día', 'Las líneas de color junto a las horas. Toca la columna de las horas para cambiarlas.');
+      it('sliders', '#34c759', 'Guías del día', 'Las líneas de color junto a las horas. Toca la columna de las horas para pintarlas: solo ese día o el día estándar.');
     openSheet(h + '<div class="actions"><button class="btn primary" data-a="close">Entendido</button></div>', 'tall');
   }
   /* ---------- v48: Bienvenida (solo para quien empieza: sin datos, sin cuenta y sin haberla hecho) ---------- */
@@ -4411,7 +4463,7 @@
       case 'hbedit': openHabit(C.today(), el.dataset.scope, true); break;
       case 'slot': // tocar un hueco del horario crea una tarea ahí; tocar la columna de las horas abre las guías
         if (ui.sel) { ui.sel = null; render(); break; }
-        var sr = el.getBoundingClientRect(); if (e.clientX - sr.left < 50) { openZones(); break; }
+        var sr = el.getBoundingClientRect(); if (e.clientX - sr.left < 50) { openPaint(viewDate()); break; }
         var sm = Math.min(1410, Math.floor(((e.clientY - sr.top) / HH * 60 + H0 * 60) / 30) * 30), sz = C.zonesOn(D, viewDate()).filter(function (z) { return z.s <= sm && z.e > sm && z.z.k !== 'sueno'; })[0];
         openTask(null, null, { date: viewDate(), time: hm(sm), scope: sz ? sz.z.k : null }); break;
       case 'donefold': ui.doneOpen = ui.doneOpen || {}; ui.doneOpen[v] = !ui.doneOpen[v]; render(); break;
@@ -4427,14 +4479,8 @@
       case 'goaledit': openGoal(id); break;
       case 'goaldoneform': // v45: marcar / desmarcar como cumplido desde dentro del objetivo (guarda lo escrito y cierra)
         form.status = form.status === 'cumplido' ? 'pendiente' : 'cumplido'; saveGoal(); break;
-      case 'zones': openZones(); break;
-      case 'zrestore': var zbk = zoneBackup(); if (zbk) { D.meta.zones = JSON.parse(JSON.stringify(zbk)); save(); render(); openZones(); } break;
-      case 'zedit': openZone(id); break;
-      case 'zk': form.k = v; $('z-k').innerHTML = zkChips(); break;
-      case 'zday': var zi = form.days.indexOf(+v); if (zi >= 0) form.days.splice(zi, 1); else form.days.push(+v); $('z-d').innerHTML = zdChips(); break;
-      case 'zdset': form.days = v.split(',').map(Number); $('z-d').innerHTML = zdChips(); break;
-      case 'zsave': saveZone(); break;
-      case 'zdel': if (confirm('¿Eliminar esta guía?')) { D.meta.zones = (D.meta.zones || []).filter(function (x) { return x.id !== form.zid; }); save(); render(); openZones(); } break;
+      case 'zones': openPaint(C.today(), true); break;
+      case 'pzk': case 'pzstd': case 'pzundo': case 'pzback': case 'pzrest': case 'pzok': paintAct(a, v); break;
       case 'gcltog':
         var gg = goalById(id); if (!gg) break;
         var gb = document.createElement('div'); gb.innerHTML = notesHtml(gg.notes);

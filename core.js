@@ -196,6 +196,8 @@
   // { id, k: ámbito o 'sueno', s: 'HH:MM', e: 'HH:MM', days: [0..6] }. Si e <= s, pasa de medianoche.
   function hmToMin(x) { var p = String(x || '0:0').split(':'); return +p[0] * 60 + (+p[1] || 0); }
   function zonesOn(D, d) {
+    var own = D.meta && D.meta.zday && D.meta.zday[d]; // v84: día con su propia línea, [{ k, s, e }] en minutos
+    if (Array.isArray(own)) return own.map(function (z) { return { z: z, s: z.s, e: z.e }; });
     var out = [], wd = weekday(parse(d)), pw = (wd + 6) % 7;
     ((D.meta && D.meta.zones) || []).forEach(function (z) {
       var s = hmToMin(z.s), e = hmToMin(z.e), days = z.days || [];
