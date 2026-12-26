@@ -58,6 +58,16 @@
     return { start: fmt(s), end: fmt(e) };
   }
   function nextPeriod(p, day) { return periodOf(addDays(p.end, 1), day); }
+  /* v4 (pedido por el usuario): el mes no se cierra por fecha, sino cuando llega la nómina. El día de cobro solo dice de qué mes es cada una.
+     Devuelve los días en que empieza un mes nuevo. Si una nómina llega en varios pagos, solo el primero cierra; con nx (cobrada unos días antes) también cierra. */
+  function cuts(mov, cf) {
+    var done = periodOf(cf.start, cf.day).start, out = [];
+    sorted(mov).forEach(function (x) {
+      if (x.cat !== 'nomina' || x.date < cf.start) return; var p = periodOf(x.date, cf.day), k = x.nx ? addDays(p.end, 1) : p.start;
+      if (k > done) { done = k; out.push({ d: x.date, k: k }); }
+    });
+    return out;
+  }
   function prevPeriod(p, day) { return periodOf(addDays(p.start, -1), day); }
 
   // Céntimos <-> texto
@@ -121,7 +131,7 @@
     // v53: al empezar, lo que la bolsa Ahorro tiene fuera de su apartado (dinero de tarjeta o efectivo sin reservar) se da por cuadrado:
     // no se avisa de «pasar al apartado» por eso, solo por lo que cambie después
     var base = { ah: bag.ahorro - site.ah, iv: bag.inversion - site.iv - (I.i || 0) };
-    var p = periodOf(cf.start, day), hist = [], cur = newStats(p, bag.fijos, bag.libres);
+    var p = periodOf(cf.start, day), CT = cuts(M.mov, cf), ci = 0, hist = [], cur = newStats(p, bag.fijos, bag.libres);
     cur.ahIni = bag.ahorro; cur.ivIni = bag.inversion;
     function newStats(per, f0, l0) {
       return { start: per.start, end: per.end, fIni: f0, lIni: l0, nom: 0, extra: 0, asigF: 0, asigL: 0, asigI: 0, asigA: 0,
@@ -135,14 +145,15 @@
       bag.fijos += sh.fijos; bag.libres += sh.libres; bag.inversion += sh.inversion; bag.ahorro += sh.ahorro;
       cur.nom += c; cur.asigF += sh.fijos; cur.asigL += sh.libres; cur.asigI += sh.inversion; cur.asigA += sh.ahorro;
     }
-    function close() {
+    function close(ct) { // ct = la nómina que abre el mes nuevo
+      cur.end = addDays(ct.d, -1);
       cur.fFin = bag.fijos; cur.lFin = bag.libres; cur.toSave = bag.fijos + bag.libres; // lo que sobra (o falta, en negativo)
       cur.to = sobraAt(cf, cur.end);
       var f0 = 0, l0 = 0;
       if (cur.to === 'mes') { f0 = bag.fijos; l0 = bag.libres; }
       else { bag[cur.to === 'inversion' && cur.toSave > 0 ? 'inversion' : 'ahorro'] += cur.toSave; bag.fijos = 0; bag.libres = 0; } // si falta dinero, lo pone siempre el ahorro
       hist.push(cur);
-      p = nextPeriod(p, day);
+      p = { start: ct.d, end: periodOf(ct.k, day).end };
       cur = newStats(p, f0, l0);
       cur.ahIni = bag.ahorro; cur.ivIni = bag.inversion; // v53: acumulado de meses anteriores (sin contar el mes nuevo)
       var hh = hold; hold = []; hh.forEach(assign); // nóminas cobradas antes de tiempo, para este mes
@@ -150,12 +161,12 @@
     var limit = td && td > cf.start ? td : cf.start;
     sorted(M.mov).forEach(function (m) {
       if (m.date < cf.start) return;
-      while (m.date > cur.end) close();
+      while (ci < CT.length && m.date >= CT[ci].d) close(CT[ci++]);
       var c = Math.round(m.c || 0), acc = siteOk(m.acc) ? m.acc : 't';
       cur.n++;
       switch (m.cat) {
         case 'nomina':
-          site[acc] += c; if (m.nx) hold.push(m); else assign(m); break; // nx: cobrada antes de tiempo, cuenta en el mes siguiente
+          site[acc] += c; assign(m); break; // si es la primera de su mes, ya ha cerrado el anterior (cuts)
         case 'extra': site[acc] += c; bag.ahorro += c; cur.extra += c; break;
         case 'devolucion': // no es un ingreso: devuelve el dinero a la bolsa del gasto
           var db = bagOk(m.b) ? m.b : 'libres';
@@ -191,7 +202,7 @@
         var k = m.cat + '|' + m.sub; cur.subs[k] = (cur.subs[k] || 0) + c;
       }
     });
-    while (limit > cur.end) close();
+    var due = addDays(p.end, 1), late = limit > cur.end; if (late) cur.end = limit; // la nómina se retrasa: el mes sigue abierto
     // v2: los apartados van solos. Lo que toca al ahorro y a la inversión pasa de la tarjeta (o vuelve a ella): el efectivo es siempre para gastar.
     // Primero lo que vuelve a la tarjeta y después lo que sale de ella
     [-1, 1].forEach(function (dir) {
@@ -204,7 +215,7 @@
     var held = hold.reduce(function (x, y) { return x + Math.round(y.c || 0); }, 0);
     var total = site.t + site.e + site.ah + site.iv;
     return {
-      cfg: cf, period: { start: cur.start, end: cur.end }, cur: cur, hist: hist,
+      cfg: cf, period: { start: cur.start, end: cur.end }, due: due, late: late, cur: cur, hist: hist,
       site: site, bag: bag, hold: held, sobra: sobraAt(cf, cur.end), t: site.t, e: site.e, total: total,
       fijos: bag.fijos, libres: bag.libres, inversion: bag.inversion, ahorro: bag.ahorro, invTot: invTot,
       // Lo que la bolsa tiene de más (o de menos) respecto a su apartado: se avisa para mover el dinero de verdad

@@ -1,6 +1,6 @@
 /* Service worker: la app funciona sin conexión. Con conexión, usa siempre la versión más nueva. */
-var P = 'dinero-', V = P + 'v3';
-var FILES = ['./', 'index.html', 'styles.css?v=3', 'base.js?v=3', 'sync.js?v=3', 'money.js?v=3', 'cap.js?v=3', 'app.js?v=3', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+var P = 'dinero-', V = P + 'v4';
+var FILES = ['./', 'index.html', 'styles.css?v=4', 'base.js?v=4', 'sync.js?v=4', 'money.js?v=4', 'cap.js?v=4', 'app.js?v=4', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(V).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
