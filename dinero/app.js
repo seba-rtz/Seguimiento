@@ -41,6 +41,8 @@
       else { var en = MY.moveEnds(m); meta.push(siteN(en[0]) + ' → ' + siteN(en[1])); }
     } else meta.push(siteN(m.acc));
     if (back) meta.push('te devolvieron ' + eur(back));
+    if (m.ret) meta.push('retenido');
+    if (owed(m)) meta.push('te deben ' + eur(owed(m)));
     MY.linked(MD(), m.id).forEach(function (x) { meta.push(linkTxt(x)); });
     if (m.nx) meta.push('para el mes siguiente');
     if (m.bc) meta.push(eur(m.bc) + ' de ' + BAGN[m.bd] + ' a ' + BAGN[m.ba]);
@@ -230,10 +232,10 @@
         '<div class="note bad" id="fl-m"></div>' +
         (fl.more ? '<input id="fl-t" placeholder="Concepto (opcional)" maxlength="80" autocomplete="off" value="' + esc(fl.txt) + '"><input type="date" id="fl-d" aria-label="Fecha" style="margin-top:10px" value="' + esc(fl.date) + '" min="' + esc(cf.start) + '" max="' + C.today() + '">' :
           '<button class="flmore" data-a="flmore">' + (fl.txt ? esc(fl.txt) + ' · ' : '') + (fl.date === C.today() ? 'Hoy' : esc(shortDate(fl.date))) + ' · cambiar fecha o concepto</button>') +
-        '<button class="btn primary" data-a="flc">Seguir</button>');
+        (fl.k === 'gasto' ? '<button class="flowe' + (fl.owe ? ' on' : '') + '" data-a="flowe" role="checkbox" aria-checked="' + !!fl.owe + '"><i>' + (fl.owe ? '✓' : '') + '</i>Me tienen que devolver una parte</button>' : '') + '<button class="btn primary" data-a="flc">Seguir</button>');
       $('fl-c').focus();
     }
-    if (!fl.k) return q('¿Qué es?', flOp('k', 'gasto', 'Gasto', '', true) + flOp('k', 'ingreso', 'Ingreso') + flOp('k', 'mover', 'Transferencia', 'Cajero, guardar en ahorro…'));
+    if (!fl.k) return q('¿Qué es?', flOp('k', 'gasto', 'Gasto', '', true) + flOp('k', 'ingreso', 'Ingreso') + flOp('k', 'mover', 'Transferencia', 'Cajero, guardar en ahorro…') + '<button class="flo" data-a="kqopen"><span>Capturas del banco<small>Apunta y cuadra de golpe</small></span></button>');
     if (fl.k === 'gasto') {
       if (!fl.c) return amount('¿Cuánto?');
       if (!fl.acc) return q('¿Con qué has pagado?', flOp('acc', 't', 'Tarjeta') + flOp('acc', 'e', 'Efectivo'));
@@ -248,7 +250,7 @@
         }
         if (!fl.c) { var r = byId(MD().mov, fl.ref), rest = r.c - backSum(r.id), half = Math.round(rest / 2);
           fl.acc = fl.acc || 't';
-          return amount('¿Cuánto te devuelven?', '<div class="seg">' + [['t', 'Bizum'], ['e', 'Efectivo']].map(function (o) { return '<button class="' + (fl.acc === o[0] ? 'on' : '') + '" data-a="flhow" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div><div class="flgr">' + flOp('c', half, 'La mitad', eur(half)) + flOp('c', rest, 'Todo', eur(rest)) + '</div>'); }
+          return amount('¿Cuánto te devuelven?', '<div class="seg">' + [['t', 'Bizum'], ['e', 'Efectivo']].map(function (o) { return '<button class="' + (fl.acc === o[0] ? 'on' : '') + '" data-a="flhow" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>' + (owed(r) && owed(r) !== half && owed(r) !== rest ? flOp('c', owed(r), 'Lo que te deben', eur(owed(r))) + '<div style="height:10px"></div>' : '') + '<div class="flgr">' + flOp('c', half, 'La mitad', eur(half)) + flOp('c', rest, 'Todo', eur(rest)) + '</div>'); }
       }
       if (!fl.c) return amount('¿Cuánto?');
       if (fl.in === 'nomina' && fl.nx == null && C.diffDays(fl.date, MY.periodOf(fl.date, cf.day).end) < 7) { // cobrada unos días antes de empezar el mes
@@ -297,9 +299,10 @@
     S = MY.calc(M, td);
     if (MY.bagOk(m.cat) && S.bag[m.cat] < 0) msg += ' · ' + BAGN[m.cat] + ' queda en ' + eur(S.bag[m.cat]);
     var nom = m.cat === 'nomina' && !m.nx && m.date >= S.period.start;
-    save(); closeSheet(); fl = null; render(); 
+    var owe = fl.owe && fl.k === 'gasto';
+    save(); closeSheet(); fl = null; render();
     flUndo = function () { MD().mov = JSON.parse(before); save(); closeSheet(); render(); };
-    if (nom) openNomina(); else toast(msg, flUndo);
+    if (nom) openNomina(); else { toast(msg, flUndo); if (owe) openDebt(m.id); }
   }
   function linkTxt(x) { return eur(x.c) + ' del cajero'; }
   function flowAct(a, el) {
@@ -309,6 +312,7 @@
     if (a === 'fl') { if ($('fl-c')) flRead(); fl[k] = k === 'c' ? +v : v; drawFlow(); }
     else if (a === 'flc') flAmount();
     else if (a === 'flhow') { flRead(); fl.c0 = MY.toCents($('fl-c').value) || 0; fl.acc = v; drawFlow(); }
+    else if (a === 'flowe') { flRead(); fl.c0 = MY.toCents($('fl-c').value) || 0; fl.owe = !fl.owe; drawFlow(); }
     else if (a === 'flmore') { fl.c0 = MY.toCents($('fl-c').value) || 0; fl.more = 1; drawFlow(); }
     else if (a === 'flnew') { var n = subEdit('add', fl.cat); if (n) { fl.sub = n; drawFlow(); } }
     else if (a === 'flfull') openMov(null, { kind: 'mover', cat: 'reasignar', de: 'libres', a: 'fijos' });
@@ -319,6 +323,422 @@
       drawFlow();
     }
     return true;
+  }
+
+  /* ---------- v3 (26 dic): te deben ----------
+     gasto.debt = céntimos que te tienen que devolver; gasto.who = quién (opcional). Lo pendiente se calcula restando lo ya devuelto.
+     El gasto cuenta entero hasta que te pagan: el dinero ya ha salido de tu cuenta. */
+  function owed(m) { return MY.cat(m.cat).kind === 'gasto' && m.debt ? Math.max(0, Math.min(m.debt, m.c) - backSum(m.id)) : 0; }
+  function movName(m) { return m.txt || m.sub || (m.cat === 'ahorro' ? 'Gasto del ahorro' : m.nv ? 'Gasto de la inversión' : MY.cat(m.cat).name); }
+  function debts() { return MD().mov.filter(owed).sort(function (a, b) { return a.date < b.date ? -1 : 1; }); }
+  function openDebts() {
+    openSheet(CLOSE + '<h2 class="flq">Te deben ' + eur(debts().reduce(function (a, m) { return a + owed(m); }, 0)) + '</h2>' + debts().map(function (m) {
+      return '<div class="card dbt"><button class="li" data-a="dbedit" data-id="' + esc(m.id) + '"><span>' + esc(m.who || movName(m)) + '<small>' + (m.who ? esc(movName(m)) + ' · ' : '') + esc(shortDate(m.date)) + '</small></span><b>' + eur(owed(m)) + '</b></button><button class="btn" data-a="dbpaid" data-id="' + esc(m.id) + '">Me lo ha devuelto</button></div>';
+    }).join(''), 'form2');
+  }
+  var CLOSE = '<div class="tkh"><button class="tkx" data-a="close" aria-label="Cerrar">✕</button></div>', dbId = null;
+  function openDebt(id) {
+    var m = byId(MD().mov, id), rest = m.c - backSum(id), half = Math.round(rest / 2); dbId = id;
+    openSheet(CLOSE + '<h2 class="flq">¿Cuánto te deben?</h2><div class="note" style="margin:-8px 2px 12px">' + esc(movName(m)) + ' · ' + eur(rest) + '</div><div class="flgr"><button class="flo" data-a="dbset" data-v="' + half + '"><span>La mitad<small>' + eur(half) + '</small></span></button><button class="flo" data-a="dbset" data-v="' + rest + '"><span>Todo<small>' + eur(rest) + '</small></span></button></div>' +
+      '<div class="mamtin ingreso"><input id="db-c" inputmode="decimal" placeholder="0,00" autocomplete="off" aria-label="Importe" value="' + (owed(m) ? MY.plain(owed(m)) : '') + '"><span>€</span></div><input id="db-w" placeholder="Quién (opcional)" maxlength="30" autocomplete="off" value="' + esc(m.who || '') + '"><div class="note bad" id="db-m"></div>' +
+      '<button class="btn primary" data-a="dbset">Guardar</button>' + (m.debt ? '<button class="flmore" data-a="dbset" data-v="0">Ya no me lo debe</button>' : ''), 'form2');
+  }
+  function setDebt(v) {
+    var m = byId(MD().mov, dbId), c = v == null || v === '' ? MY.toCents($('db-c').value) : +v, bk = backSum(dbId); if (!m) return;
+    if (!(c >= 0) || (c === 0 && v !== '0')) { $('db-m').textContent = 'Escribe el importe (por ejemplo 12,50).'; return; }
+    if (c > m.c - bk) { $('db-m').textContent = 'De ese gasto solo quedan ' + eur(m.c - bk) + '.'; return; }
+    var w = $('db-w').value.trim(); if (c) { m.debt = c + bk; if (w) m.who = w; else delete m.who; } else { delete m.debt; delete m.who; }
+    save(); closeSheet(); render(); toast(c ? 'Te deben ' + eur(c) : 'Quitado de lo que te deben');
+  }
+
+  /* ---------- v3 (26 dic): captura del banco ----------
+     Cap.readAll (cap.js) lee la imagen dentro del iPhone y la borra. Aquí solo llegan renglones de texto, en «cap», que tampoco se guarda:
+     desaparece al cerrar. Lo único que se apunta es lo que el usuario deja marcado.
+     cap = { rows, bals (saldos leídos), pend (hay pantalla de retenciones), sel (respuestas del cuadre), gone (retenciones que ya no salen) }
+     fila = { k: gasto | devuelve | nomina | extra | saca | no, c, date, txt, cat, sub, ref, weak, on, st: '' | 'dup' | 'maybe', m: movimiento parecido, doubt, debt, who, nx } */
+  var cap = null;
+  var CAP_K = { gasto: 'Gasto', devuelve: 'Me devuelven', nomina: 'Nómina', extra: 'Otro ingreso', saca: 'Cajero', no: 'No apuntar' };
+  var CAP_W = { 'Supermercado': 'mercadona|lidl|carrefour|dia|aldi|supermercado|consum|coviran|eroski|alcampo|hiperdino', 'Gasolina': 'repsol|cepsa|moeve|bp|plenoil|ballenoil|petroprix|galp|shell|gasolinera|e\\.? ?s\\.?', 'Transporte': 'taxi|uber|cabify|bolt|renfe|alsa|parking|bus|surbus', 'Salud': 'farmacia|clinica|dental|gimnasio|gym|optica', 'Peluquería': 'peluqueria|barber|barberia', 'Comida fuera': 'bar|cafe|cafeteria|restaurante|kebab|burger|mcdonald|telepizza|pizzeria|glovo|just eat|taberna|tapas', 'Ocio': 'cine|cinesa|steam|playstation|ticketmaster', 'Suscripciones': 'netflix|spotify|apple\\.com|icloud|hbo|disney|amazon prime|youtube', 'Compras personales': 'zara|amazon|decathlon|primark|bershka|pull|h&m|shein|aliexpress|mediamarkt' };
+  function openCap(more) {
+    if (!MY.cfgOf(MD())) { openMset(); return; }
+    if (!more) cap = null;
+    openSheet((more ? CPB : CLOSE) + '<h2 class="flq">' + (more ? 'Añadir capturas' : 'Capturas del banco') + '</h2><button class="flo on" data-a="kqpick"><span>Elegir de Fotos<small>Puedes marcar varias a la vez</small></span></button>' +
+      (navigator.clipboard && navigator.clipboard.read ? '<button class="flo" data-a="kqpaste"><span>Pegar una captura<small>Si la has copiado, no se queda en Fotos</small></span></button>' : '') + '<div class="note bad" id="cp-m"></div>' +
+      (more ? '' : '<div class="card kqh"><div><b>Movimientos</b>Apunta lo que falte. Baja hasta llegar a algo que ya tengas.</div><div><b>Retenciones o pendientes</b>Se apuntan como retenido.</div><div><b>Saldo y apartados</b>Cuadra la tarjeta, el ahorro y la inversión.</div></div>') +
+      '<div class="note">Se leen dentro de tu iPhone. No se envían ni se guardan: al terminar desaparecen.</div>', 'form2');
+  }
+  function capErr(t) { var e = $('cp-m'); if (e) e.textContent = t; }
+  function capPaste() {
+    navigator.clipboard.read().then(function (L) {
+      var it = null, ty = ''; L.forEach(function (i) { i.types.forEach(function (t) { if (!it && /^image\//.test(t)) { it = i; ty = t; } }); });
+      if (!it) { capErr('No hay ninguna imagen copiada.'); return; }
+      return it.getType(ty).then(function (b) { capRead([b], false); });
+    }).catch(function () { capErr('No se ha podido pegar. Prueba con «Elegir de Fotos».'); });
+  }
+  var capRun = 0;
+  function capRead(blobs, photos) {
+    var run = ++capRun, more = !!(cap && cap.rows), fail = function (t) { openCap(more); capErr(t); };
+    if (blobs.length > 12) { fail('Elige 12 capturas como mucho cada vez.'); return; }
+    if (!more) cap = { rows: null };
+    var me = cap;
+    openSheet((more ? CPB : CLOSE) + '<h2 class="flq">Leyendo…</h2><div class="kqw"><i></i><span id="cp-t" aria-live="polite">Abriendo…</span></div>', 'form2');
+    Cap.readAll(blobs, C.today(), function (t) { var e = $('cp-t'); if (e && run === capRun) e.textContent = t; }).then(function (res) {
+      if (cap !== me || run !== capRun) return; // se cerró mientras leía
+      var no = res.filter(function (x) { return !x.rows.length && !x.bals.length; }).length;
+      if (no === res.length) { fail('No he encontrado importes. Prueba con la captura entera, sin recortar los lados.'); return; }
+      if (!more) cap = { rows: [], bals: [], sel: {}, gone: {}, n: 0 };
+      cap.photos = cap.photos || photos; cap.bad = no; capAdd(res); drawCap();
+    }).catch(function (e) {
+      if (cap !== me || run !== capRun) return;
+      fail(e.message === 'red' || e instanceof TypeError ? 'La primera vez hace falta conexión para descargar el lector.' : e.message === 'larga' ? 'Una captura es demasiado larga. Hazla de una sola pantalla.' : e.message === 'imagen' ? 'Uno de los archivos no es una imagen que pueda leer.' : 'No se ha podido leer. Prueba otra vez.');
+    });
+  }
+
+  /* ---------- Varias capturas a la vez ----------
+     Una captura puede traer movimientos, retenciones («pendiente de pago») o saldos (tarjeta y apartados). Se juntan todas y se cuadra una sola vez. */
+  function capSame(a, b) { // el mismo renglón visto en dos capturas
+    var x = capKey(a.t0), y = capKey(b.t0);
+    return a.c === b.c && (a.nod || b.nod || a.date === b.date) && (x === y || !x || !y);
+  }
+  function capJoin(A, B, n) { // A = lo ya leído, B = la captura nueva (de arriba abajo), n = número de captura
+    // dos capturas de la misma lista se solapan: el trozo seguido más largo que comparten es lo mismo
+    var best = 0, ia = 0, ib = 0;
+    A.forEach(function (a, i) { B.forEach(function (b, j) { var k = 0; while (A[i + k] && B[j + k] && A[i + k].shot === a.shot && capSame(A[i + k], B[j + k])) k++; if (k > best) { best = k; ia = i; ib = j; } }); });
+    var sure = best >= 2, out = [], last = A.length ? A[A.length - 1].date : '';
+    B.forEach(function (b, j) {
+      if (sure && j >= ib && j < ib + best) { var a = A[ia + j - ib]; if (a.nod && !b.nod) { a.date = b.date; a.nod = false; } return; }
+      if (b.nod && !b.pend) { // sin fecha a la vista: la del trozo compartido o la de la captura anterior
+        if (sure && j >= ib + best && (!B[j - 1] || j === ib + best || B[j - 1].carry)) { b.date = A[ia + best - 1].date; b.carry = 1; b.nod = !!A[ia + best - 1].nod; }
+        else if (!sure && last) { var nx = B.slice(j).filter(function (x) { return !x.nod; })[0]; if (nx && nx.date <= last) b.date = last; }
+      }
+      var tw = A.filter(function (a) { return !a.twin && capSame(a, b); })[0];
+      if (tw && (tw.pend || b.pend)) { if (tw.nod) { tw.date = b.date; tw.nod = b.nod; } return; }
+      if (tw) { b.st = 'maybe'; b.tw = tw; b.on = false; }
+      b.shot = n; out.push(b);
+    });
+    return out;
+  }
+  function capSite(b) { // qué es cada saldo: lo que dijiste otra vez o, si no, por su nombre
+    var n = Cap.norm(b.name).replace(/[*\d.]+/g, ' ').replace(/\s+/g, ' ').trim(), kn = MD().cfg.bn || {}; n = n.replace(/\b(apartado|hucha|espacio|objetivo)\b/g, ' ').replace(/\s+/g, ' ').trim() || n; b.key = n; // «Ahorro» y «Apartado Ahorro» son lo mismo
+    if (kn[n]) return kn[n];
+    if (/retenid|pendiente|gastad|limite|credito|gastos|ingresos/.test(n)) return 'no';
+    if (/\b(ahorros?|colchon)\b/.test(n)) return 'ah';
+    if (/\b(inver\w*|fondos?|cartera|etf|acciones)\b/.test(n)) return 'iv';
+    if (/\btotal\b|posicion global|patrimonio/.test(n)) return 'no';
+    if (/\bdisponible\b|\bcuenta\b/.test(n)) return 't';
+    return '';
+  }
+  function capAdd(res) { // res = lo que devuelve Cap.readAll
+    res.forEach(function (x) {
+      cap.n++; if (x.kind === 'pend') cap.pend = true;
+      var add = capJoin(cap.rows, x.rows.map(capRow), cap.n); cap.rows = cap.rows.concat(add);
+      x.bals.forEach(function (b) {
+        b.site = capSite(b); var o = cap.bals.filter(function (y) { return y.key === b.key; })[0];
+        if (o && (o.c === b.c || b.doubt)) return; if (o && o.doubt) { o.c = b.c; o.doubt = false; return; }
+        if (o) { o.c = b.c; o.doubt = true; return; } // dos cifras distintas para lo mismo: se pregunta
+        cap.bals.push(b);
+      });
+    });
+    // la tarjeta sale con varios nombres («Saldo disponible», «Cuenta»): no se suman
+    var T = cap.bals.filter(function (b) { return b.site === 't'; });
+    if (T.length > 1) { var d = T.filter(function (b) { return /disponible/.test(b.key); })[0]; T.forEach(function (b) { if (b === (d || T[0])) return; if (b.c === (d || T[0]).c || d) b.site = 'no'; else b.site = ''; }); }
+    capMatch(cap.rows);
+  }
+  var SITE_N = { t: 'Tarjeta', ah: 'Ahorro', iv: 'Inversión', no: 'No contarlo' }; // el efectivo no sale en el banco: se cuenta aparte (cap.cash)
+  function capReal() { // lo que dice el banco en cada sitio. Si falta un apartado que otras veces sí salía, ese sitio no se toca
+    var out = {}, kn = MD().cfg.bn || {}, miss = '';
+    cap.bals.forEach(function (b) { if (SITE_N[b.site] && b.site !== 'no') out[b.site] = (out[b.site] || 0) + b.c; });
+    ['ah', 'iv'].forEach(function (z) { if (out[z] == null) return; Object.keys(kn).forEach(function (k) { if (kn[k] === z && !cap.bals.some(function (b) { return b.key === k; })) { delete out[z]; miss = k; } }); });
+    return { real: out, miss: miss };
+  }
+  function capCopy() { var M = JSON.parse(JSON.stringify(MD())); capApply(M, true); return M; }
+  /* Qué falta para que la app y el banco digan lo mismo, contando ya lo que se va a apuntar. */
+  function capPlan() {
+    var S = MY.calc(capCopy(), C.today()), q = capReal(), R = q.real, P = [], dt = R.t == null ? null : R.t - S.site.t, sel = cap.sel;
+    var it = function (k, z, c, def, yes, no, t, s) { var id = k + z; P.push({ id: id, k: k, z: z, c: c, sel: sel[id] || def, yes: yes, no: no, t: t, s: s }); };
+    // el saldo del banco puede no haber descontado aún lo retenido: se nota porque es justo lo que sobra en total
+    var held = retained(capCopy()).reduce(function (a, m) { return a + m.c; }, 0), note = '', de = cap.cash == null ? 0 : cap.cash - S.site.e;
+    var bk = dt == null ? 0 : ['ah', 'iv'].reduce(function (a, z) { return a + (R[z] == null ? 0 : R[z] - S.site[z]); }, dt);
+    if (held && (bk === held || bk + de === held)) { note = 'Tu banco aún no ha descontado lo retenido. Por eso su saldo es ' + eur(held) + ' mayor.'; dt -= held; }
+    ['ah', 'iv'].forEach(function (z) {
+      if (R[z] == null) return; var d = R[z] - S.site[z], g = d > 0 ? 1 : -1, x; if (!d) return;
+      x = dt == null ? Math.abs(d) : Math.min(Math.abs(d), Math.max(0, -g * dt)); // lo que en un sitio sobra y en la tarjeta falta es un traspaso
+      if (x) {
+        if (dt != null) dt += g * x; d -= g * x;
+        if (g > 0) it('mv', z, x, 'si', 'Lo he guardado yo', 'No tocar', 'En ' + SITE_N[z] + ' hay ' + eur(x) + ' más', 'Se apunta como guardado desde la tarjeta');
+        else it('mv', z, -x, 'no', 'Los he sacado', 'Aún no los he pasado', 'En ' + SITE_N[z] + ' hay ' + eur(x) + ' menos', 'Si aún no los has pasado, hazlo en tu banco');
+      }
+      if (d) it('aj', z, d, 'si', 'Ajustar', 'Dejarlo', SITE_N[z] + ': ' + (d > 0 ? 'sobran ' : 'faltan ') + eur(Math.abs(d)), 'Por ejemplo, intereses o cambios de valor');
+    });
+    // efectivo contado: lo que falta en la tarjeta y sobra en la mano (o al revés) es un cajero o un ingreso; el resto, gastos sin apuntar
+    if (de) {
+      var g = de > 0 ? 1 : -1, x = dt == null ? 0 : Math.min(Math.abs(de), Math.max(0, -g * dt));
+      if (x) { dt += g * x; de -= g * x; it('mv', 'e', g * x, 'si', g > 0 ? 'Lo saqué del cajero' : 'Lo ingresé en el banco', 'No tocar', g > 0 ? 'Tienes ' + eur(x) + ' más en efectivo y menos en tarjeta' : 'Tienes ' + eur(x) + ' menos en efectivo y más en tarjeta', 'Solo cambia de sitio, no es un gasto'); }
+      if (de) it('aj', 'e', de, 'si', 'Ajustar', 'Dejarlo', 'Efectivo: ' + (de > 0 ? 'sobran ' : 'faltan ') + eur(Math.abs(de)), (de > 0 ? 'Dinero sin apuntar' : 'Gastos en efectivo sin apuntar') + '. Se ajusta en Libres');
+    }
+    if (dt) {
+      // solo se ajusta solo si las capturas llegan hasta algo que ya estaba apuntado; si no, lo normal es que falten movimientos por leer
+      var cover = cap.rows.some(function (r) { return r.st === 'dup' && r.m; });
+      it('aj', 't', dt, cover || cap.cash != null ? 'si' : 'no', 'Ajustar', 'Dejarlo', 'Tarjeta: ' + (dt > 0 ? 'sobran ' : 'faltan ') + eur(Math.abs(dt)), cover || cap.cash != null ? 'No sale en las capturas. Se ajusta en Libres' : 'Mejor añade capturas de movimientos más antiguas, hasta llegar a uno ya apuntado');
+    }
+    return { P: P, real: R, S: S, note: note, miss: q.miss };
+  }
+  function capFix(M, plan) { // escribe el cuadre
+    var td = C.today(), now = Date.now() + 5000, n = 0;
+    plan.P.forEach(function (p, i) {
+      if (p.sel !== 'si') return; var m = { id: C.uid(), at: now + i, date: td, c: p.k === 'mv' ? Math.abs(p.c) : p.c }; n++;
+      if (p.k === 'mv') { m.cat = 'mover'; m.de = p.c > 0 ? 't' : p.z; m.a = p.c > 0 ? p.z : 't'; if (p.z === 'e') { m.bk = 1; m.txt = p.c > 0 ? 'Sacar efectivo' : 'Ingresar efectivo'; } else { m.txt = p.c > 0 ? 'Guardar en ' + SITE_N[p.z] : 'Sacar de ' + SITE_N[p.z]; MY.settle(M, m, td); } }
+      else { m.cat = 'ajuste'; m.acc = p.z; m.to = p.z === 'ah' ? 'ahorro' : p.z === 'iv' ? 'inversion' : 'libres'; m.txt = 'Ajuste para cuadrar con el banco'; }
+      M.mov.push(m);
+    });
+    return n;
+  }
+  /* Retenciones: gasto con ret: 1. Ya cuenta como gastado; al cobrarse de verdad se le quita la marca (y se corrige el importe si cambia). */
+  function retained(M) { return M.mov.filter(function (m) { return m.ret; }); }
+  function capGone() { return cap.pend ? retained(MD()).filter(function (m) { return !cap.rows.some(function (r) { return r.m === m.id; }); }) : []; }
+  function openRets() {
+    var L = retained(MD()); if (!L.length) { closeSheet(); return; }
+    openSheet(CLOSE + '<h2 class="flq">Retenido ' + eur(L.reduce(function (a, m) { return a + m.c; }, 0)) + '</h2><div class="note" style="margin:-8px 2px 12px">Tu banco lo tiene reservado. Ya cuenta como gastado.</div>' + L.map(function (m) {
+      return '<div class="card dbt"><div class="li"><span>' + esc(movName(m)) + '<small>' + esc(shortDate(m.date)) + '</small></span><b>' + eur(m.c) + '</b></div><div class="row"><button class="btn" data-a="kqretok" data-v="' + esc(m.id) + '">Ya cobrado</button><button class="btn" data-a="kqretno" data-v="' + esc(m.id) + '">No me lo cobran</button></div></div>';
+    }).join(''), 'form2');
+  }
+  function retSet(id, paid) {
+    var M = MD(), before = JSON.stringify(M.mov), m = byId(M.mov, id); if (!m) return;
+    if (paid) delete m.ret; else { M.mov = M.mov.filter(function (x) { return x.id !== id && x.ref !== id && !(x.auto && x.g === id); }); MY.heal(M, C.today()); }
+    save(); render(); openRets(); toast(paid ? 'Cobrado' : 'Retención quitada', function () { MD().mov = JSON.parse(before); save(); render(); closeSheet(); });
+  }
+  function capTodo() { // renglones y saldos que necesitan una respuesta
+    var R = cap.rows, L = []; R.forEach(function (r, i) { if (capNeed(R, r)) L.push(i); }); return L;
+  }
+  function capBalTodo() { return cap.bals.filter(function (b) { return !b.site || (b.doubt && b.site !== 'no'); }).length + capGone().filter(function (m) { return !cap.gone[m.id]; }).length; }
+  function chip2(on, a, v, t, k) { return '<button class="chip' + (on ? ' on' : '') + '" data-a="' + a + '" data-v="' + esc(v) + '"' + (k ? ' data-k="' + esc(k) + '"' : '') + '>' + t + '</button>'; }
+  /* Recuento de efectivo: billetes con + y −, y las monedas (o el total) escritos. */
+  var BILLS = [100, 50, 20, 10, 5];
+  function cashSum() { var v = $('ct-m').value.trim(), c = v ? MY.toCents(v) : 0; return c >= 0 ? BILLS.reduce(function (a, b) { return a + b * 100 * (cap.bill[b] || 0); }, 0) + c : NaN; }
+  function drawCash() {
+    cap.bill = cap.bill || {}; var S = MY.calc(capCopy(), C.today());
+    openSheet(CPB + '<h2 class="flq">Cuenta tu efectivo</h2><div class="note" style="margin:-8px 2px 12px">Cartera, casa, propinas… todo. La app dice ' + eur(S.site.e) + '.</div><div class="card ctb">' + BILLS.map(function (b) {
+      return '<div class="li"><span>Billetes de ' + b + ' €</span><button class="ctp" data-a="kqbill" data-k="' + b + '" data-v="-1" aria-label="Quitar un billete de ' + b + '">−</button><b id="ct-' + b + '">' + (cap.bill[b] || 0) + '</b><button class="ctp" data-a="kqbill" data-k="' + b + '" data-v="1" aria-label="Añadir un billete de ' + b + '">+</button></div>'; }).join('') +
+      '</div><div class="lbl">Monedas (o escribe aquí el total)</div><input id="ct-m" inputmode="decimal" placeholder="0,00" autocomplete="off" value="' + (cap.coin ? MY.plain(cap.coin) : '') + '"><div class="note bad" id="ct-e"></div><button class="btn primary" data-a="kqcount"><span id="ct-t"></span></button>' + (cap.cash != null ? '<button class="flmore" data-a="kqnocash">No contar el efectivo</button>' : ''), 'form2');
+    cashShow(); $('ct-m').addEventListener('input', cashShow);
+  }
+  function cashShow() { var c = cashSum(); $('ct-t').textContent = c >= 0 ? 'Tengo ' + eur(c) : 'Listo'; }
+  function drawBal() { // un saldo: qué es y cuánto
+    var b = cap.bals[cap.bi];
+    openSheet(CPB + '<h2 class="flq">¿Qué es «' + esc(b.name) + '»?</h2><div class="lbl">Cantidad</div><input id="bl-c" inputmode="decimal" autocomplete="off" value="' + MY.plain(b.c) + '"><div class="note bad" id="bl-m"></div>' +
+      Object.keys(SITE_N).map(function (k) { return '<button class="flo' + (b.site === k ? ' on' : '') + '" data-a="kqsite" data-v="' + k + '"><span>' + (k === 'ah' || k === 'iv' ? 'Apartado ' : '') + SITE_N[k] + '</span></button>'; }).join('') + '<div class="note">Lo recordará para la próxima.</div>', 'form2');
+  }
+
+  function hasW(w, t) { return new RegExp('(^|[^a-z0-9])(' + w + ')($|[^a-z0-9])').test(t); }
+  function capRow(r) {
+    var t = Cap.norm(r.name + ' ' + r.sub), o = { c: r.c, date: r.date || C.today(), nod: !r.date, txt: /^[^a-z]+$/.test(r.name) ? r.name.toLowerCase().replace(/(^|\s)(\p{L})/gu, function (m) { return m.toUpperCase(); }) : r.name, doubt: r.doubt || r.c == null, on: true, st: '', k: 'gasto', cat: '', sub: null };
+    o.t0 = o.txt; if (o.date > C.today()) o.date = C.today();
+    if (hasW('traspaso|traspasos|apartado|hucha|entre tus cuentas|entre mis cuentas', t)) { o.k = 'no'; o.on = false; o.why = 'Traspaso tuyo: la app ya lo cuenta'; }
+    else if (!r.inc && hasW('cajero|retirada|reintegro|disposicion de efectivo|sacar dinero', t)) o.k = 'saca';
+    else if (r.inc) { o.k = hasW('nomina|salario', t) ? 'nomina' : 'devuelve'; if (o.k === 'nomina') o.nx = nomEarly(o.date) ? 1 : 0; }
+    if (r.pend && o.k === 'gasto') o.pend = 1;
+    if (o.k === 'gasto') capGuess(o, t);
+    return o;
+  }
+  function nomEarly(d) { return C.diffDays(d, MY.periodOf(d, MY.cfgOf(MD()).day).end) < 7; }
+  // En qué: lo que elegiste la última vez con ese comercio o, si no, por palabras conocidas
+  function capKey(t) { return Cap.norm(t).split(/[^a-z0-9ñ]+/).filter(function (w) { return w.length > 3 && !/^(compra|tarjeta|pago|bizum|recibo|para|transferencia)$/.test(w); })[0] || ''; }
+  function capGuess(o, t) {
+    var key = capKey(o.txt), L = MD().mov, i, m;
+    if (key) for (i = L.length - 1; i >= 0; i--) { m = L[i]; if ((m.cat === 'fijos' || m.cat === 'libres') && m.sub && capKey(m.txt || '') === key) { o.cat = m.cat; o.sub = m.sub; return; } }
+    for (var s in CAP_W) if (hasW(CAP_W[s], t)) ['fijos', 'libres'].forEach(function (b) { if (!o.cat && mSubs(b).indexOf(s) >= 0) { o.cat = b; o.sub = s; } });
+  }
+  /* Qué está ya apuntado: mismo importe (el que cobró el banco, no lo que quedó tras una devolución) y fecha cercana. Cada movimiento sirve para un solo renglón,
+     así dos cafés iguales no se confunden con uno. Hasta 1 día de diferencia = ya está; de 2 a 5, o si se apuntó en efectivo = se pregunta. */
+  function capMatch(R) {
+    var M = MD().mov, used = {}, P = [];
+    R.forEach(function (r) { if (r.m) used[r.m] = 1; });
+    R.forEach(function (r, i) {
+      if (!r.c || r.k === 'no' || r.st || r.m || r.seen) return; r.seen = 1;
+      M.forEach(function (m) {
+        if (m.auto || used[m.id]) return;
+        if (m.c !== r.c) { // una retención que se cobra por otro importe (gasolineras, hoteles)
+          var dr = C.diffDays(m.date, r.date); if (m.ret && r.k === 'gasto' && !r.pend && capKey(r.t0) && capKey(r.t0) === capKey(m.txt || '') && dr >= -1 && dr <= 15) P.push({ r: r, m: m, s: 12 + Math.abs(dr) / 9, upd: 1 });
+          return;
+        }
+        var k = MY.cat(m.cat).kind, inc = r.k === 'devuelve' || r.k === 'nomina' || r.k === 'extra';
+        if (r.k === 'gasto' ? k !== 'gasto' : r.k === 'saca' ? !(m.cat === 'mover' && m.de === 't' && m.a === 'e') : !(inc && (m.cat === 'nomina' || m.cat === 'extra' || m.cat === 'devolucion'))) return;
+        var d = Math.abs(C.diffDays(m.date, r.date)), same = capKey(r.txt) && capKey(r.txt) === capKey(m.txt || ''); if (d > (r.nod || (m.ret && same) ? 15 : 5)) return;
+        P.push({ r: r, m: m, s: d * 10 + (m.acc === 'e' ? 25 : 0) - (same ? 15 : 0), sure: m.acc !== 'e' && ((m.ret || r.pend) && same || !r.nod && (d <= 1 || (same && d <= 4))) });
+      });
+    });
+    P.sort(function (a, b) { return a.s - b.s; }).forEach(function (p) {
+      if (p.r.st || used[p.m.id]) return; used[p.m.id] = 1;
+      p.r.m = p.m.id;
+      if (p.upd) { p.r.st = 'upd'; p.r.cat = p.m.cat; p.r.sub = p.m.sub || null; return; }
+      p.r.st = p.sure ? 'dup' : 'maybe'; p.r.on = false;
+    });
+    var st = MY.cfgOf(MD()).start; R.forEach(function (r) { if (r.date < st && r.k !== 'no' && !r.m) { r.k = 'no'; r.on = false; r.st = ''; r.why = 'Anterior a cuando empezaste en Dinero'; } });
+    R.forEach(function (r, i) { if (r.k === 'devuelve' && !r.st && !r.ref) capRefund(R, r, i); });
+  }
+  // De qué gasto es una devolución. Clara: es justo lo que te deben, o el mismo comercio. Con dudas (cerca y por una parte normal): se propone y se pregunta.
+  function refs(R, r) { // gastos posibles: los apuntados y los de esta misma captura
+    var L = MD().mov.filter(function (m) { return MY.cat(m.cat).kind === 'gasto' && m.c > backSum(m.id) && m.date <= C.addDays(r.date, 1); }).map(function (m) { return { id: m.id, n: movName(m), who: m.who, c: m.c - backSum(m.id), date: m.date, o: owed(m) }; });
+    R.forEach(function (x, i) { if (x !== r && x.k === 'gasto' && x.on && x.c && x.date <= C.addDays(r.date, 1)) L.push({ id: '#' + i, i: i, n: x.txt || x.sub || 'Gasto', c: x.c, date: x.date, o: x.debt || 0, cap: 1 }); });
+    return L.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+  }
+  function capRefund(R, r, i) {
+    var L = refs(R, r).filter(function (x) { return x.c >= r.c; }), key = capKey(r.txt), hit;
+    var bz = /bizum/i.test(r.txt);
+    hit = L.filter(function (x) { return x.o === r.c; }); if (hit.length === 1) { r.ref = hit[0].id; return; }
+    hit = key && !bz ? L.filter(function (x) { return capKey(x.n) === key; }) : []; if (hit.length) { r.ref = (hit.filter(function (x) { return x.c === r.c; })[0] || hit[0]).id; if (hit.length > 1) r.weak = 1; return; }
+    hit = L.map(function (x) { var d = C.diffDays(x.date, r.date), p = x.c / r.c, near = Math.abs(p - Math.round(p)) < 0.03 && p < 9; return { x: x, s: d * 2 + (x.i === i + 1 ? -3 : 0) + (near ? 0 : 5) }; }).filter(function (h) { return h.s < 7; }).sort(function (a, b) { return a.s - b.s; })[0];
+    if (hit) { r.ref = hit.x.id; r.weak = 1; }
+  }
+  function capNeed(R, r) { // lo que falta por decir de un renglón
+    if (r.st === 'maybe') return r.tw ? '¿Es el mismo que en otra captura? Toca para decirlo' : '¿Ya lo tenías apuntado? Toca para decirlo';
+    if (!r.on) return '';
+    if (!r.c) return 'No se lee bien: escribe el importe';
+    if (r.doubt) return 'Comprueba el importe';
+    if (r.k === 'gasto' && !r.cat) return 'Toca para decir en qué';
+    if (r.k === 'devuelve') { var x = r.ref && refs(R, r).filter(function (y) { return y.id === r.ref; })[0]; if (!x) return '¿De qué es? Toca para decirlo'; if (r.weak) return '¿Es de ' + x.n + ', ' + eur(x.c) + '? Toca para decirlo'; }
+    return '';
+  }
+  function capDesc(R, r) {
+    if (r.st === 'dup' && !r.m) return 'Repetido en otra captura';
+    if (r.st === 'upd') { var u = byId(MD().mov, r.m); return 'Cobrado: antes retenido ' + (u ? eur(u.c) : ''); }
+    if (r.st === 'dup') { var m = byId(MD().mov, r.m); return 'Ya está: ' + (m ? movName(m) + ', ' + shortDate(m.date) : 'apuntado'); }
+    if (r.k === 'no') return r.why || 'No se apunta';
+    if (r.k === 'gasto') return (r.pend ? 'Retenido · ' : '') + (FL_BAG[r.cat] && !FL_BAG[r.cat][1] ? FL_BAG[r.cat][0] : r.sub || (r.cat ? FL_BAG[r.cat][0] : '')) + (r.debt ? ' · te deben ' + eur(r.debt) : '');
+    if (r.k === 'devuelve') { var x = refs(R, r).filter(function (y) { return y.id === r.ref; })[0]; return 'Devolución de ' + (x ? x.n : 'un gasto'); }
+    if (r.k === 'nomina') return 'Nómina ' + (r.nx ? 'para el mes siguiente' : 'de este mes');
+    return r.k === 'saca' ? 'Sacar efectivo' : 'Otro ingreso, al ahorro';
+  }
+  function drawCap() {
+    var R = cap.rows, todo = capTodo().length, f = todo + capBalTodo(), nw = R.filter(function (r) { return r.on; }).length, gone = capGone(), pl = capPlan();
+    var ch = pl.P.filter(function (p) { return p.sel === 'si'; }).length, retd = R.filter(function (r) { var m = r.st === 'dup' && !r.pend && byId(MD().mov, r.m); return m && m.ret; }).length, ng = gone.filter(function (m) { return cap.gone[m.id]; }).length, on = nw + ch + retd + ng, hb = '';
+    if (cap.bals.length || cap.cash != null) hb = '<div class="lbl">Tu dinero</div><div class="card kqb">' + cap.bals.map(function (b, i) {
+      var z = b.site, q = z && z !== 'no' && pl.real[z] != null ? pl.real[z] - pl.S.site[z] : null, w = !z || (b.doubt && z !== 'no');
+      return '<button class="li' + (z === 'no' ? ' off' : '') + '" data-a="kqbal" data-v="' + i + '"><span>' + esc(b.name) + '<small' + (w ? ' class="wn"' : '') + '>' + (!z ? '¿Qué es? Toca para decirlo' : w ? 'Comprueba el importe' : z === 'no' ? 'No se cuenta' : SITE_N[z] + (q == null ? '' : q ? ' · la app dice ' + eur(pl.S.site[z]) : ' · cuadra ✓')) + '</small></span><b>' + eur(b.c) + '</b></button>';
+    }).join('') + (cap.cash == null ? '' : '<button class="li" data-a="kqcash"><span>Efectivo contado<small>' + (cap.cash === pl.S.site.e ? 'Cuadra ✓' : 'La app dice ' + eur(pl.S.site.e)) + '</small></span><b>' + eur(cap.cash) + '</b></button>') + '</div>' + (f ? '' : pl.P.map(function (p) {
+      return '<div class="card kqp"><b>' + esc(p.t) + '</b><small>' + esc(p.s) + '</small><div class="chips fl">' + chip2(p.sel === 'si', 'kqsel', 'si', p.yes, p.id) + chip2(p.sel !== 'si', 'kqsel', 'no', p.no, p.id) + '</div></div>';
+    }).join('')) + (pl.note ? '<div class="note">' + esc(pl.note) + '</div>' : '') + (pl.miss ? '<div class="note">Falta el apartado «' + esc(pl.miss) + '»: no toco ese saldo hasta verlo.</div>' : '');
+    if (cap.cash == null && !f) { var off = pl.P.some(function (p) { return p.k === 'aj' && p.z === 't'; }); hb += '<button class="flo' + (off ? ' ctk' : '') + '" data-a="kqcash"><span>Contar mi efectivo<small>' + (off ? 'La tarjeta no cuadra. Así sé si sacaste del cajero o falta un gasto' : 'Opcional: para cuadrar también lo que llevas encima') + '</small></span></button>'; }
+    else if (cap.bals.length && !f && !pl.P.length) hb += '<div class="note">Todo cuadra ✓</div>';
+    hb += gone.map(function (m) { return '<div class="card kqp"><b>' + esc(movName(m)) + ', ' + eur(m.c) + '</b><small>Estaba retenido y ya no sale</small><div class="chips fl">' + chip2(cap.gone[m.id] === 'ok', 'kqgone', 'ok', 'Ya cobrado', m.id) + chip2(cap.gone[m.id] === 'no', 'kqgone', 'no', 'No me lo cobran', m.id) + '</div></div>'; }).join('');
+    var act = f ? (todo ? '<button class="btn primary" data-a="kqnext">Completar ' + todo + '</button>' : '<button class="btn primary" disabled>Falta ' + f + ' por decir arriba</button>') : on ? '<button class="btn primary" data-a="kqgo">' + (nw ? 'Apuntar ' + nw + (on > nw ? ' y cuadrar' : '') : 'Cuadrar') + '</button>' : '<button class="btn primary" data-a="kqgo">' + (pl.P.length ? 'Dejarlo así' : 'Todo está al día') + '</button>';
+    openSheet(CLOSE + '<h2 class="flq">' + (R.length ? 'He leído ' + R.length + (R.length === 1 ? ' movimiento' : ' movimientos') : 'He leído tus saldos') + '</h2>' + (cap.bad ? '<div class="note bad">En ' + (cap.bad === 1 ? 'una captura' : cap.bad + ' capturas') + ' no he encontrado nada.</div>' : '') + hb + (R.length ? (hb ? '<div class="lbl">Movimientos</div>' : '') + '<div class="card kql">' : '<div class="card kql" hidden>') + R.map(function (r, i) {
+      var nd = capNeed(R, r), inc = r.k === 'devuelve' || r.k === 'nomina' || r.k === 'extra';
+      return '<div class="li' + (r.on || nd ? '' : ' off') + '"><button class="kqk' + (r.on ? ' y' : '') + '" data-a="kqon" data-v="' + i + '" role="checkbox" aria-checked="' + !!r.on + '" aria-label="Apuntar ' + esc(r.txt || 'movimiento') + '"><i>' + (r.on ? '✓' : '') + '</i></button><button class="kqr" data-a="kqedit" data-v="' + i + '"><span>' + esc(r.txt || 'Sin nombre') + '<small' + (nd ? ' class="wn"' : '') + '>' + esc(nd || capDesc(R, r)) + '</small></span><b class="' + (inc ? 'pos' : '') + '">' + (r.c ? (inc ? '+' : r.k === 'gasto' ? '−' : '') + eur(r.c) : '—') + '<small>' + esc(shortDate(r.date)) + (r.nod ? ' ?' : '') + '</small></b></button></div>';
+    }).join('') + '</div><div class="note">Compara los importes con tu banco. Toca cualquier línea para cambiarla.' + (cap.photos ? ' Las capturas siguen en tu app Fotos: bórralas allí, y también de Eliminado.' : '') + '</div>' + act + '<button class="btn" data-a="kqmore">Añadir más capturas</button>', 'form2');
+  }
+  var ce = -1;
+  function capNext() { // siguiente renglón por completar; al acabar, vuelve a la lista
+    var L = capTodo(); if (!L.length) { cap.seq = false; drawCap(); return; }
+    ce = L[0]; var r = cap.rows[ce];
+    if (r.k === 'gasto' && r.c && !r.doubt && !r.st && !r.cat) drawCapCat(L.length); else drawCapEdit();
+  }
+  function drawCapCat(n) { // solo en qué: un toque y pasa al siguiente
+    var r = cap.rows[ce], same = cap.rows.filter(function (x) { return x !== r && capAlike(x, r); }).length;
+    openSheet(CPB + '<h2 class="flq">' + esc(r.txt || 'Sin nombre') + '</h2><div class="note" style="margin:-8px 2px 4px">' + eur(r.c) + ' · ' + esc(shortDate(r.date)) + (same ? ' · y ' + same + ' más de aquí' : '') + ' · quedan ' + n + '</div>' + ['fijos', 'libres'].map(function (b) { return '<div class="lbl">' + FL_BAG[b][0] + '</div><div class="chips fl">' + mSubs(b).map(function (s) { return '<button class="chip" data-a="kqcat" data-k="' + b + '" data-v="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '</div>'; }).join('') +
+      '<div class="lbl">Otra cosa</div><div class="chips fl"><button class="chip" data-a="kqcat" data-k="libres" data-v="">No sé, a Libres</button><button class="chip" data-a="kqfull">Más opciones</button></div>', 'form2');
+  }
+  function capAlike(x, r) { return x.k === 'gasto' && !x.cat && !x.st && capKey(x.t0) && capKey(x.t0) === capKey(r.t0); }
+  function drawCapEdit() {
+    var R = cap.rows, r = R[ce], h, m;
+    if (r.st === 'maybe') {
+      m = r.tw ? { txt: r.tw.txt, c: r.tw.c, date: r.tw.date, cat: 'libres' } : byId(MD().mov, r.m);
+      return openSheet(CPB + '<h2 class="flq">¿Es el mismo?</h2><div class="card"><div class="li"><span>' + esc(r.txt || 'En la captura') + '<small>En la captura · ' + esc(shortDate(r.date)) + '</small></span><b>' + eur(r.c) + '</b></div><div class="li"><span>' + esc(movName(m)) + '<small>' + (r.tw ? 'En otra captura' : 'Lo que tienes apuntado') + ' · ' + esc(shortDate(m.date)) + (m.acc === 'e' ? ' · en efectivo' : '') + '</small></span><b>' + eur(m.c) + '</b></div></div>' +
+        '<button class="flo" data-a="kqsame"><span>Es el mismo<small>No se apunta otra vez</small></span></button><button class="flo" data-a="kqother"><span>Es otro<small>Se apunta como nuevo</small></span></button>', 'form2');
+    }
+    h = '<div class="row"><div style="flex:1"><div class="lbl">Importe</div><input id="ce-c" inputmode="decimal" placeholder="0,00" autocomplete="off" value="' + (r.c ? MY.plain(r.c) : '') + '"></div><div style="flex:1.2"><div class="lbl">Fecha</div><input type="date" id="ce-d" value="' + esc(r.date) + '" min="' + esc(MY.cfgOf(MD()).start) + '" max="' + C.today() + '"></div></div>' +
+      '<div class="lbl">Nombre</div><input id="ce-t" maxlength="60" autocomplete="off" value="' + esc(r.txt) + '"><div class="note bad" id="ce-m"></div><div class="lbl">Qué es</div><div class="chips fl">' + Object.keys(CAP_K).map(function (k) { return '<button class="chip' + (r.k === k ? ' on' : '') + '" data-a="kqk" data-v="' + k + '">' + CAP_K[k] + '</button>'; }).join('') + '</div>';
+    if (r.k === 'gasto') {
+      h += ['fijos', 'libres'].map(function (b) { return '<div class="lbl">' + FL_BAG[b][0] + '</div><div class="chips fl">' + mSubs(b).map(function (s) { return '<button class="chip' + (r.cat === b && r.sub === s ? ' on' : '') + '" data-a="kqsub" data-k="' + b + '" data-v="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '</div>'; }).join('') +
+        '<div class="lbl">O con dinero apartado</div><div class="chips fl">' + ['ahorro', 'inversion'].map(function (b) { return '<button class="chip' + (r.cat === b ? ' on' : '') + '" data-a="kqsub" data-k="' + b + '" data-v="">' + FL_BAG[b][0] + '</button>'; }).join('') + '</div>' +
+        '<div class="row"><div style="flex:1"><div class="lbl">Te deben (opcional)</div><input id="ce-o" inputmode="decimal" placeholder="0,00" autocomplete="off" value="' + (r.debt ? MY.plain(r.debt) : '') + '"></div><div style="flex:1.2"><div class="lbl">Quién</div><input id="ce-w" maxlength="30" autocomplete="off" value="' + esc(r.who || '') + '"></div></div>';
+    } else if (r.k === 'devuelve') {
+      h += '<div class="lbl">De qué gasto</div><div class="card">' + (refs(R, r).slice(0, 25).map(function (x) { return '<button class="li' + (r.ref === x.id ? ' kqsel' : '') + '" data-a="kqref" data-v="' + esc(x.id) + '"><span>' + esc(x.n) + '<small>' + (x.cap ? 'En esta captura · ' : '') + esc(shortDate(x.date)) + (x.o ? ' · te deben ' + eur(x.o) + (x.who ? ', ' + esc(x.who) : '') : '') + '</small></span><b>' + eur(x.c) + '</b></button>'; }).join('') || '<div class="empty">No hay ningún gasto anterior.</div>') + '</div>';
+    } else if (r.k === 'nomina') h += '<div class="lbl">Para qué mes</div><div class="chips fl"><button class="chip' + (r.nx ? '' : ' on') + '" data-a="kqnx" data-v="">Este mes</button><button class="chip' + (r.nx ? ' on' : '') + '" data-a="kqnx" data-v="1">El mes siguiente</button></div>';
+    openSheet(CPB + '<h2 class="flq">' + esc(r.txt || 'Movimiento') + '</h2>' + h + '<button class="btn primary" data-a="kqok">Listo</button>', 'form2');
+  }
+  var CPB = '<div class="tkh"><button class="tkx" data-a="kqback" aria-label="Volver">‹</button></div>';
+  function ceRead(strict) { // lo escrito en la ficha; con strict, avisa de lo que no vale
+    var r = cap.rows[ce], c = MY.toCents($('ce-c').value), d = $('ce-d').value, o = $('ce-o'), msg = '';
+    r.txt = $('ce-t').value.trim(); if (d) { r.date = d; r.nod = false; }
+    if (c > 0) r.c = c; else msg = 'Escribe el importe (por ejemplo 12,50).';
+    if (o && r.k === 'gasto') { var v = o.value.trim() ? MY.toCents(o.value) : 0; if (!(v >= 0) || v > r.c) msg = msg || 'Lo que te deben no puede ser más que el gasto.'; else r.debt = v; r.who = $('ce-w').value.trim(); }
+    if (d < MY.cfgOf(MD()).start || d > C.today()) msg = msg || 'Esa fecha no vale: elige entre el inicio de Dinero y hoy.';
+    if (strict && msg) { $('ce-m').textContent = msg; return false; }
+    if (!msg) r.doubt = false;
+    return true;
+  }
+  function capAct(a, el) {
+    var v = el.dataset.v, R = cap && cap.rows, r = R && R[ce];
+    if (a === 'kqrets') openRets(); else if (a === 'kqretok' || a === 'kqretno') retSet(v, a === 'kqretok');
+    else if (a === 'kqopen') openCap(); else if (a === 'kqpaste') capPaste(); else if (a === 'kqpick') { $('capf').value = ''; $('capf').click(); }
+    else if (!R) return a.slice(0, 2) === 'kq';
+    else if (a === 'kqmore') openCap(true);
+    else if (a === 'kqnext') { cap.seq = true; capNext(); }
+    else if (a === 'kqfull') drawCapEdit();
+    else if (a === 'kqcat') { cap.rows.forEach(function (x) { if (x !== r && capAlike(x, r)) { x.cat = el.dataset.k; x.sub = v || null; } }); r.cat = el.dataset.k; r.sub = v || null; capNext(); }
+    else if (a === 'kqcash') drawCash();
+    else if (a === 'kqbill') { var bk = el.dataset.k; cap.bill[bk] = Math.max(0, (cap.bill[bk] || 0) + +v); $('ct-' + bk).textContent = cap.bill[bk]; cashShow(); }
+    else if (a === 'kqcount') { var cs = cashSum(); if (!(cs >= 0)) { $('ct-e').textContent = 'Escribe el importe (por ejemplo 3,40).'; return true; } cap.coin = MY.toCents($('ct-m').value) || 0; cap.cash = cs; cap.sel = {}; drawCap(); }
+    else if (a === 'kqnocash') { cap.cash = null; cap.sel = {}; drawCap(); }
+    else if (a === 'kqbal') { cap.bi = +v; drawBal(); }
+    else if (a === 'kqsite') { var bb = cap.bals[cap.bi], bc = MY.toCents($('bl-c').value); if (!(bc >= 0)) { $('bl-m').textContent = 'Escribe el importe (por ejemplo 12,50).'; return true; } bb.c = bc; bb.doubt = false; if (v === 't') cap.bals.forEach(function (x) { if (x !== bb && x.site === 't') x.site = 'no'; }); bb.site = v; bb.said = 1; drawCap(); }
+    else if (a === 'kqsel') { cap.sel[el.dataset.k] = v; drawCap(); }
+    else if (a === 'kqgone') { cap.gone[el.dataset.k] = v; drawCap(); }
+    else if (a === 'kqon') { r = R[+v]; if (r.st === 'maybe') { ce = +v; cap.seq = false; drawCapEdit(); return true; } r.on = !r.on; if (r.on) { if (r.st === 'dup') { r.st = ''; delete r.m; } if (r.k === 'no') { r.k = 'gasto'; ce = +v; drawCapEdit(); return true; } if (r.k === 'devuelve' && !r.ref) capRefund(R, r, +v); } drawCap(); }
+    else if (a === 'kqedit') { ce = +v; r = R[ce]; cap.seq = false; if (r.st === 'dup') { r.st = 'maybe'; } drawCapEdit(); }
+    else if (a === 'kqback') { capRun++; cap.seq = false; drawCap(); }
+    else if (a === 'kqsame') { r.st = 'dup'; r.on = false; capGo(); }
+    else if (a === 'kqother') { r.st = ''; delete r.m; delete r.tw; r.on = true; if (r.k === 'devuelve' && !r.ref) capRefund(R, r, ce); if (cap.seq) capNext(); else if (capNeed(R, r)) drawCapEdit(); else drawCap(); }
+    else if (a === 'kqk') { ceRead(); r.k = v; r.on = v !== 'no'; r.why = ''; if (v === 'nomina') r.nx = nomEarly(r.date) ? 1 : 0; if (v === 'devuelve') capRefund(R, r, ce); if (r.st === 'upd') { r.st = ''; delete r.m; } if (v === 'no') capGo(); else drawCapEdit(); }
+    else if (a === 'kqsub') { if (!ceRead(true)) return true; r.cat = el.dataset.k; r.sub = v; capGo(); }
+    else if (a === 'kqref') { if (!ceRead(true)) return true; r.ref = v; r.weak = 0; var x = refs(R, r).filter(function (y) { return y.id === v; })[0]; if (x && r.c > x.c) { drawCapEdit(); $('ce-m').textContent = 'De ese gasto solo quedan ' + eur(x.c) + '. Si te han dado de más, elige «Otro ingreso».'; r.ref = ''; return true; } capGo(); }
+    else if (a === 'kqnx') { ceRead(); r.nx = v ? 1 : 0; drawCapEdit(); }
+    else if (a === 'kqok') { if (ceRead(true)) capGo(); }
+    else if (a === 'kqgo') capSave();
+    else return false;
+    return true;
+  }
+  function capGo() { if (cap.seq) capNext(); else drawCap(); }
+  function capSave() {
+    var M = MD(), R = cap.rows, before = JSON.stringify(M), over = '';
+    if (capTodo().length || capBalTodo()) return;
+    // varias devoluciones del mismo gasto no pueden sumar más que el gasto
+    var sum = {}; R.forEach(function (r) { if (r.on && r.k === 'devuelve') sum[r.ref] = (sum[r.ref] || 0) + r.c; });
+    R.forEach(function (r) { if (r.on && r.k === 'devuelve') { var x = refs(R, r).filter(function (y) { return y.id === r.ref; })[0]; if (x && sum[r.ref] > x.c) { r.weak = 1; over = x.n; } } });
+    if (over) { drawCap(); toast('Lo devuelto de ' + over + ' suma más que el gasto'); return; }
+    var pl = capPlan(), n = capApply(M), fx = capFix(M, pl), wait = pl.P.filter(function (p) { return p.k === 'mv' && p.z !== 'e' && p.c < 0 && p.sel !== 'si'; })[0], bn = M.cfg.bn || {}, nb = cap.bals.length || cap.cash != null;
+    cap.bals.forEach(function (b) { if (b.key && (b.said || b.site === 'ah' || b.site === 'iv')) bn[b.key] = b.site; }); if (Object.keys(bn).length) M.cfg.bn = bn;
+    MY.heal(M, C.today());
+    cap = null;
+    if (JSON.stringify(M) === before) { closeSheet(); toast(wait ? 'Pasa ' + eur(-wait.c) + ' a ' + SITE_N[wait.z] + ' en tu banco' : pl.P.length ? 'No he cambiado nada' : 'Todo está al día'); return; }
+    save(); closeSheet(); render();
+    toast((n ? (n === 1 ? '1 movimiento apuntado' : n + ' movimientos apuntados') : 'Hecho') + (wait ? '. Pasa ' + eur(-wait.c) + ' a ' + SITE_N[wait.z] + ' en tu banco' : nb && (fx || !pl.P.length) ? '. Cuadra con tu banco' : ''), function () { var K = MD(), O = JSON.parse(before); K.mov = O.mov; K.cfg = O.cfg; save(); render(); });
+  }
+  // Escribe en M lo leído. Con sim (solo para calcular cómo quedaría) lo que aún no tiene respuesta cuenta como un gasto o ingreso normal.
+  function capApply(M, sim) {
+    var R = cap.rows, n = 0, now = Date.now(), ids = {};
+    R.forEach(function (r) { // retenciones que ya se han cobrado
+      if (!r.m || r.pend) return; var m = byId(M.mov, r.m); if (!m || !m.ret || r.st === 'maybe') return;
+      if (r.st === 'upd' && !r.on) return;
+      delete m.ret; if (r.st === 'upd') { m.c = r.c; m.date = r.date; m.cat = r.cat; if (r.sub) m.sub = r.sub; else delete m.sub; n++; }
+    });
+    capGone().forEach(function (g) { var m = byId(M.mov, g.id), w = cap.gone[g.id]; if (w === 'ok') delete m.ret; else if (w === 'no') M.mov = M.mov.filter(function (x) { return x.id !== g.id && x.ref !== g.id && !(x.auto && x.g === g.id); }); });
+    function put(r, i, o) { o.id = C.uid(); o.at = now + (R.length - i); o.date = r.date; o.c = r.c; if (o.txt == null) o.txt = r.txt === r.t0 && /bizum/i.test(r.txt) ? (o.cat === 'extra' ? 'Bizum recibido' : 'Bizum enviado') : r.txt.slice(0, 80); M.mov.push(o); n++; return o; }
+    R.forEach(function (r, i) {
+      if (!r.on || r.st === 'upd' || !r.c) return; var o;
+      if (sim && r.k === 'devuelve' && !r.ref) { put(r, i, { cat: 'devolucion', b: 'libres', acc: 't' }); return; }
+      if (r.k === 'gasto') { o = { cat: r.cat || 'libres', acc: 't' }; if (r.pend) o.ret = 1; if (r.sub) o.sub = r.sub; if (r.cat === 'inversion') o.nv = 1; if (r.debt) { o.debt = r.debt; if (r.who) o.who = r.who; } ids['#' + i] = put(r, i, o).id; }
+      else if (r.k === 'saca') { MY.takeCash(M, r.c, r.date); put(r, i, { cat: 'mover', de: 't', a: 'e', bk: 1, txt: 'Sacar efectivo' }); }
+      else if (r.k === 'nomina') { o = { cat: 'nomina', acc: 't', sp: JSON.parse(JSON.stringify(MY.cfgOf(M).split)) }; if (r.nx) o.nx = 1; put(r, i, o); }
+      else if (r.k === 'extra') put(r, i, { cat: 'extra', acc: 't' });
+    });
+    R.forEach(function (r, i) {
+      if (!r.on || r.k !== 'devuelve' || !r.c || (sim && !r.ref)) return;
+      var g = byId(M.mov, ids[r.ref] || r.ref), o; if (!g) return; o = { cat: 'devolucion', acc: 't', ref: g.id, b: g.cat, txt: 'Devuelto de ' + movName(g) }; // sin el nombre de quien paga
+      if (g.sub) o.sub = g.sub; if (g.nv) o.nv = 1; put(r, i, o);
+    });
+    return n;
   }
 
   // Formulario de movimiento completo: Gasto · Ingreso · Mover
@@ -395,7 +815,7 @@
     if (!isNew && mf.kind === 'gasto') {
       var om = byId(MD().mov, mf.id), bk = backs(mf.id);
       if (bk.length) h += '<div class="lbl">Te han devuelto</div><div class="card">' + bk.map(function (x) { return '<div class="li"><span>' + esc(dayWordAbs(x.date)) + '</span><b class="pos">' + eur(x.c, true) + '</b><button class="rnd" data-a="mobackdel" data-id="' + esc(x.id) + '" aria-label="Quitar">✕</button></div>'; }).join('') + '</div>';
-      if (om && om.c > backSum(om.id)) h += '<button class="btn" data-a="moback">Me han devuelto una parte</button>';
+      if (om && om.c > backSum(om.id)) h += '<button class="btn" data-a="moback">Me han devuelto una parte</button><button class="btn" data-a="mo-owe">' + (owed(om) ? 'Te deben ' + eur(owed(om)) + (om.who ? ' · ' + esc(om.who) : '') : 'Me deben una parte') + '</button>';
     }
     if (!isNew) h += '<div class="actions"><button class="btn danger" data-a="model">Borrar movimiento</button></div>';
     openSheet(h, 'form2');
@@ -424,7 +844,7 @@
     var wasNom = m.cat === 'nomina', rs = m.sub, had = !mf.id || !!m.bk || MY.linked(M, m.id).length > 0, same = m.cat === mf.cat;
     if (mf.cat !== 'inversion' && mf.cat !== 'devolucion') delete m.nv; if (!same) { delete m.rec; delete m.nx; }
     if (mf.kind !== 'gasto') M.mov.forEach(function (x) { if (x.ref === m.id) delete x.ref; });
-    if (mf.cat !== 'devolucion') delete m.ref;
+    if (mf.cat !== 'devolucion') delete m.ref; if (mf.kind !== 'gasto') { delete m.debt; delete m.who; }
     ['sub', 'sp', 'b', 'de', 'a', 'acc'].forEach(function (k) { if (k !== 'sp' || mf.cat !== 'nomina') delete m[k]; });
     m.date = mf.date; m.cat = mf.cat; m.c = c; m.txt = String(mf.txt || '').trim().slice(0, 80);
     if (mf.kind === 'mover') { m.de = mf.de; m.a = mf.a; } else m.acc = mf.acc;
@@ -452,7 +872,7 @@
   function openAdj() {
     var S = MY.calc(MD(), C.today()); if (!S) return openMset();
     ui.gAdjTo = ui.gAdjTo || 'libres';
-    openSheet('<h2>Cuadrar con el banco</h2><div class="note" style="margin:-6px 0 12px">Escribe lo que hay de verdad en cada sitio. Si no coincide con la app, se apunta un ajuste por la diferencia. Si sabes qué gasto se te olvidó, mejor apúntalo como un gasto normal.</div>' +
+    openSheet('<h2>Cuadrar con el banco</h2><div class="note" style="margin:-6px 0 12px">Escribe lo que hay de verdad en cada sitio. Si no coincide con la app, se apunta un ajuste por la diferencia.</div><button class="flo" data-a="kqopen"><span>Hacerlo con capturas del banco</span></button><div class="note"> Si sabes qué gasto se te olvidó, mejor apúntalo como un gasto normal.</div>' +
       '<div class="row"><div style="flex:1"><div class="lbl">Tarjeta</div><input id="ad-t" inputmode="decimal" placeholder="' + MY.plain(S.site.t) + '"></div>' +
       '<div style="flex:1"><div class="lbl">Efectivo</div><input id="ad-e" inputmode="decimal" placeholder="' + MY.plain(S.site.e) + '"></div></div>' +
       '<div class="row"><div style="flex:1"><div class="lbl">Apartado Ahorro</div><input id="ad-ah" inputmode="decimal" placeholder="' + MY.plain(S.site.ah) + '"></div>' +
@@ -548,6 +968,7 @@
     var so = Array.isArray(old.sobra) ? old.sobra.slice() : [], sv = $('ms-sobra').value, from = old.start ? MY.periodOf(C.today() > start ? C.today() : start, nday || 5).start : '';
     if (sv !== MY.sobraAt({ sobra: so }, '9999')) { so = so.filter(function (x) { return x.from < from; }); so.push({ from: from, to: sv }); }
     M.cfg = { sobra: so, start: start, day: nday || 5, split: sp, init: init, subs: old.subs || JSON.parse(JSON.stringify(MY.SUBS)) };
+    if (old.bn) M.cfg.bn = old.bn; // nombres de tus apartados en el banco
     save(); closeSheet(); render();
   }
   function subEdit(a, k, i) {
@@ -572,6 +993,8 @@
     [['fijos', S.fijos], ['libres', S.libres]].forEach(function (x) {
       if (x[1] < 0) h += '<div class="mwarn"><span>' + BAGN[x[0]] + ' en negativo: ' + eur(x[1]) + '</span><button data-a="mocover" data-v="' + x[0] + '">Tapar con Ahorro</button></div>';
     });
+    var rts = retained(MD()); if (rts.length) h += '<button class="li dbr rtr" data-a="kqrets"><span>Retenido<small>' + esc(rts.map(movName).slice(0, 3).join(', ')) + (rts.length > 3 ? '…' : '') + '</small></span><b>' + eur(rts.reduce(function (x, m) { return x + m.c; }, 0)) + ' ›</b></button>';
+    var dbs = debts(); if (dbs.length) h += '<button class="li dbr" data-a="debts"><span>Te deben<small>' + esc(dbs.map(function (m) { return m.who || movName(m); }).slice(0, 3).join(', ')) + (dbs.length > 3 ? '…' : '') + '</small></span><b>' + eur(dbs.reduce(function (x, m) { return x + owed(m); }, 0)) + ' ›</b></button>';
     if (S.hold) h += '<div class="mwarn"><span>Nómina de ' + eur(S.hold) + ' guardada para el mes que empieza el ' + shortDate(C.addDays(S.period.end, 1)) + '</span></div>';
     MY.SITES.forEach(function (x) { if (S.site[x.id] < 0) h += '<div class="mwarn"><span>' + x.name + ' sale en ' + eur(S.site[x.id]) + ': falta algo por apuntar</span><button data-a="moadj">Cuadrar</button></div>'; });    h += '<div class="sec">Tus bolsas</div><div class="card">' + budBag('Gastos fijos', 'fijos', S.fijos, cur.gF) + budBag('Gastos libres', 'libres', S.libres, cur.gL) + '<div class="bdash"></div>' +
       budBag('Inversión', 'inversion', S.inversion, cur.gI).replace('Gastado ', 'Invertido ') + saveRow(S, cur) + '</div>';
@@ -635,7 +1058,9 @@
   }
   function act(a, el) {
     var v = el.dataset.v, id = el.dataset.id;
+    if (a === 'close') cap = null; // lo leído de una captura no se queda en ningún sitio
     if (B.act(a)) return;
+    if (a.slice(0, 2) === 'kq' && capAct(a, el)) return;
     if (flowAct(a, el)) return;
     if (a.slice(0, 2) === 'xc' && compAct(a, el)) return;
     switch (a) {
@@ -658,6 +1083,11 @@
         if (!confirm(backs(mf.id).length ? '¿Borrar este gasto y lo que te devolvieron de él?' : '¿Borrar este movimiento?')) break;
         var M = MD(), bf = JSON.stringify(M.mov); M.mov = M.mov.filter(function (y) { return y.id !== mf.id && !(y.ref === mf.id && y.cat === 'devolucion') && !(y.auto && y.g === mf.id); }); MY.heal(M, C.today()); save(); closeSheet(); render();
         toast('Movimiento borrado', function () { MD().mov = JSON.parse(bf); save(); render(); }); break;
+      case 'mo-owe': openDebt(mf.id); break;
+      case 'debts': openDebts(); break;
+      case 'dbedit': openDebt(id); break;
+      case 'dbset': setDebt(v); break;
+      case 'dbpaid': openFlow({ k: 'ingreso', in: 'devuelve', ref: id, c0: owed(byId(MD().mov, id)) }); break;
       case 'moback': openFlow({ k: 'ingreso', in: 'devuelve', ref: mf.id }); break;
       case 'mobackdel': moRead(); var M2 = MD(); M2.mov = M2.mov.filter(function (y) { return y.id !== id; }); MY.heal(M2, C.today()); save(); drawMov(); render(); break;
       case 'mocover': coverBag(v); break;
@@ -684,7 +1114,7 @@
     if (i === 'xc-n') { e.preventDefault(); $('xc-c').focus(); } else if (i === 'xc-c') act('xcadd', e.target); else if (i === 'lg-p') act('lgin', e.target); else if (i === 'mo-txt') e.target.blur();
   });
   B.start({
-    id: 'dinero', name: 'Dinero', ver: 2,
+    id: 'dinero', name: 'Dinero', ver: 3,
     empty: function () { return { money: MY.blank(), compras: [] }; },
     valid: function (d) { return !!(d && d.money && typeof d.money === 'object' && Array.isArray(d.money.mov) && Array.isArray(d.compras)); },
     has: function (d) { return !!(d && ((d.money && (d.money.cfg || d.money.mov.length)) || d.compras.length)); },
@@ -692,4 +1122,5 @@
     get: function () { return D; }, set: function (d) { D = d; }, render: render,
     settings: function () { return '<div class="card"><button class="li" data-a="moset"><span>Reparto, día de cobro y subcategorías</span><em>›</em></button><button class="li" data-a="moadj"><span>Cuadrar con el banco</span><em>›</em></button></div>'; }
   });
+  $('capf').addEventListener('change', function () { var L = [].slice.call(this.files || []); this.value = ''; if (L.length) capRead(L, true); });
 })();
